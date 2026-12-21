@@ -1,0 +1,79 @@
+/** Headless experiments, bundled by tools/sim.mjs. Not part of the game. */
+import { createBus } from '../core/bus';
+import type { CarSpec, Difficulty, TrackDef } from '../core/types';
+import { FALLBACK_LIVERIES, FALLBACK_SPECS } from './fallbackSpecs';
+import { createRace, type Entry, type Race } from './race';
+import { ROSTER } from './roster';
+import { createTrack, type TrackRuntimeEx } from './track';
+import { STEP } from './tuning';
+import type { Car } from './vehicle';
+import { createRecorder, loadGhost } from './ghost';
+
+export { createTrack, STEP, FALLBACK_SPECS, ROSTER };
+export { lintTrack } from './lint';
+
+const cache = new Map<string, TrackRuntimeEx>();
+export const getTrack = (def: TrackDef) => { let t = cache.get(def.id); if (!t) cache.set(def.id, (t = createTrack(def))); return t; };
+
+export function entries(specs: CarSpec[], n: number, shift = 0): Entry[] {
+  return Array.from({ length: n }, (_, i) => { const r = ROSTER[(i + shift) % ROSTER.length]; return { spec: specs[(i * 3 + shift) % specs.length], livery: FALLBACK_LIVERIES[i % FALLBACK_LIVERIES.length], racer: r, isPlayer: i === 0, name: r.name, code: r.code }; });
+}
+
+export function runRace(def: TrackDef, difficulty: Difficulty, seed: number, specs = FALLBACK_SPECS, o: { n?: number; laps?: number; band?: boolean } = {}) {
+  const track = getTrack(def), bus = createBus(), used: Record<string, number> = {}, hits: Record<string, number> = {};
+  let bumps = 0, tricks = 0, jumps = 0, blocked = 0;
+  bus.on('itemUse', (e) => { used[e.item] = (used[e.item] ?? 0) + 1; }); bus.on('hit', (e) => { if (e.blocked) blocked++; else hits[e.item] = (hits[e.item] ?? 0) + 1; });
+  bus.on('bump', () => { bumps++; }); bus.on('trick', () => { tricks++; }); bus.on('jump', () => { jumps++; });
+  const race = createRace({ track, bus, mode: 'single', difficulty, laps: o.laps ?? def.laps, entries: entries(specs, o.n ?? 8, seed), seed });
+  race.cars.forEach((_, i) => race.setAuto(i, true));
+  const stuck = race.cars.map(() => 0), maxStuck = race.cars.map(() => 0); let nan = 0, leadChanges = 0, lead = race.order[0], spread = 0, spreadN = 0, maxV = 0;
+  const limit = 120 * 60 * 12; let k = 0;
+  for (; k < limit && !race.allDone; k++) {
+    race.step();
+    if (race.time > 3) race.cars.forEach((c, i) => {
+      if (!Number.isFinite(c.s + c.x + c.h + c.yaw + c.V)) nan++;
+      if (Math.abs(c.V) < 4 && c.respawnTime === 0 && c.stunTime === 0 && !c.finished) stuck[i] += STEP; else stuck[i] = 0; maxStuck[i] = Math.max(maxStuck[i], stuck[i]); if (c.V > maxV) maxV = c.V;
+    });
+    if (nan) break;
+    if (race.order[0] !== lead) { lead = race.order[0]; if (race.time > 5) leadChanges++; }
+    if (k % 120 === 0 && race.time > 10 && race.phase === 'racing') { spread += race.cars[race.order[0]].progress - race.cars[race.order[race.cars.length - 1]].progress; spreadN++; }
+  }
+  const sum = (f: (c: Car) => number) => race.cars.reduce((a, c) => a + f(c), 0);
+  return {
+    seed, difficulty, finished: race.allDone, simTime: race.time, nan, maxStuck: Math.max(...maxStuck),
+    times: race.order.map((i) => race.cars[i].finishTime), names: race.order.map((i) => race.cars[i].info.code), specs: race.order.map((i) => race.cars[i].spec.id),
+    laps: race.cars.flatMap((c) => c.lapTimes), best: Math.min(...race.cars.flatMap((c) => c.lapTimes)),
+    overtakes: sum((c) => c.stat.overtakes), leadChanges, walls: sum((c) => c.stat.wall), scrape: sum((c) => c.stat.scrape), falls: sum((c) => c.stat.fall), hits, blocked, used, bumps, tricks, jumps,
+    drift: sum((c) => c.stat.drift), tiers: [0, 1, 2].map((t) => sum((c) => c.stat.tiers[t])), pads: sum((c) => c.stat.pads), spread: spread / Math.max(1, spreadN), maxV,
+  };
+}
+
+/** One car alone, as in a time trial, driven by the AI with a chosen level of drift and care. */
+export function runSolo(def: TrackDef, difficulty: Difficulty, cfg: { drift: number; pace: number; wobble: number; mistakes?: number; items?: boolean; start?: number }, seed = 1, spec = FALLBACK_SPECS[0], laps = def.laps) {
+  const track = getTrack(def), bus = createBus();
+  const rec = createRecorder(spec.id, 'x');
+  const e = entries([spec], 1, 0); const race = createRace({ track, bus, mode: 'trial', difficulty, laps, entries: e, seed, recorder: rec });
+  race.setAuto(0, true); const d = race.drivers[0], c = race.cars[0];
+  d.cfg.drift = cfg.drift; d.cfg.pace = cfg.pace; d.cfg.wobble = cfg.wobble; d.cfg.items = cfg.items ?? true; d.who = { ...d.who, side: 0, precision: 1 - cfg.wobble * 0.5, mistakes: cfg.mistakes ?? 0.01 }; d.nextMistake = cfg.mistakes ? 15 / cfg.mistakes : 1e9; d.off = d.offT = 0;
+  d.startHold = cfg.start ?? 0.6;
+  for (let k = 0; k < 120 * 60 * 8 && !race.allDone; k++) race.step();
+  const g = rec.finish(c.finishTime, c.lapTimes), gh = loadGhost(g);
+  return { time: c.finishTime, laps: c.lapTimes, walls: c.stat.wall, falls: c.stat.fall, tiers: c.stat.tiers, drift: c.stat.drift, pads: c.stat.pads, ghostBytes: g.d.length, ghostEnd: gh?.progressAt(c.finishTime), length: track.length };
+}
+
+export interface Sample { t: number; s: number; x: number; h: number; V: number; yaw: number; beta: number; phi: number; omega: number; drift: number; charge: number; roll: number; pitch: number; boost: number; latG: number; grounded: boolean }
+/** Scripted inputs on a given stretch of road: `f(t)` returns the controls. */
+export function trace(track: TrackRuntimeEx, spec: CarSpec, difficulty: Difficulty, s0: number, v0: number, x0: number, T: number, f: (t: number, c: Car, r: Race) => { throttle?: number; brake?: number; steer?: number; drift?: boolean }): Sample[] {
+  const bus = createBus(), race = createRace({ track, bus, mode: 'trial', difficulty, laps: 9, entries: entries([spec], 1), seed: 1 });
+  race.setAuto(0, false); const c = race.cars[0];
+  while (race.phase !== 'racing') race.step();
+  race.place(0, s0, v0, x0); c.boostTime = 0; c.boostMul = 1; c.boostKind = null;
+  const out: Sample[] = [], t0 = race.time;
+  for (let k = 0; k < T / STEP; k++) {
+    const t = race.time - t0, i = f(t, c, race);
+    c.input.throttle = i.throttle ?? 1; c.input.brake = i.brake ?? 0; c.input.steer = i.steer ?? 0; c.input.drift = i.drift ?? false;
+    race.step();
+    out.push({ t, s: c.s, x: c.x, h: c.h, V: c.V, yaw: c.yaw, beta: c.beta, phi: c.yaw - c.beta, omega: c.omega, drift: c.drift, charge: c.driftCharge, roll: c.roll, pitch: c.pitch, boost: c.boostTime, latG: c.latG, grounded: c.grounded });
+  }
+  return out;
+}

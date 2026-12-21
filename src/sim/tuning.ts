@@ -23,3 +23,38 @@ export const gripScale = (n: number) => {
 
 /** Engine acceleration from standstill, m/s². */
 export const ACCEL_REF = 36;
+
+export const STEP = 1 / 120;
+
+/** Everything about how a car feels lives here. Accelerations in m/s², rates in 1/s. */
+export const FEEL = {
+  // steering
+  steerIn: 17, steerOut: 24,          // input smoothing
+  yawRate: 15,                        // how fast the car reaches the asked yaw rate
+  maxOmega: 2.0,                      // rad/s at low speed
+  grip: 9.5,                          // how fast the velocity follows the nose
+  gripCap: 1.22,                      // × lateral limit: above this the tyres let go
+  brakeTurn: 0.14, liftTurn: 0.07,    // extra turn-in
+  scrub: 0.75,                        // speed lost to slip angle
+  align: 0.9,                         // hands-off: nose drifts back to the road direction
+  bankPull: 0.5,
+  // drift
+  hopV: 4.2, hopG: 40, driftMinV: 15,
+  driftLat: 1.1,                      // × lateral limit at neutral steer 'g' below
+  driftWide: 0.16, driftMid: 0.72, driftTight: 1.28,
+  driftAngle: 0.31, driftAngleSteer: 0.19,
+  driftDrag: 0.055,                   // speed lost per second at full angle, share
+  chargeRate: 1, tier: [0.62, 1.5, 2.6] as const, // seconds of ideal drifting per tier
+  // boosts: [seconds, top speed multiplier, instant kick m/s]
+  boost: {
+    pad: [1.0, 1.28, 9], drift1: [0.7, 1.2, 5], drift2: [1.3, 1.24, 7], drift3: [2.1, 1.28, 10], surge: [1.7, 1.3, 12],
+    slip: [1.1, 1.18, 5], trick: [0.75, 1.2, 6], start: [1.5, 1.25, 8], comet: [0.3, 1.42, 6],
+  } as Record<string, readonly [number, number, number]>,
+  boostAccel: 62,
+  overspeedDecay: 0.42,               // momentum: how slowly extra speed fades
+  // air
+  airLat: 15, airGuide: 0.75, stick: 9,
+  // walls
+  wallBounce: 0.22, wallLoss: 0.5, wallScrape: 13,
+  slope: 0.36,
+};

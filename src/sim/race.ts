@@ -1,0 +1,395 @@
+/** The race: grid, countdown, laps, ranking, contacts, slipstream, items. Fixed step, seeded, no DOM. */
+import * as THREE from 'three';
+import {
+  TrackFlag, type CarSpec, type Difficulty, type EmpState, type EventBus, type GameMode, type ItemBoxState, type ItemId, type Livery,
+  type MineState, type MissileState, type PhotonState, type RaceState,
+} from '../core/types';
+import { clamp, clamp01, createRng, damp, type Rng } from '../core/math';
+import { autopilot, createDriver, drive, type Driver } from './ai';
+import type { Ghost, GhostRecorder } from './ghost';
+import { ROSTER, type Racer } from './roster';
+import type { TrackRuntimeEx } from './track';
+import { GRAVITY, STEP } from './tuning';
+import { createCar, giveBoost, interpolateCar, poseAt, record, snap, spinOut, startRespawn, stepCar, type Car, type World } from './vehicle';
+
+export interface Entry { spec: CarSpec; livery: Livery; racer: Racer | null; isPlayer: boolean; name: string; code: string }
+export interface RaceOptions {
+  track: TrackRuntimeEx; mode: GameMode; difficulty: Difficulty; laps: number; entries: Entry[]; seed: number; bus: EventBus;
+  /** AI drives the player's car too. */
+  demo?: boolean; introTime?: number; playerIndex?: number; ghost?: Ghost | null; recorder?: GhostRecorder | null; steerAssist?: boolean;
+  /** Grid slot per car index; default puts car 0 (the player) last. */
+  grid?: number[];
+}
+
+interface Mine extends MineState { s: number; x: number }
+interface Missile extends MissileState { life: number; back: boolean; V: number }
+export interface Race extends RaceState {
+  readonly track: TrackRuntimeEx; cars: Car[]; readonly drivers: Driver[]; readonly opts: RaceOptions; readonly rng: Rng;
+  /** Advance one fixed step. */
+  step(): void;
+  /** Write render poses `t` (0..1) between the last two steps. */
+  interpolate(t: number): void;
+  /** Hand a car over to the autopilot or take it back. */
+  setAuto(i: number, on: boolean): void;
+  /** Put a car somewhere on the road at a speed. */
+  place(i: number, s: number, speed: number, x?: number): void;
+  readonly allDone: boolean;
+  /** Finish time, or a fair estimate for cars still running. */
+  timeOf(i: number): number;
+  steps: number;
+}
+
+/** Item odds by race position (first .. last), columns: surge surge3 missile mine aegis emp comet */
+const ITEMS: ItemId[] = ['surge', 'surge3', 'missile', 'mine', 'aegis', 'emp', 'comet'];
+const ODDS: number[][] = [
+  [10, 0, 8, 45, 37, 0, 0],
+  [25, 2, 28, 22, 21, 2, 0],
+  [32, 6, 32, 12, 13, 5, 0],
+  [32, 14, 30, 6, 9, 9, 0],
+  [28, 24, 26, 3, 6, 12, 1],
+  [20, 36, 19, 0, 3, 16, 6],
+  [12, 42, 10, 0, 1, 17, 18],
+  [6, 40, 4, 0, 0, 14, 36],
+];
+const LEN = 4.3;
+
+export function createRace(o: RaceOptions): Race {
+  const { track, bus } = o, rng = createRng(o.seed), L = track.length, laps = o.laps;
+  const playerIndex = o.playerIndex ?? 0, solo = o.mode === 'trial';
+  const cars = o.entries.map((e, i) => createCar({ id: i, name: e.name, code: e.code, isPlayer: e.isPlayer, carId: e.spec.id, livery: e.livery }, e.spec, o.difficulty));
+  const drivers = o.entries.map((e, i) => createDriver((o.seed * 7919 + i * 104729) >>> 0, (e.racer ?? ROSTER[(i * 5) % ROSTER.length]).ai, o.difficulty));
+  const F = track.features, world: World = { track, bus, time: 0, live: false };
+  const V = () => new THREE.Vector3();
+
+  const boxes: ItemBoxState[] = solo ? [] : F.items.flatMap((r) => r.xs.map((x) => { const pos = V(), up = V(); track.toWorld(r.s, x, 1.15, pos, up); return { pos, up, s: r.s, x, cooldown: 0 }; }));
+  const photons: PhotonState[] = F.photons.map((p) => { const pos = V(), up = V(); track.toWorld(p.s, p.x, 0.85 + track.rampHeight(p.s, p.x), pos, up); return { pos, up, s: p.s, x: p.x, cooldown: 0 }; });
+  const missiles: Missile[] = Array.from({ length: 12 }, (_, i) => ({ id: i, alive: false, owner: 0, target: -1, pos: V(), quat: new THREE.Quaternion(), s: 0, x: 0, h: 0, life: 0, back: false, V: 0 }));
+  const mines: Mine[] = Array.from({ length: 16 }, (_, i) => ({ id: i, alive: false, owner: 0, pos: V(), up: V(), armed: false, age: 0, s: 0, x: 0 }));
+  const emps: EmpState[] = Array.from({ length: 4 }, (_, i) => ({ id: i, alive: false, owner: 0, s: 0, age: 0 }));
+  const empHit = emps.map(() => new Uint8Array(cars.length));
+  const mPrev = missiles.map(() => new Float64Array(3));
+  const pads = F.boosts.map(() => new Float32Array(cars.length));
+  const order = cars.map((_, i) => i);
+  const intro = o.introTime ?? 0;
+
+  // ── grid ──
+  const n = cars.length, slots = o.grid ?? cars.map((_, i) => (i === playerIndex ? n - 1 : i < playerIndex ? i : i - 1));
+  cars.forEach((c, i) => {
+    const slot = solo ? 0 : slots[i], d = 9 + slot * 7.5, side = slot % 2 ? 1 : -1;
+    c.s = track.wrap(track.startS - d); c.x = solo ? 0 : side * Math.min(3.4, track.widthAt(c.s) * 0.18); c.progress = -d; c.safeS = c.s; c.safeX = c.x; c.rank = slot + 1;
+    snap(c); interpolateCar(track, c, 1);
+    if (solo && c.info.isPlayer) { c.item = 'surge3'; c.itemCount = 3; }
+  });
+  order.sort((a, b) => cars[b].progress - cars[a].progress);
+
+  const co: [number, number] = [0, 0], tmpV = V();
+  let lastCount = 4, bestLap = Infinity;
+
+  const race: Race = {
+    track, mode: o.mode, difficulty: o.difficulty, laps, phase: intro > 0 ? 'intro' : 'countdown', time: -(intro + 3.2), cars, playerIndex, order, missiles, mines, emps, boxes, photons,
+    ghost: o.ghost ? { pos: V(), quat: new THREE.Quaternion(), carId: o.ghost.carId, visible: false } : null,
+    drivers, opts: o, rng, steps: 0,
+    get allDone() { return cars.every((c) => c.finished); },
+    step, interpolate, setAuto(i, on) { cars[i].autopilot = on; }, place, timeOf,
+  };
+
+  function place(i: number, s: number, speed: number, x?: number) {
+    const c = cars[i], d = track.delta(c.s, s);
+    c.s = track.wrap(s); c.progress += d; c.x = x ?? track.line(s, c.p.top).x; c.h = track.rampHeight(c.s, c.x); c.V = speed; c.yaw = 0; c.beta = 0; c.omega = 0; c.vh = 0;
+    c.grounded = true; c.drift = 0; c.respawnTime = 0; c.airTime = 0; c.roll = c.pitch = c.heave = c.rollV = c.pitchV = c.heaveV = 0;
+    c.gravLock = track.flagsAt(s) & TrackFlag.Grav ? 1 : 0; c.safeS = c.s; c.safeX = c.x;
+    if (c.lap === 0 && c.progress >= 0) { c.lap = 1; c.maxLap = 1; }
+    snap(c); interpolateCar(track, c, 1);
+  }
+
+  function step() {
+    const dt = STEP, before = race.time;
+    race.time += dt; race.steps++;
+    // phases
+    if (race.phase === 'intro' && race.time >= -3.2) race.phase = 'countdown';
+    if (race.phase === 'countdown') {
+      for (const k of [3, 2, 1] as const) if (before < -k && race.time >= -k && lastCount > k) { lastCount = k; bus.emit('countdown', { n: k }); }
+      if (race.time >= 0) { race.phase = 'racing'; world.live = true; cars.forEach(rocketStart); bus.emit('go', {}); }
+    }
+    world.time = race.time;
+    const live = world.live;
+
+    for (let i = 0; i < n; i++) {
+      const c = cars[i];
+      if (c.cometTime > 0) autopilot(track, c, 1.12);
+      else if (c.finished) autopilot(track, c, 0.8);
+      else if (c.autopilot) drive(drivers[i], race, track, c, cars, dt, live);
+      else if (o.steerAssist && live) assist(c);
+      if (!live && race.phase === 'countdown') rev(c, dt);
+    }
+    rubberBand();
+    for (let i = 0; i < n; i++) { const c = cars[i]; stepCar(world, c, dt); afterMove(c, dt); }
+    if (live) { contacts(); slipstream(dt); }
+    itemsStep(dt);
+    ranking();
+    for (let i = 0; i < n; i++) record(cars[i]);
+    o.recorder?.sample(cars[playerIndex], race.time);
+  }
+
+  // ── start ──
+  function rev(c: Car, dt: number) {
+    if (c.input.throttle > 0.5) c.startRev += dt; else c.startRev = Math.max(0, c.startRev - dt * 1.6);
+    c.boostVis = clamp01(c.startRev * 0.6) * (0.6 + 0.2 * Math.sin(race.time * 40));
+  }
+  /** Hold the throttle 0.45-0.85 s before GO: perfect. 0.2-1.25 s: good. Much longer: overheated. */
+  function rocketStart(c: Car) {
+    const h = c.startRev; c.topSpeed = c.p.top;
+    if (h >= 0.45 && h <= 0.85) { giveBoost(world, c, 'start'); c.V = 16; }
+    else if (h >= 0.2 && h <= 1.25) { giveBoost(world, c, 'start', 0.5); c.V = 8; }
+    else if (h > 2.1) c.stall = 0.75;
+  }
+
+  function assist(c: Car) {
+    const inp = c.input, v = Math.max(15, c.V), s = c.s + v * 0.45, k = track.kappaAt(c.s + v * 0.15);
+    track.corridor(s, c.x, co);
+    const phi = c.yaw - c.beta, x1 = c.x + v * 0.45 * Math.sin(phi), edge = x1 > co[1] - 3 ? co[1] - 3 - x1 : x1 < co[0] + 3 ? co[0] + 3 - x1 : 0;
+    const add = clamp((k * v * v) / c.p.lat, -1, 1) * 0.35 + clamp(edge * 0.16, -0.6, 0.6);
+    inp.steer = clamp(inp.steer + (track.isTube(c.s) ? 0 : add), -1, 1);
+  }
+
+  /** Gentle: AI ahead of the player lift a touch, AI behind find a little speed. */
+  function rubberBand() {
+    if (o.mode === 'attract' || solo) return;
+    const pl = cars[playerIndex], str = o.difficulty === 'cadet' ? 1.25 : o.difficulty === 'pro' ? 1 : 0.7;
+    for (let i = 0; i < n; i++) {
+      const c = cars[i]; if (i === playerIndex) continue;
+      const g = (c.progress - pl.progress) / 100;       // + = AI ahead
+      const want = 1 + str * (g > 0 ? -0.028 * clamp01((g - 0.5) / 4) : 0.026 * clamp01((-g - 0.6) / 4));
+      c.band += (want - c.band) * 0.004;
+    }
+  }
+
+  // ── laps, pads, pickups ──
+  function afterMove(c: Car, dt: number) {
+    const i = c.info.id;
+    if (!world.live) return;
+    // laps
+    const lapNow = Math.floor(c.progress / L) + 1;
+    if (lapNow > c.maxLap && !c.finished) {
+      const over = c.progress - (lapNow - 1) * L, tCross = race.time - (c.V > 1 ? over / c.V : 0);
+      if (c.maxLap > 0) {
+        const lt = tCross - c.lapStart, best = c.lapTimes.every((q) => lt < q);
+        c.lapTimes.push(lt);
+        if (c.info.isPlayer) bestLap = Math.min(bestLap, lt);
+        bus.emit('lap', { car: i, lap: c.maxLap, time: lt, best });
+        c.lapStart = tCross;
+      } else c.lapStart = 0;                       // the clock starts at GO
+      c.maxLap = lapNow; c.lap = Math.min(laps, lapNow);
+      if (lapNow === laps && laps > 1) bus.emit('finalLap', { car: i });
+      if (lapNow > laps && o.mode !== 'attract') {
+        c.finished = true; c.finishTime = tCross; c.lap = laps;
+        c.rank = 1 + cars.filter((q) => q !== c && q.finished && q.finishTime < tCross).length;
+        bus.emit('finish', { car: i, rank: c.rank, time: tCross });
+        if (i === playerIndex) race.phase = 'finished';
+      }
+    }
+    // boost pads
+    if (c.grounded || c.h < 0.8) for (let b = 0; b < F.boosts.length; b++) {
+      const pd = F.boosts[b]; if (pads[b][i] > 0) { pads[b][i] -= dt; continue; }
+      if (Math.abs(track.delta(pd.s, c.s)) < pd.len / 2 + 1 && Math.abs(c.x - pd.x) < pd.w / 2 + 0.7 && c.respawnTime === 0) { pads[b][i] = 1; c.stat.pads++; giveBoost(world, c, 'pad'); }
+    }
+    if (c.respawnTime > 0) return;
+    // photons
+    if (c.photons < 10) for (let p = 0; p < photons.length; p++) {
+      const ph = photons[p]; if (ph.cooldown > 0) continue;
+      const d = track.delta(ph.s, c.s); if (d < -2.5 || d > 2.5) continue;
+      if (Math.abs(ph.x - c.x) < 1.7 && c.h < 3) { ph.cooldown = 7; c.photons++; bus.emit('photon', { car: i, index: p, total: c.photons }); if (c.photons >= 10) break; }
+    }
+    // item gates
+    for (let b = 0; b < boxes.length; b++) {
+      const bx = boxes[b]; if (bx.cooldown > 0) continue;
+      const d = track.delta(bx.s, c.s); if (d < -2.8 || d > 2.8 || Math.abs(bx.x - c.x) > 1.75 || c.h > 3.2) continue;
+      bx.cooldown = 1.6; bus.emit('itemBox', { car: i, index: b });
+      if (!c.item && c.itemRoll <= 0 && c.cometTime <= 0 && !c.finished) c.itemRoll = 1.35;
+      break;
+    }
+    if (c.itemRoll > 0) {
+      c.itemRoll -= dt;
+      if (c.itemRoll <= 0) { c.itemRoll = 0; c.item = rollItem(c); c.itemCount = c.item === 'surge3' ? 3 : 1; bus.emit('itemReady', { car: i, item: c.item }); }
+    }
+    // use
+    if (c.input.item && c.item && c.itemRoll <= 0 && c.stunTime <= 0 && c.cometTime <= 0 && !c.finished) useItem(c);
+    c.input.item = false;
+    if (c.cometTime > 0) {
+      c.cometTime = Math.max(0, c.cometTime - dt); c.invuln = Math.max(c.invuln, 0.3); c.boostTime = 0.3; c.boostMul = 1.42; c.boostKind = 'comet';
+      if (c.cometTime === 0) { c.boostTime = 0.7; c.boostMul = 1.2; }
+    }
+  }
+
+  function rollItem(c: Car): ItemId {
+    const pos = n <= 1 ? 0 : ((c.rank - 1) / (n - 1)) * 7, lead = cars[order[0]].progress - c.progress;
+    // far behind counts as a worse place, close behind as a better one
+    const eff = clamp(pos + clamp((lead - 260 - pos * 30) / 300, -1.2, 1.5) * (c.rank > 1 ? 1 : 0), c.rank > 1 ? 1 : 0, 7), a = Math.floor(eff), f = eff - a, r0 = ODDS[a], r1 = ODDS[Math.min(7, a + 1)];
+    const early = race.time < 14, comet = cars.some((q) => q.cometTime > 0 || q.item === 'comet');
+    let sum = 0; const w = ITEMS.map((id, k) => { let v = r0[k] * (1 - f) + r1[k] * f; if (id === 'comet' && (early || comet)) v = 0; if (id === 'emp' && (early || emps.some((e) => e.alive))) v = 0; sum += v; return v; });
+    let r = rng() * sum; for (let k = 0; k < w.length; k++) { r -= w[k]; if (r <= 0) return ITEMS[k]; }
+    return 'surge';
+  }
+
+  function useItem(c: Car) {
+    const item = c.item!, i = c.info.id; c.stat.items++;
+    c.itemCount--; if (c.itemCount <= 0) { c.item = null; c.itemCount = 0; }
+    bus.emit('itemUse', { car: i, item });
+    switch (item) {
+      case 'surge': case 'surge3': giveBoost(world, c, 'surge'); break;
+      case 'aegis': c.shieldTime = 8; break;
+      case 'comet': c.cometTime = 5.6; c.stunTime = 0; c.shieldTime = 0; if (c.drift) c.drift = 0; giveBoost(world, c, 'comet'); break;
+      case 'mine': {
+        const m = mines.find((q) => !q.alive) ?? mines.reduce((a, b) => (a.age > b.age ? a : b));
+        m.alive = true; m.owner = i; m.armed = false; m.age = 0; m.s = track.wrap(c.s - 4.2); m.x = c.x; track.toWorld(m.s, m.x, track.rampHeight(m.s, m.x), m.pos, m.up); break;
+      }
+      case 'missile': {
+        const m = missiles.find((q) => !q.alive); if (!m) break;
+        const back = c.input.lookBack; m.alive = true; m.owner = i; m.back = back; m.life = back ? 3 : 7; m.s = track.wrap(c.s + (back ? -4 : 4)); m.x = c.x; m.h = c.h + 0.8; m.V = Math.max(c.V, c.p.top) * 1.3; m.target = -1;
+        if (!back && c.rank > 1) { const t = order[order.indexOf(i) - 1]; if (t !== undefined && !cars[t].finished) m.target = t; }
+        mPrev[m.id].set([m.s, m.x, m.h]); poseMissile(m); break;
+      }
+      case 'emp': { const k = emps.findIndex((q) => !q.alive); if (k < 0) break; const e = emps[k]; e.alive = true; e.owner = i; e.s = c.s; e.age = 0; empHit[k].fill(0); empHit[k][i] = 1; break; }
+    }
+  }
+
+  function poseMissile(m: Missile) { poseAt(track, m.s, m.x, m.h, m.back ? Math.PI : 0, 0, m.pos, m.quat); }
+  function boom(m: { pos: THREE.Vector3; up?: THREE.Vector3 }, s: number, x: number, h: number, item: ItemId) { const up = V(), pos = V(); track.toWorld(s, x, h, pos, up); bus.emit('explode', { pos, up, item }); void m; }
+
+  /** A weapon reached a car: shield, invulnerability or spin-out. Returns true if it was consumed. */
+  function strike(c: Car, by: number, item: ItemId): boolean {
+    if (c.respawnTime > 0) return false;
+    const pos = V(); track.toWorld(c.s, c.x, c.h + 0.5, pos);
+    if (c.cometTime > 0) return true;
+    if (c.shieldTime > 0) { c.shieldTime = 0; c.invuln = Math.max(c.invuln, 0.8); bus.emit('hit', { car: c.info.id, by, item, blocked: true, pos }); return true; }
+    if (c.invuln > 0) return false;
+    if (item === 'emp') { c.empTime = 2.1; c.boostTime = 0; c.boostKind = null; c.boostMul = 1; c.driftCharge = 0; c.drift = 0; c.invuln = 1.5; c.stat.hits++; if (c.trick) { c.trick = 0; c.trickAngle = 0; } }
+    else spinOut(world, c, item === 'mine' ? 1.0 : 1.15, item === 'mine' ? 0.42 : 0.38);
+    bus.emit('hit', { car: c.info.id, by, item, blocked: false, pos });
+    return true;
+  }
+
+  function itemsStep(dt: number) {
+    for (let b = 0; b < boxes.length; b++) if (boxes[b].cooldown > 0) boxes[b].cooldown = Math.max(0, boxes[b].cooldown - dt);
+    for (let p = 0; p < photons.length; p++) if (photons[p].cooldown > 0) photons[p].cooldown = Math.max(0, photons[p].cooldown - dt);
+    for (let i = 0; i < n; i++) cars[i].threat = 0;
+    for (let k = 0; k < missiles.length; k++) {
+      const m = missiles[k]; if (!m.alive) continue;
+      m.life -= dt; const q = mPrev[k]; q[0] = m.s; q[1] = m.x; q[2] = m.h;
+      const w = track.widthAt(m.s) / 2, tube = track.isTube(m.s);
+      if (m.target >= 0) {
+        const t = cars[m.target], gap = track.delta(m.s, t.s); if (t.finished || t.respawnTime > 0 && m.life < 6) m.target = -1;
+        m.V += (Math.max(t.V + 34, m.V * 0.0 + t.p.top * 1.22) - m.V) * damp(2, dt);
+        let ex = t.x - m.x; if (tube) { if (ex > w) ex -= 2 * w; else if (ex < -w) ex += 2 * w; }
+        const near = clamp01(1 - gap / 160), rate = 5 + 13 * near;   // late swerves can shake it
+        m.x += clamp(ex * 3.2, -rate, rate) * dt;
+        const eta = gap / Math.max(6, m.V - t.V); if (gap > 0 && eta < 4 && (t.threat === 0 || eta < t.threat)) t.threat = Math.max(0.02, eta);
+      } else if (!m.back) { m.x += clamp((track.line(m.s + 30, 90).x - m.x) * 1.2, -8, 8) * dt; }
+      m.s = track.wrap(m.s + (m.back ? -m.V * 0.75 : m.V) * dt);
+      if (tube) { if (m.x > w) m.x -= 2 * w; else if (m.x < -w) m.x += 2 * w; } else { track.corridor(m.s, m.x, co); m.x = clamp(m.x, co[0] + 0.5, co[1] - 0.5); }
+      const hT = m.target >= 0 && Math.abs(track.delta(m.s, cars[m.target].s)) < 25 ? cars[m.target].h + 0.7 : track.rampHeight(m.s, m.x) + 0.9; m.h += (hT - m.h) * damp(6, dt);
+      if (m.life <= 0) { m.alive = false; boom(m, m.s, m.x, m.h, 'missile'); continue; }
+      for (let i = 0; i < n; i++) {
+        const c = cars[i]; if (i === m.owner && m.life > 6.2) continue;
+        let dx = Math.abs(c.x - m.x); if (tube && dx > w) dx = 2 * w - dx;
+        if (Math.abs(track.delta(m.s, c.s)) < 2.9 && dx < 1.6 && Math.abs(c.h + 0.6 - m.h) < 2.2 && strike(c, m.owner, 'missile')) { m.alive = false; boom(m, m.s, m.x, m.h, 'missile'); break; }
+      }
+      if (m.alive) for (const mi of mines) if (mi.alive && Math.abs(track.delta(m.s, mi.s)) < 2.6 && Math.abs(mi.x - m.x) < 1.8) { m.alive = false; mi.alive = false; boom(m, m.s, m.x, m.h, 'missile'); break; }
+    }
+    for (const m of mines) {
+      if (!m.alive) continue; m.age += dt; if (m.age > 0.7) m.armed = true; if (m.age > 45) { m.alive = false; continue; }
+      for (let i = 0; i < n; i++) {
+        const c = cars[i]; if (!m.armed && i === m.owner) continue;
+        if (Math.abs(track.delta(m.s, c.s)) < 2.8 && Math.abs(c.x - m.x) < 1.75 && c.h < 1.6 && strike(c, m.owner, 'mine')) { m.alive = false; boom(m, m.s, m.x, 0.4, 'mine'); break; }
+      }
+    }
+    for (let k = 0; k < emps.length; k++) {
+      const e = emps[k]; if (!e.alive) continue;
+      e.age += dt; const s0 = e.s; e.s = track.wrap(e.s + 260 * dt); if (e.age > 3) { e.alive = false; continue; }
+      for (let i = 0; i < n; i++) {
+        const c = cars[i]; if (empHit[k][i] || c.finished) continue;
+        const a = track.delta(s0, c.s), eta = a / Math.max(20, 260 - c.V);
+        if (a > 0 && eta < 1.6 && (c.threat === 0 || eta < c.threat)) c.threat = Math.max(0.02, eta);
+        if (a >= -2 && a < 260 * dt + 2) { empHit[k][i] = 1; strike(c, e.owner, 'emp'); }
+      }
+    }
+  }
+
+  // ── contacts ──
+  function contacts() {
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const a = cars[i], b = cars[j];
+      const ds = track.delta(a.s, b.s); if (ds > LEN || ds < -LEN) continue;
+      if (a.respawnTime > 0 || b.respawnTime > 0 || Math.abs(a.h - b.h) > 1.3) continue;
+      let dx = b.x - a.x; if (track.isTube(a.s)) { const w = track.widthAt(a.s); if (dx > w / 2) dx -= w; else if (dx < -w / 2) dx += w; }
+      const wx = a.p.halfW + b.p.halfW + 0.12, lx = a.p.halfL + b.p.halfL; const px = wx - Math.abs(dx), ps = lx - Math.abs(ds);
+      if (px <= 0 || ps <= 0) continue;
+      const comet = a.cometTime > 0 ? 1 : b.cometTime > 0 ? 2 : 0;
+      if (comet) { const v = comet === 1 ? b : a, by = comet === 1 ? i : j; strike(v, by, 'comet'); if (v.stunTime > 0) v.x += Math.sign((comet === 1 ? dx : -dx) || 1) * 0.1; continue; }
+      const ma = a.p.mass, mb = b.p.mass, ia = mb / (ma + mb), ib = ma / (ma + mb);
+      let force: number;
+      if (px * 1.6 < ps) { // side to side
+        const n1 = Math.sign(dx || 1), va = a.V * Math.sin(a.yaw - a.beta), vb = b.V * Math.sin(b.yaw - b.beta), rel = (va - vb) * n1;
+        a.x -= n1 * px * ia * 0.6; b.x += n1 * px * ib * 0.6;
+        const push = Math.max(0, rel) * 1.25 + 1.6; force = Math.max(0, rel);
+        shove(a, -n1 * push * ia); shove(b, n1 * push * ib);
+      } else { // nose to tail
+        const back = ds > 0 ? a : b, front = ds > 0 ? b : a, ibk = ds > 0 ? ia : ib, ifr = ds > 0 ? ib : ia, rel = Math.max(0, back.V - front.V);
+        back.s = track.wrap(back.s - ps * ibk * 0.7); front.s = track.wrap(front.s + ps * ifr * 0.7); back.progress -= ps * ibk * 0.7; front.progress += ps * ifr * 0.7;
+        back.V -= rel * 1.15 * ibk; front.V += rel * 1.15 * ifr; force = rel;
+        const n1 = Math.sign(dx || (rng() - 0.5)); shove(back, (ds > 0 ? -1 : 1) * n1 * 0.8); 
+      }
+      if (force > 1.2 && race.time - (bumpAt[i * n + j] ?? -1) > 0.25) {
+        bumpAt[i * n + j] = race.time; const pos = V(); track.toWorld(a.s + ds / 2, a.x + dx / 2, a.h + 0.5, pos); bus.emit('bump', { a: i, b: j, force, pos });
+      }
+    }
+  }
+  const bumpAt = new Float64Array(n * n).fill(-1);
+  /** Change lateral velocity by dv without turning the nose much. */
+  function shove(c: Car, dv: number) { const phi = c.yaw - c.beta, V1 = Math.max(12, Math.abs(c.V)), nphi = clamp(phi + dv / V1, -0.7, 0.7); c.beta = clamp(c.yaw + (nphi - phi) * 0.35 - nphi, -0.8, 0.8); c.yaw = nphi + c.beta; c.rollV += dv * 0.12; }
+
+  function slipstream(dt: number) {
+    for (let i = 0; i < n; i++) {
+      const c = cars[i]; let q = 0;
+      if (c.V > c.p.top * 0.62 && c.grounded && c.stunTime <= 0) for (let j = 0; j < n; j++) {
+        if (j === i) continue; const o2 = cars[j], g = track.delta(c.s, o2.s); if (g < 4 || g > 38 || o2.V < c.p.top * 0.55) continue;
+        const e = Math.abs(o2.x - c.x); if (e < 2.4) q = Math.max(q, (1 - e / 2.4) ** 0.5 * (1 - (g - 4) / 60));
+      }
+      if (q > 0.15) { c.slipstream = Math.min(1, c.slipstream + (dt * q) / 1.5); if (c.slipstream >= 1) c.slipReady = 0.8; }
+      else {
+        // slingshot when pulling out with a full charge
+        if (c.slipReady > 0 && c.boostTime < 0.3) { c.slipReady = 0; c.slipstream = 0; giveBoost(world, c, 'slip'); }
+        c.slipstream = Math.max(0, c.slipstream - dt * 1.5);
+      }
+      if (c.slipReady > 0 && c.slipstream < 1) c.slipReady = Math.max(0, c.slipReady - dt);
+    }
+  }
+
+  function ranking() {
+    // insertion sort: nearly sorted, no allocation
+    for (let i = 1; i < n; i++) { const v = order[i]; let j = i - 1; while (j >= 0 && ahead(v, order[j])) { order[j + 1] = order[j]; j--; } order[j + 1] = v; }
+    for (let i = 0; i < n; i++) {
+      const c = cars[order[i]], r = i + 1;
+      if (c.rank !== r) { const from = c.rank; c.rank = r; if (world.live) { if (r < from && !c.finished) c.stat.overtakes++; bus.emit('rank', { car: order[i], from, to: r }); } }
+    }
+  }
+  function ahead(a: number, b: number) {
+    const A = cars[a], B = cars[b];
+    if (A.finished !== B.finished) return A.finished;
+    return A.finished ? A.finishTime < B.finishTime : A.progress > B.progress;
+  }
+
+  function timeOf(i: number) {
+    const c = cars[i]; if (c.finished) return c.finishTime;
+    const avg = c.progress > 200 ? c.progress / Math.max(1, race.time) : c.p.top * 0.6;
+    return race.time + (laps * L - c.progress) / Math.max(20, avg);
+  }
+
+  function interpolate(t: number) {
+    for (let i = 0; i < n; i++) interpolateCar(track, cars[i], t);
+    for (let k = 0; k < missiles.length; k++) { const m = missiles[k]; if (!m.alive) continue; const q = mPrev[k]; const s = q[0] + track.delta(q[0], m.s) * t; let dx = m.x - q[1]; if (Math.abs(dx) > 8) dx = 0; poseAt(track, s, q[1] + dx * t, q[2] + (m.h - q[2]) * t, m.back ? Math.PI : 0, 0, m.pos, m.quat); }
+    if (race.ghost && o.ghost) o.ghost.pose(track, Math.max(0, race.time - (1 - t) * STEP), race.ghost);
+  }
+  void GRAVITY; void tmpV; void startRespawn;
+  return race;
+}

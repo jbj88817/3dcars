@@ -1,0 +1,55 @@
+#!/usr/bin/env node
+/**
+ * Headless race lab.
+ *   npm run sim                          all registered tracks, 4 AI races per class + driver study + assertions (exit code 1 on failure)
+ *   npm run sim -- --track proving --races 8 --class pro
+ *   npm run sim -- --study               only the average human / drift expert / no-drift comparison and medal check
+ *   npm run sim -- --feel                step responses: launch, steering, drift, wall, jump (numbers; --png writes shots/sim/feel.png)
+ */
+import { importTs } from './lib/ts.mjs';
+const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1] === undefined || process.argv[i + 1].startsWith('--') ? true : process.argv[i + 1]; };
+const H = await importTs('src/sim/harness.ts');
+const only = arg('track'), races = +arg('races', 4), klass = arg('class');
+let defs;
+if (only) defs = [(await importTs(`src/tracks/${only}/layout.ts`)).def]; else defs = (await importTs('src/tracks/index.ts')).trackDefs;
+let specs = H.FALLBACK_SPECS;
+for (const f of ['src/cars/specs.ts', 'src/cars/index.ts']) { try { const m = await importTs(f); const s = m.specs ?? m.SPECS ?? m.carSpecs ?? m.CAR_SPECS ?? m.carLibrary?.specs; if (Array.isArray(s) && s.length) { specs = s; break; } } catch { /* not there yet */ } }
+const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length), f1 = (v) => v.toFixed(1);
+const fails = []; const check = (ok, msg) => { if (!ok) fails.push(msg); };
+
+if (arg('feel')) { const { feel } = await import('./lib/feel.mjs'); await feel(H, specs, arg('png')); process.exit(0); }
+
+for (const def of defs) {
+  const track = H.getTrack(def);
+  console.log(`\n═══ ${def.name} (${def.id})  ${Math.round(track.length)} m, ${def.laps} laps ═══`);
+  if (!arg('study')) for (const d of klass ? [klass] : ['cadet', 'pro', 'apex']) {
+    const R = []; const t0 = performance.now();
+    for (let i = 0; i < races; i++) R.push(H.runRace(def, d, 100 + i * 17, specs));
+    const ms = (performance.now() - t0) / R.reduce((a, r) => a + r.simTime, 0);
+    const laps = R.flatMap((r) => r.laps).sort((a, b) => a - b), gap = R.map((r) => r.times[7] - r.times[0]), merge = (k) => { const o = {}; for (const r of R) for (const [q, v] of Object.entries(r[k])) o[q] = (o[q] ?? 0) + v; return Object.entries(o).map(([q, v]) => `${q} ${(v / races).toFixed(1)}`).join(', '); };
+    console.log(`${d.padEnd(5)} win ${f1(mean(R.map((r) => r.times[0])))}s  spread 1st-8th ${f1(mean(gap))}s  field ${Math.round(mean(R.map((r) => r.spread)))} m   lap best ${f1(laps[0])} median ${f1(laps[laps.length >> 1])} worst ${f1(laps.at(-1))}   vmax ${Math.round(Math.max(...R.map((r) => r.maxV)) * 3.6)} km/h`);
+    console.log(`      per race: overtakes ${f1(mean(R.map((r) => r.overtakes)))}  lead changes ${f1(mean(R.map((r) => r.leadChanges)))}  walls ${f1(mean(R.map((r) => r.walls)))} (scrape ${f1(mean(R.map((r) => r.scrape)))}s)  falls ${f1(mean(R.map((r) => r.falls)))}  bumps ${f1(mean(R.map((r) => r.bumps)))}  tricks ${f1(mean(R.map((r) => r.tricks)))}  drift ${f1(mean(R.map((r) => r.drift)))}s tiers ${[0, 1, 2].map((k) => f1(mean(R.map((r) => r.tiers[k])))).join('/')}  pads ${f1(mean(R.map((r) => r.pads)))}`);
+    console.log(`      items: ${merge('used')}\n      hits: ${merge('hits')}  blocked ${f1(mean(R.map((r) => r.blocked)))}   sim cost ${(ms).toFixed(2)} ms per race second`);
+    const wins = {}; for (const r of R) { wins[r.specs[0]] = (wins[r.specs[0]] ?? 0) + 1; } console.log(`      winners by car: ${JSON.stringify(wins)}`);
+    check(R.every((r) => r.nan === 0), `${def.id}/${d}: NaN in the sim`); check(R.every((r) => r.finished), `${def.id}/${d}: a race never finished`);
+    check(Math.max(...R.map((r) => r.maxStuck)) < 2.5, `${def.id}/${d}: a car was stuck for ${f1(Math.max(...R.map((r) => r.maxStuck)))} s`);
+    check(mean(R.map((r) => r.falls)) < 8, `${def.id}/${d}: AI falls off too often (${f1(mean(R.map((r) => r.falls)))} per race)`);
+    check(mean(R.map((r) => r.overtakes)) > 15, `${def.id}/${d}: processional race (${f1(mean(R.map((r) => r.overtakes)))} overtakes)`);
+    check(mean(gap) > 2 && mean(gap) < 45, `${def.id}/${d}: finish spread ${f1(mean(gap))} s`);
+  }
+  // determinism
+  const a = H.runRace(def, 'pro', 7, specs, { laps: 1 }), b = H.runRace(def, 'pro', 7, specs, { laps: 1 }); check(JSON.stringify(a) === JSON.stringify(b), `${def.id}: not deterministic`);
+  // drivers
+  const seeds = [1, 2, 3, 4, 5], study = (n, cfg) => { const r = seeds.map((s) => H.runSolo(def, 'pro', cfg, s, specs[0])); const lap = mean(r.flatMap((q) => q.laps)); console.log(`  ${n.padEnd(22)} race ${f1(mean(r.map((q) => q.time)))}s (best ${f1(Math.min(...r.map((q) => q.time)))})  lap ${lap.toFixed(2)}s  walls ${f1(mean(r.map((q) => q.walls)))}  falls ${f1(mean(r.map((q) => q.falls)))}  tiers ${[0, 1, 2].map((k) => f1(mean(r.map((q) => q.tiers[k])))).join('/')}  ghost ${Math.round(r[0].ghostBytes / 102.4) / 10} KB`); return { lap, time: mean(r.map((q) => q.time)), r }; };
+  console.log('time trial at Pro:');
+  const nov = study('novice', { drift: 0.05, pace: 0.8, wobble: 1.4, mistakes: 6, start: 3, items: true });
+  const avg = study('average human', { drift: 0.45, pace: 0.9, wobble: 0.8, mistakes: 2.5, start: 1 });
+  const grip = study('clean, never drifts', { drift: 0, pace: 1, wobble: 0.05 });
+  const exp = study('drift expert', { drift: 1, pace: 1.0, wobble: 0.05 });
+  const gain = grip.lap - exp.lap; console.log(`  drifting is worth ${gain.toFixed(2)} s per lap (goal 3-6)`);
+  check(gain > 2, `${def.id}: drifting gains only ${gain.toFixed(2)} s per lap`);
+  const [au, go, si, br] = def.medals, medal = (t) => (t <= au ? 'author' : t <= go ? 'gold' : t <= si ? 'silver' : t <= br ? 'bronze' : 'none');
+  console.log(`  medals ${def.medals.join('/')}: novice ${medal(nov.time)}, average ${medal(avg.time)}, clean ${medal(grip.time)}, expert ${medal(exp.time)}   suggested ${[exp.time * 1.002, exp.time * 1.03, (exp.time + avg.time) / 2 * 1.015, avg.time * 1.05].map((v) => Math.round(v)).join('/')}`);
+  check(Math.abs(exp.r[0].ghostEnd - exp.r[0].length * def.laps) < 40, `${def.id}: ghost does not end at the line`);
+}
+console.log(fails.length ? `\nFAILED\n - ${fails.join('\n - ')}` : '\nALL CHECKS PASSED'); process.exitCode = fails.length ? 1 : 0;
