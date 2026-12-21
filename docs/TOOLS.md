@@ -47,6 +47,12 @@ node tools/shot.mjs --track proving --s 900 --params "car=aurelle&livery=x&plain
 AI races on every registered track with lap times, spread, overtakes, wall hits, falls, stuck cars, items; then novice / average / no-drift / expert
 time trials with medal suggestions. Exit code 1 if a check fails. `-- --track <id> --races 8 --class pro`, `-- --study`, `-- --feel --png`.
 
+## Playing it by machine: `npm run e2e`
+- `node tools/e2e.mjs [--shots] [--mode single|trial|gp]` goes title → menu → garage → circuit → race → pause → photo → finish → results → menu with real key
+  presses. A small bot drives by keyboard for 25 s; the last 260 m of the race are reached by moving the car, not by driving all laps.
+- `node tools/e2e-devices.mjs [--shots] [--only touch]` covers gamepad (dead zone, rumble, unplugging), touch, blur, quality switching, settings after a reload,
+  photo capture, a full time trial and its ghost, a broken save and missing WebGL. Pictures land in `shots/e2e` and `shots/devices`.
+
 ## Contracts worth knowing
 - `VehicleState.quat` already contains road surface, ramp slope, air attitude, trick spins and hit spins. `roll`, `pitch`, `heave` are only the body on its
   suspension: roll > 0 leans right, pitch > 0 nose up, heave > 0 up (metres).

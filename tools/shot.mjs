@@ -53,7 +53,7 @@ try {
   const seen = new Map(), note = (k, t) => { const m = `${k}: ${t}`; seen.set(m, (seen.get(m) ?? 0) + 1); if (seen.get(m) === 1) console.log(m.slice(0, 1600)); };
   page.on('console', (m) => { if (m.type() === 'error') { note('console.error', m.text()); code = 1; } else if (m.type() === 'warning') note('warning', m.text()); });
   page.on('pageerror', (e) => { note('page error', e.stack ?? e.message); code = 1; }); page.on('requestfailed', (r) => { if (!r.failure()?.errorText.includes('ABORTED')) note('request failed', `${r.url()} ${r.failure()?.errorText}`); });
-  page.on('response', (r) => { if (r.status() >= 400) if (!r.url().endsWith('favicon.ico')) note('http', `${r.status()} ${r.url()}`); });
+  page.on('response', (r) => { if (r.status() >= 400) note('http', `${r.status()} ${r.url()}`); });
 
   const q = new URLSearchParams();
   if (track) { q.set('track', track); q.set('mode', 'single'); q.set('skip', '1'); q.set('demo', '1'); }

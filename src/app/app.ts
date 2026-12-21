@@ -328,14 +328,16 @@ export class App implements AppApi {
     set: (p: Partial<{ fov: number; roll: number; exposure: number; focus: number; aperture: number; filter: string | null }>) => {
       const rig = this.stage?.rig, fx = this.fx; if (!rig) return;
       if (p.fov !== undefined) rig.freeFov = p.fov; if (p.roll !== undefined) rig.freeRoll = rig.baseRoll + THREE.MathUtils.degToRad(p.roll); if (p.exposure !== undefined) fx.exposureBias = p.exposure;
-      if (p.focus !== undefined) fx.dof.focusDistance = p.focus <= 1 ? 1.2 * 125 ** p.focus : p.focus; // 0..1 = 1.2 m .. 150 m if (p.aperture !== undefined) { fx.dof.aperture = p.aperture; fx.dof.enabled = p.aperture > 0.001; } if (p.filter !== undefined) fx.filter = p.filter;
+      if (p.focus !== undefined) fx.dof.focusDistance = p.focus <= 1 ? clamp(this.photoDist * 125 ** (p.focus - 0.35), 0.8, 400) : p.focus; // slider 0..1; its start value 0.35 is the car
+      if (p.aperture !== undefined) { fx.dof.aperture = p.aperture ** 2 * 0.55; fx.dof.enabled = p.aperture > 0.001; } if (p.filter !== undefined) fx.filter = p.filter;
     },
     capture: async () => {
       const blob = await this.engine.capture(), a = document.createElement('a'), d = new Date(), z = (n: number) => String(n).padStart(2, '0');
       a.href = URL.createObjectURL(blob); a.download = `afterglow-${this.stage?.def.id ?? 'shot'}-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     },
   };
-  private setupPhoto() { const cam = this.stage!.rig.state.camera; this.fx.dof.focusDistance = cam.position.distanceTo(this.race!.cars[this.focusCar].pos); }
+  private photoDist = 8;
+  private setupPhoto() { this.photoDist = clamp(this.stage!.rig.state.camera.position.distanceTo(this.race!.cars[this.focusCar].pos) - 2, 1.5, 60); this.fx.dof.focusDistance = this.photoDist; }
   private leavePhoto() { this.fx.dof.enabled = false; this.fx.dof.aperture = 0; this.fx.exposureBias = 0; this.fx.filter = null; this.stage?.rig.setMode(this.race?.phase === 'finished' ? 'finish' : this.camMode); }
 
   private cycleCamera() {
@@ -409,8 +411,8 @@ export class App implements AppApi {
   advance(sec: number) {
     if (!this.stage?.race) return;
     const vis = Math.min(sec, 3), pre = Math.floor((sec - vis) * 120), race = this.stage.race;
-    this.acc = 0; for (let i = 0; i < pre; i++) race.step(); if (pre) { this.time += pre / 120; this.stage.rig.snap(); }
-    const n = Math.round(vis * 60); for (let i = 0; i < n; i++) this.world(1 / 60, false);
+    this.acc = 0; for (let i = 0; i < pre; i++) { race.step(); if (i % 12 === 11) this.ui?.update(0.1); } if (pre) { this.time += pre / 120; this.stage.rig.snap(); }
+    const n = Math.round(vis * 60); for (let i = 0; i < n; i++) { this.world(1 / 60, false); this.ui?.update(1 / 60); }
     this.fx.fade = 0;
   }
   at(s: number, speed?: number) {

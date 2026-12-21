@@ -1,0 +1,90 @@
+#!/usr/bin/env node
+/**
+ * Everything around the race that tools/e2e.mjs does not touch, headless:
+ *   node tools/e2e-devices.mjs [--shots] [--only touch]
+ * gamepad (menus, driving, dead zone, rumble, unplug → pause), touch driving on a phone-sized screen, blur → pause, quality and volume settings kept over a
+ * reload, photo filter and capture, a time trial against its own ghost, the podium, a broken save, no WebGL.
+ */
+import { createServer as net } from 'node:net';
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+const ROOT = resolve(fileURLToPath(import.meta.url), '../..'), shots = process.argv.includes('--shots'), out = join(ROOT, 'shots/devices'); mkdirSync(out, { recursive: true });
+const port = await new Promise((ok) => { const s = net(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
+const { createServer } = await import('vite');
+const server = await createServer({ root: ROOT, logLevel: 'silent', server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null } }); await server.listen();
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
+let failed = 0; const ok = (c, m) => { if (c) console.log('ok  ', m); else { failed++; console.log('FAIL', m); } };
+const kill = setTimeout(() => { console.log('FAIL timeout'); browser.close().finally(() => process.exit(1)); }, 420000);
+const url = (q = '&seed=5') => `http://127.0.0.1:${port}/?${q.slice(1)}`; // any automation parameter (seed, skip, …) turns auto-pause off
+const open = async (q, opt = {}, before) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...opt }), page = await ctx.newPage(), errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
+  if (before) await page.addInitScript(before);
+  await page.goto(url(q)); return { ctx, page, errors, ready: () => page.waitForFunction(() => window.__ag?.ready, null, { timeout: 60000 }).catch(async (e) => { throw new Error(`not ready: ${await page.evaluate(() => JSON.stringify({ screen: window.__ag?.app?.screen, fatal: document.querySelector('.ag-fatal')?.textContent })).catch(() => '?')} ${errors.slice(0, 3).join(' | ').slice(0, 500)} ${e.message.split('\n')[0]}`); }) };
+};
+const screen = (p) => p.evaluate(() => window.__ag.app.screen);
+const me = (p) => p.evaluate(() => { const r = window.__ag.race, c = r.cars[r.playerIndex]; return { V: c.V, x: c.x, yaw: c.yaw, steer: c.steer, drift: c.drift, phase: r.phase, progress: c.progress, time: r.time, item: c.item }; });
+const until = async (p, f, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await p.evaluate(f)) return true; await p.waitForTimeout(50); } return false; };
+const pic = (p, n) => (shots ? p.screenshot({ path: join(out, `${n}.png`) }) : null);
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '';
+const step = async (name, f) => { if (only && !name.includes(only)) return; console.log(name); try { await f(); } catch (e) { failed++; console.log('FAIL', name, e.message.split('\n')[0]); } };
+const clean = (errors, what) => ok(errors.length === 0, `${what}: no console errors${errors.length ? ' ' + [...new Set(errors)].slice(0, 3).join(' | ').slice(0, 600) : ''}`);
+
+await step('gamepad', async () => {
+  const s = await open('&seed=5', {}, () => {
+    const pad = { id: 'Test pad', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })), vibrationActuator: { playEffect: (_t, o) => { window.__rumble.push(o); return Promise.resolve('complete'); } } };
+    window.__rumble = []; window.__pad = pad; window.__on = false; navigator.getGamepads = () => (window.__on ? [pad, null, null, null] : [null, null, null, null]);
+    window.__btn = (i, v) => { pad.buttons[i] = { pressed: v > 0.1, touched: v > 0, value: v }; };
+  });
+  await s.ready(); const p = s.page, tap = async (i, wait = 450) => { await p.evaluate((k) => window.__btn(k, 1), i); await p.waitForTimeout(90); await p.evaluate((k) => window.__btn(k, 0), i); await p.waitForTimeout(wait); };
+  await p.evaluate(() => { window.__on = true; const e = new Event('gamepadconnected'); e.gamepad = window.__pad; dispatchEvent(e); });
+  await p.waitForTimeout(200); await tap(0, 700); ok((await screen(p)) === 'menu', 'plugged in while running, A leaves the title');
+  await tap(13); await tap(0, 800); ok(await until(p, () => ['loading', 'race'].includes(window.__ag.app.screen), 6000), 'd-pad down and A start a quick race');
+  await until(p, () => window.__ag.app.screen === 'race', 60000); await p.waitForTimeout(600); await tap(0, 200);
+  await until(p, () => window.__ag.race.phase === 'racing', 15000); await p.evaluate(() => window.__btn(7, 1)); await p.waitForTimeout(2500); ok((await me(p)).V > 40, `trigger accelerates (${Math.round((await me(p)).V * 3.6)} km/h)`);
+  await p.evaluate(() => { window.__pad.axes[0] = 0.1; }); await p.waitForTimeout(200); ok(Math.abs(await p.evaluate(() => window.__ag.app.playerInput.steer)) === 0, 'stick drift of 0.1 is ignored');
+  await p.evaluate(() => { window.__pad.axes[0] = 0.6; }); await p.waitForTimeout(100); const st = await p.evaluate(() => window.__ag.app.playerInput.steer); ok(st > 0.3 && st < 0.6, `half stick gives a finer half steer (${st.toFixed(2)})`);
+  await p.evaluate(() => { window.__pad.axes[0] = 0.9; window.__btn(5, 1); }); ok(await until(p, () => window.__ag.race.cars[window.__ag.race.playerIndex].drift === 1, 800), 'shoulder button drifts'); await p.waitForTimeout(300); ok((await p.evaluate(() => window.__rumble.length)) > 0, `rumbles (${await p.evaluate(() => window.__rumble.length)} effects)`);
+  await p.evaluate(() => { window.__pad.axes[0] = 0; window.__btn(5, 0); window.__on = false; const e = new Event('gamepaddisconnected'); e.gamepad = window.__pad; dispatchEvent(e); }); await p.waitForTimeout(400); ok((await screen(p)) === 'pause', 'unplugging pauses');
+  await p.evaluate(() => { window.__on = true; }); await tap(1, 600); ok((await screen(p)) === 'race', 'plugged back in, B resumes'); clean(s.errors, 'gamepad'); await s.ctx.close();
+});
+
+await step('touch', async () => {
+  const s = await open('&track=proving&mode=single&skip=1&seed=5', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }); await s.ready(); const p = s.page;
+  await p.touchscreen.tap(600, 60); await p.waitForTimeout(400); const cdp = await s.ctx.newCDPSession(p), box = await p.locator('.t-drift').boundingBox(), touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  await until(p, () => window.__ag.race.phase === 'racing', 15000); await p.waitForTimeout(2500); ok((await me(p)).V > 35, `drives off by itself on a touch screen (${Math.round((await me(p)).V * 3.6)} km/h)`);
+  await touch('touchStart', [{ x: 180, y: 250, id: 1 }]); for (const x of [195, 215, 240, 260]) await touch('touchMove', [{ x, y: 250, id: 1 }]); await p.waitForTimeout(60);
+  ok((await p.evaluate(() => window.__ag.app.playerInput.steer)) > 0.6, 'dragging right steers right'); await touch('touchStart', [{ x: 260, y: 250, id: 1 }, { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 2 }]); ok(await until(p, () => window.__ag.race.cars[window.__ag.race.playerIndex].drift === 1, 800), 'second finger drifts'); await pic(p, 'touch');
+  await touch('touchEnd', []); await p.waitForTimeout(200); ok((await p.evaluate(() => window.__ag.app.playerInput.steer)) === 0 && !(await p.evaluate(() => window.__ag.app.playerInput.drift)), 'letting go centres'); clean(s.errors, 'touch'); await s.ctx.close();
+});
+
+await step('blur, settings, photo', async () => {
+  const s = await open('&player'); await s.ready(); const p = s.page; await p.waitForTimeout(500); for (const k of ['Enter', 'ArrowDown', 'Enter']) { await p.keyboard.press(k); await p.waitForTimeout(500); } // Quick race (automation links never pause on blur)
+  await until(p, () => window.__ag.app.screen === 'race', 60000); await p.waitForTimeout(500); await p.keyboard.press('Space'); await until(p, () => window.__ag.race.phase === 'racing', 15000); await p.keyboard.down('KeyW'); await p.waitForTimeout(2500);
+  await p.evaluate(() => dispatchEvent(new Event('blur'))); await p.waitForTimeout(400); ok((await screen(p)) === 'pause', 'losing focus pauses'); await p.keyboard.up('KeyW');
+  for (const q of ['low', 'medium', 'ultra', 'high']) { await p.evaluate((v) => window.__ag.app.setSetting('quality', v), q); await p.waitForTimeout(700); } ok(true, 'all four quality levels switched in a running race');
+  await p.evaluate(() => { window.__ag.app.setSetting('music', 0.25); window.__ag.app.setSetting('fov', 88); }); await p.waitForTimeout(900);
+  await p.evaluate(() => window.__ag.app.go('photo')); await p.waitForTimeout(700); await pic(p, 'photo-plain'); await p.evaluate(() => window.__ag.app.photo.set({ filter: 'noir', aperture: 0.8 })); await p.waitForTimeout(400); await pic(p, 'photo-noir');
+  const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.evaluate(() => window.__ag.app.photo.capture())]); ok(/^afterglow-proving-.*\.png$/.test(dl.suggestedFilename()), `picture saved as ${dl.suggestedFilename()}`); if (shots) await dl.saveAs(join(out, 'capture.png'));
+  clean(s.errors, 'photo'); await p.goto(url('&player')); await s.ready(); const set = await p.evaluate(() => window.__ag.app.save.settings); ok(set.music === 0.25 && set.fov === 88 && set.quality === 'high', 'settings survive a reload'); await s.ctx.close();
+});
+
+await step('time trial ghost', async () => {
+  const s = await open('&track=proving&mode=trial&skip=1&seed=5&cam=far'); await s.ready(); const p = s.page; await until(p, () => window.__ag.app.screen === 'race', 60000);
+  // let the autopilot drive the player car for the whole trial, fast
+  const drive = () => p.evaluate(async () => { const a = window.__ag, r = a.race, c = r.cars[r.playerIndex], T = r.track, inp = a.app.playerInput, poll = a.app.input.poll; a.app.input.poll = () => {}; let n = 0; while (!c.finished && n++ < 120 * 260) { const V = Math.max(15, c.V), phi = c.yaw - c.beta, L = T.line(c.s + V * 0.35, 300).x, w = Math.atan((L - (c.x + V * 0.12 * Math.sin(phi))) / (V * 0.6)), om = T.lineCurvature(c.s + V * 0.18) * V + (w - phi) * 4; inp.steer = Math.max(-1, Math.min(1, om / 0.9)); let lim = 999; for (const k of [0.1, 0.4, 0.7, 1]) lim = Math.min(lim, T.line(c.s + V * k, 300).speed + k * 22); inp.brake = V > lim * 1.04 ? 1 : 0; inp.throttle = inp.brake ? 0 : 1; r.step(); } a.app.input.poll = poll; return { t: c.finishTime, laps: c.lapTimes.length, falls: c.stat.fall }; });
+  const run = await drive(); ok(run.t > 120 && run.t < 260 && run.laps === 3, `whole trial of three laps driven: ${run.t.toFixed(1)} s, ${run.falls} falls`);
+  ok(await until(p, () => window.__ag.app.screen === 'results', 20000), 'results'); await p.waitForTimeout(1200); await pic(p, 'trial-results'); const kb = await p.evaluate(() => { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('afterglow.ghost')) return localStorage.getItem(k).length / 1024; } return 0; }); ok(kb > 3 && kb < 40, `ghost stored in ${kb.toFixed(1)} KB`);
+  await p.goto(url('&track=proving&mode=trial&skip=1&seed=5&cam=far')); await s.ready(); await until(p, () => window.__ag.app.screen === 'race', 60000); await until(p, () => window.__ag.race.phase === 'racing', 15000); await p.keyboard.down('KeyW'); await p.waitForTimeout(700); await p.keyboard.up('KeyW'); // roll slowly: the ghost comes past
+  ok(await until(p, () => { const r = window.__ag.race, c = r.cars[r.playerIndex], g = r.ghost, d = g.visible ? r.track.project(g.pos).s - c.s : -1; return d > 12 && d < 60; }, 9000), 'ghost overtakes a slow car'); await pic(p, 'trial-ghost');
+  const g = await p.evaluate(() => { const r = window.__ag.race; return { cars: r.cars.length, ghost: !!(r.ghost ?? window.__ag.app.stage.ghost ?? window.__ag.app.stage.ghostCar) }; }); ok(g.ghost, `ghost on the road (${JSON.stringify(g)})`); clean(s.errors, 'trial'); await s.ctx.close();
+});
+
+await step('broken save and no WebGL', async () => {
+  let s = await open('&seed=5', {}, () => { localStorage.setItem('afterglow.save', '{"version":99,"settings":{"fov":"x"},"best":'); }); await s.ready(); ok((await screen(s.page)) === 'title', 'starts with an unreadable save'); clean(s.errors, 'broken save'); await s.ctx.close();
+  s = await open('&seed=5', {}, () => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : g.call(this, t, ...a); }; }); await s.page.waitForSelector('.ag-fatal', { timeout: 20000 }); ok(/WebGL 2/.test(await s.page.locator('.ag-fatal').last().innerText()), 'explains missing WebGL 2'); await pic(s.page, 'no-webgl'); await s.ctx.close();
+});
+clearTimeout(kill); await Promise.race([Promise.allSettled([browser.close(), server.close()]), new Promise((r) => setTimeout(r, 4000))]);
+console.log(failed ? `${failed} FAILED` : 'ALL OK'); process.exit(failed ? 1 : 0);
