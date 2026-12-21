@@ -465,6 +465,8 @@ export interface Settings {
   autoThrottle: boolean;
   showFps: boolean;
   rumble: boolean;
+  /** Accessibility: tone down flashes, strobing and full-screen pulses. Optional so older saves stay valid. */
+  reduceFlash?: boolean;
 }
 
 export interface SaveData {
