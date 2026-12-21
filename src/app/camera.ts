@@ -19,7 +19,7 @@ export class CameraRig {
   readonly state: CameraRigState = { camera: new THREE.PerspectiveCamera(62, 16 / 9, 0.12, 9000), speedFx: 0, focus: new THREE.Vector3() };
   mode: CamMode = 'chase';
   /** Free camera pose; kept in the camera itself. */
-  freeRoll = 0; freeFov = 45;
+  freeRoll = 0; baseRoll = 0; freeFov = 45;
   introT = 0; introDur = 6.4;
   private f: TrackFrame; private yaw = 0; private x = 0; private hh = 0; private dist = 7; private fov = 62; private up = new THREE.Vector3(0, 1, 0);
   private trauma = 0; private dip = 0; private dipV = 0; private t = 0; private fresh = true; private lastS = 0; private lastX = 0; private back = 0;
@@ -194,8 +194,8 @@ export class CameraRig {
   }
 
   // ── free camera ──
-  setFree(x: number, y: number, z: number, tx: number, ty: number, tz: number) { this.mode = 'free'; const cam = this.state.camera; cam.up.copy(UP); cam.position.set(x, y, z); cam.lookAt(tx, ty, tz); this.grabFree(); }
-  private grabFree() { const cam = this.state.camera; e.setFromQuaternion(cam.quaternion, 'YXZ'); this.fyaw = e.y; this.fpitch = e.x; this.freeRoll = 0; this.freeFov = cam.fov; }
+  setFree(x: number, y: number, z: number, tx: number, ty: number, tz: number) { this.mode = 'free'; const cam = this.state.camera; cam.up.copy(UP); cam.position.set(x, y, z); cam.lookAt(tx, ty, tz); cam.fov = 50; this.grabFree(); }
+  private grabFree() { const cam = this.state.camera; e.setFromQuaternion(cam.quaternion, 'YXZ'); this.fyaw = e.y; this.fpitch = e.x; this.freeRoll = this.baseRoll = e.z; this.freeFov = cam.fov; }
   flyFree(dt: number, k: FreeCam) {
     const cam = this.state.camera, sp = (k.fast ? 60 : 14) * dt;
     this.fyaw += k.yaw; this.fpitch = clamp(this.fpitch + k.pitch, -1.55, 1.55); this.freeFov = clamp(this.freeFov + k.zoom, 8, 110);

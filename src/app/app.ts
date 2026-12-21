@@ -39,6 +39,8 @@ export class App implements AppApi {
   readonly fx: FrameFx = { speedFx: 0, boost: 0, flash: 0, flashColor: '#ffffff', fade: 1, glitch: 0, focus: null, dof: { enabled: false, focusDistance: 10, aperture: 0 }, motionBlur: 0.6, exposureBias: 0, filter: null };
   stage: TrackStage | null = null;
   ready = false; frozen = false;
+  /** Main-thread time per frame, smoothed. */
+  cpuMs = 0;
   private garage: GarageStage | null = null; private inGarage = false;
   private audio: AudioEngine; private ui: GameUI | null = null;
   private quiet: Bus = createBus();
@@ -325,8 +327,8 @@ export class App implements AppApi {
   readonly photo = {
     set: (p: Partial<{ fov: number; roll: number; exposure: number; focus: number; aperture: number; filter: string | null }>) => {
       const rig = this.stage?.rig, fx = this.fx; if (!rig) return;
-      if (p.fov !== undefined) rig.freeFov = p.fov; if (p.roll !== undefined) rig.freeRoll = THREE.MathUtils.degToRad(p.roll); if (p.exposure !== undefined) fx.exposureBias = p.exposure;
-      if (p.focus !== undefined) fx.dof.focusDistance = p.focus; if (p.aperture !== undefined) { fx.dof.aperture = p.aperture; fx.dof.enabled = p.aperture > 0.001; } if (p.filter !== undefined) fx.filter = p.filter;
+      if (p.fov !== undefined) rig.freeFov = p.fov; if (p.roll !== undefined) rig.freeRoll = rig.baseRoll + THREE.MathUtils.degToRad(p.roll); if (p.exposure !== undefined) fx.exposureBias = p.exposure;
+      if (p.focus !== undefined) fx.dof.focusDistance = p.focus <= 1 ? 1.2 * 125 ** p.focus : p.focus; // 0..1 = 1.2 m .. 150 m if (p.aperture !== undefined) { fx.dof.aperture = p.aperture; fx.dof.enabled = p.aperture > 0.001; } if (p.filter !== undefined) fx.filter = p.filter;
     },
     capture: async () => {
       const blob = await this.engine.capture(), a = document.createElement('a'), d = new Date(), z = (n: number) => String(n).padStart(2, '0');
@@ -351,7 +353,9 @@ export class App implements AppApi {
     const raw = now - this.last; this.last = now; if (raw <= 0) return;
     const dt = Math.min(raw / 1000, 0.1);
     this.fps += (1000 / raw - this.fps) * 0.06; this.adapt(raw);
+    const c0 = performance.now();
     try { this.tick(this.frozen ? 0 : dt, dt); } catch (e) { this.dead = true; console.error(e); fatal('The game hit an unexpected error.', e); }
+    this.cpuMs += (performance.now() - c0 - this.cpuMs) * 0.05;
   };
 
   /** One displayed frame. `dt` drives the world (0 while frozen), `real` the interface. */

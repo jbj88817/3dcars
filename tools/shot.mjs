@@ -79,7 +79,7 @@ try {
   else { await page.waitForTimeout(900); await snap(A.screen ?? 'title'); }
   if (A.perf) {
     await page.evaluate(() => window.__ag.freeze(false)); await page.waitForTimeout(800);
-    const r = await page.evaluate((ms) => new Promise((ok) => { const d = [], g = [], t = performance.now(); let l = t; const f = (n) => { d.push(n - l); l = n; g.push(window.__ag.stats().gpuMs); if (n - t < ms) requestAnimationFrame(f); else { d.shift(); d.sort((x, y) => x - y); const av = d.reduce((x, y) => x + y, 0) / d.length; ok({ fps: +(1000 / av).toFixed(1), p50: +d[d.length >> 1].toFixed(1), p95: +d[Math.floor(d.length * 0.95)].toFixed(1), worst: +d.at(-1).toFixed(1), gpuMs: +(g.reduce((x, y) => x + y, 0) / g.length).toFixed(2), ...((s) => ({ calls: s.calls, tris: s.tris }))(window.__ag.stats()) }); } }; requestAnimationFrame(f); }), +A.perf * 1000);
+    const r = await page.evaluate((ms) => new Promise((ok) => { const d = [], g = [], t = performance.now(); let l = t; const f = (n) => { d.push(n - l); l = n; g.push(window.__ag.stats().gpuMs); if (n - t < ms) requestAnimationFrame(f); else { d.shift(); d.sort((x, y) => x - y); const av = d.reduce((x, y) => x + y, 0) / d.length; ok({ fps: +(1000 / av).toFixed(1), p50: +d[d.length >> 1].toFixed(1), p95: +d[Math.floor(d.length * 0.95)].toFixed(1), worst: +d.at(-1).toFixed(1), gpuMs: +(g.reduce((x, y) => x + y, 0) / g.length).toFixed(2), ...((s) => ({ cpuMs: s.cpuMs, calls: s.calls, tris: s.tris }))(window.__ag.stats()) }); } }; requestAnimationFrame(f); }), +A.perf * 1000);
     console.log('perf:', JSON.stringify(r));
   }
   for (const [m, n] of seen) if (n > 1) console.log(`(×${n}) ${m.slice(0, 120)}`);

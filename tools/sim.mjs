@@ -37,6 +37,11 @@ for (const def of defs) {
     check(mean(R.map((r) => r.overtakes)) > 15, `${def.id}/${d}: processional race (${f1(mean(R.map((r) => r.overtakes)))} overtakes)`);
     check(mean(gap) > 2 && mean(gap) < 45, `${def.id}/${d}: finish spread ${f1(mean(gap))} s`);
   }
+  // people against the field: car 0 is driven like a person of a given level
+  if (!arg('study')) {
+    const P = { novice: { drift: 0.05, pace: 0.8, wobble: 1.4, mistakes: 6, start: 3 }, average: { drift: 0.45, pace: 0.9, wobble: 0.8, mistakes: 2.5, start: 1 }, expert: { drift: 1, pace: 1, wobble: 0.05, mistakes: 0.2, start: 0.6 } }, n = Math.max(6, races);
+    console.log('average finishing place (starting last): ' + [['novice', 'cadet', 1, 5.5], ['average', 'cadet', 1, 3.5], ['average', 'pro', 1.5, 5], ['expert', 'pro', 1, 2.5], ['expert', 'apex', 1, 4.6]].map(([w, d, lo, hi]) => { const r = mean(Array.from({ length: n }, (_, i) => H.runRace(def, d, 900 + i * 31, specs, { player: P[w] }).playerRank)); check(r >= lo && r <= hi, `${def.id}: ${w} player finishes ${f1(r)} on ${d} (want ${lo}-${hi})`); return `${w} on ${d} ${f1(r)}`; }).join(', '));
+  }
   // determinism
   const a = H.runRace(def, 'pro', 7, specs, { laps: 1 }), b = H.runRace(def, 'pro', 7, specs, { laps: 1 }); check(JSON.stringify(a) === JSON.stringify(b), `${def.id}: not deterministic`);
   // drivers

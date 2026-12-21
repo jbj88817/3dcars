@@ -17,15 +17,18 @@ export interface Driver {
   itemAt: number; startHold: number; stuck: number; tick: number; padX: number;
   /** Set by scripted drivers in tests. */
   cfg: { drift: number; pace: number; reaction: number; wobble: number; items: boolean };
+  /** Lateral room left by neighbours. */
+  nLo: number; nHi: number;
   /** Speed limit while stuck behind a car. */
   follow: number;
   noise: number; noiseV: number; respawnWait: number; line: { x: number; speed: number };
 }
 
-const SKILL: Record<Difficulty, { pace: number; drift: number; mistakes: number; items: number }> = {
-  cadet: { pace: 0.86, drift: 0.35, mistakes: 1.6, items: 0.4 },
-  pro: { pace: 0.95, drift: 0.75, mistakes: 1, items: 0.8 },
-  apex: { pace: 1, drift: 1, mistakes: 0.55, items: 1 },
+/** `top`: engine tune of the AI cars, so beginners can keep up on Cadet. */
+export const SKILL: Record<Difficulty, { pace: number; drift: number; mistakes: number; items: number; top: number }> = {
+  cadet: { pace: 0.8, drift: 0.22, mistakes: 1.8, items: 0.4, top: 0.965 },
+  pro: { pace: 0.93, drift: 0.6, mistakes: 1.1, items: 0.8, top: 0.982 },
+  apex: { pace: 0.985, drift: 0.9, mistakes: 0.65, items: 1, top: 0.99 },
 };
 
 export function createDriver(seed: number, who: Personality, difficulty: Difficulty): Driver {
@@ -35,7 +38,7 @@ export function createDriver(seed: number, who: Personality, difficulty: Difficu
     drifting: false, driftDir: 0, wantDrift: false, driftWait: 0, driftGoal: 1, mistake: 0, mistakeKind: 0, nextMistake: rng.range(8, 40) / (who.mistakes * sk.mistakes),
     itemAt: 0, startHold: rng.range(0.4, 1.05), stuck: 0, tick: rng.int(12), padX: NaN,
     cfg: { drift: who.drift * sk.drift, pace: sk.pace * lerp(0.965, 1.0, (who.pace - 0.92) / 0.08), reaction: 0.1, wobble: (1 - who.precision) * 0.8 + (1 - sk.pace), items: true },
-    follow: 999, noise: 0, noiseV: 0, respawnWait: 0, line: { x: 0, speed: 0 },
+    nLo: -999, nHi: 999, follow: 999, noise: 0, noiseV: 0, respawnWait: 0, line: { x: 0, speed: 0 },
   };
 }
 
@@ -52,8 +55,8 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
   const V = Math.max(8, c.V), scale = Math.sqrt(latScale(c.p.top) * (c.p.lat / (60 * latScale(c.p.top))));
   d.tick++;
 
-  // ── slow decisions, ~10 Hz, staggered between cars ──
-  if (d.tick % 12 === 0) decide(d, race, track, c, cars);
+  // ── slow decisions, 15 Hz, staggered between cars ──
+  if (d.tick % 8 === 0) decide(d, race, track, c, cars);
   d.off += (d.offT - d.off) * damp(0.9, dt);
   d.dodge += (d.dodgeT - d.dodge) * damp(2.6, dt);
   // small human wander
@@ -66,6 +69,7 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
   track.corridor(c.s + V * 0.35, tx, co); let lo = co[0], hi = co[1]; track.corridor(sL, c.x, co); lo = Math.max(lo, co[0]); hi = Math.min(hi, co[1]);
   const m = 2.2;
   if (hi - lo > 2 * m) { const q = clamp(tx, lo + m, hi - m); if (q !== tx) slope *= 0.4; tx = q; } else tx = (lo + hi) / 2;
+  if (tx > d.nHi || tx < d.nLo) { tx = d.nHi < d.nLo ? (d.nHi + d.nLo) / 2 : clamp(tx, d.nLo, d.nHi); tx = clamp(tx, lo + 1.4, hi - 1.4); slope *= 0.3; }
   const phi = c.yaw - c.beta;
   let ex = tx - (c.x + lead * Math.sin(phi));
   if (track.isTube(c.s) && track.isTube(sL)) { const w = track.widthAt(c.s); if (ex > w / 2) ex -= w; else if (ex < -w / 2) ex += w; }
@@ -149,13 +153,13 @@ function decide(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars:
     d.offUntil = t + rng.range(2, 6);
   }
   // mistakes
-  d.nextMistake -= 0.1;
+  d.nextMistake -= 8 / 120;
   if (d.nextMistake <= 0) {
     d.mistake = rng.range(0.35, 0.8); d.mistakeKind = rng.int(3) as 0 | 1 | 2;
     d.nextMistake = rng.range(30, 90) / Math.max(0.1, d.who.mistakes * (d.skill < 0.9 ? 1.6 : 1));
   }
   // traffic
-  let dodge = 0, best = 1e9; d.follow = 999;
+  let dodge = 0, best = 1e9; d.follow = 999; d.nLo = -999; d.nHi = 999;
   const w = track.widthAt(c.s) * 0.5;
   for (const o of cars) {
     if (o === c || o.respawnTime > 0) continue;
@@ -170,8 +174,12 @@ function decide(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars:
         const slow = c.V - o.V > -1 || d.who.aggression > 0.6;
         dodge = slow ? o.x + prefer * 3.1 - (track.line(c.s + 20, 200).x + d.off) : 0;
       }
-    } else if (Math.abs(gap) <= 5.5 && Math.abs(side) < 3) { // side by side: make room or lean on them
-      dodge -= Math.sign(side || 1) * lerp(3.4, 0.2, d.who.aggression) * (1 - Math.abs(side) / 3.2);
+    }
+    // side by side: that part of the road is taken. Hard racers leave less room.
+    const cl = c.V - o.V, a0 = gap > 0 ? 5.6 + Math.max(0, cl) * 0.45 : 5.6 + Math.max(0, -cl) * 0.35;
+    if (Math.abs(gap) < a0 && !track.isTube(c.s)) {
+      const need = c.p.halfW + o.p.halfW + lerp(0.95, 0.25, d.who.aggression), drift = (o.V * Math.sin(o.yaw - o.beta)) * 0.12;
+      if (Math.abs(side) > 1.5) { if (side > 0) d.nHi = Math.min(d.nHi, o.x + Math.min(0, drift) - need); else d.nLo = Math.max(d.nLo, o.x + Math.max(0, drift) + need); }
     }
   }
   // mines ahead

@@ -1,6 +1,10 @@
 /** Layout linter: finds what would make a track undrivable or ugly before anyone builds scenery around it. */
 import * as THREE from 'three';
 import { TrackFlag, type TrackDef } from '../core/types';
+import { createBus } from '../core/bus';
+import { autopilot } from './ai';
+import { FALLBACK_SPECS } from './fallbackSpecs';
+import { createCar, stepCar, type World } from './vehicle';
 import { createTrack, type TrackRuntimeEx } from './track';
 import { ACCEL_REF, BRAKE_REF, CLASS_TOP, GRAVITY, latScale } from './tuning';
 
@@ -36,21 +40,19 @@ export function idealLap(track: TrackRuntimeEx, top: number): number {
   return t;
 }
 
-/** Fly from the lip with forward speed v. Same equations of motion as the vehicle in the air. */
-export function simulateJump(track: TrackRuntimeEx, s0: number, v: number, slope: number, x = 0) {
-  const f = track.makeFrame(), dt = 1 / 240;
-  let s = s0, h = Math.max(0, track.rampHeight(s0 - 0.01, x)), vf = v / Math.hypot(1, slope), vh = vf * slope, t = 0, peak = h;
-  while (t < 8) {
-    track.frameAt(s, f);
-    const m = Math.max(0.3, 1 - x * f.kappa - h * f.pitch), sd = vf / m;
-    const grav = f.flags & TrackFlag.Grav, gu = grav ? -GRAVITY * 1.4 : -GRAVITY * f.u.y, gt = grav ? 0 : -GRAVITY * f.t.y * 0.35;
-    vh += (gu - sd * f.pitch * vf) * dt; vf += (gt + sd * f.pitch * vh * 0.5) * dt;
-    s += sd * dt; h += vh * dt; t += dt; peak = Math.max(peak, h);
-    const road = !(track.flagsAt(s) & TrackFlag.Gap);
-    if (road && h <= 0.02) break;
-    if (h < -30) break;
+/** Drive the real vehicle model over the lip at speed `v` (autopilot steers) and report where it comes down. */
+export function simulateJump(track: TrackRuntimeEx, lip: number, v: number, x = 0, runup = 45, difficulty: 'cadet' | 'pro' = 'pro') {
+  const car = createCar({ id: 0, name: '', code: '', isPlayer: false, carId: '', livery: null as never }, FALLBACK_SPECS[0], difficulty), bus = createBus(), w: World = { track, bus, time: 0, live: true };
+  let force = 0; bus.on('land', (e) => { force = e.force; });
+  car.s = track.wrap(lip - runup); car.x = x; car.V = v; car.h = track.rampHeight(car.s, x); let air = 0, peak = 0, off = 0, down = -1;
+  for (let k = 0; k < 120 * 9; k++) {
+    autopilot(track, car, 1); car.input.brake = 0; car.input.throttle = 1; if (track.delta(car.s, lip) > 0) car.V = v;
+    stepCar(w, car, 1 / 120);
+    if (car.respawnTime > 0) return { s: car.s, h: -9, t: air, vh: -40, distance: track.delta(lip, car.s), peak, fell: true };
+    const past = track.delta(lip, car.s);
+    if (!car.grounded) { air += 1 / 120; peak = Math.max(peak, car.h); off = car.s; } else if (past > 0 && air > 0.1) { down = car.s; break; } else if (past > 60 && air <= 0.1) { down = car.s; break; }
   }
-  return { s, h, t, vh, vf, distance: track.delta(s0, s), peak };
+  void off; return { s: down < 0 ? car.s : down, h: car.h, t: air, vh: -force, distance: track.delta(lip, down < 0 ? car.s : down), peak, fell: false };
 }
 
 export function lintTrack(def: TrackDef, track: TrackRuntimeEx = createTrack(def)): LintReport {
@@ -118,27 +120,27 @@ export function lintTrack(def: TrackDef, track: TrackRuntimeEx = createTrack(def
     if (slope > 0.42) add('warn', r.s1, `ramp is steep (${THREE.MathUtils.radToDeg(Math.atan(slope)).toFixed(0)}°)`);
     const prof = Math.min(top, track.line(r.s1, top).speed);
     for (const k of [0.7, 1, 1.28]) {
-      const v = prof * k, j = simulateJump(track, r.s1 + 0.01, v, slope, r.w === Infinity ? 0 : r.x);
+      const v = prof * k, j = simulateJump(track, r.s1, v, r.w === Infinity ? 0 : r.x);
       const margin = gap ? track.delta(gap.s1, j.s) : null;
       jumps.push({ lip: Math.round(r.s1), kind: 'ramp', speed: Math.round(v * 3.6), airTime: +j.t.toFixed(2), distance: Math.round(j.distance), landS: Math.round(j.s), landForce: +(-j.vh).toFixed(1), margin: margin === null ? null : Math.round(margin) });
-      if (gap && (margin! < 0 || j.h < -5)) add(k < 1 ? 'warn' : 'error', r.s1, `jump at ${Math.round(v * 3.6)} km/h falls ${Math.abs(margin!).toFixed(0)} m short of the landing`);
+      if (gap && (margin! < 0 || j.fell)) add(k < 1 ? 'warn' : 'error', r.s1, `jump at ${Math.round(v * 3.6)} km/h falls short of the landing`);
       const lk = track.lineCurvature(j.s + 40);
       if (k > 1 && Math.abs(lk) > 1 / 70) add('warn', j.s, `boosted jump lands right before a tight corner (R ${(1 / Math.abs(lk)).toFixed(0)} m)`);
       if (j.vh < -34) add('warn', j.s, `hard landing (${(-j.vh).toFixed(0)} m/s down): lower the ramp or slope the landing downhill`);
       if (track.flagsAt(j.s) & TrackFlag.Gap) add('error', j.s, 'jump lands in another gap');
       // slow cars of the Cadet class
-      if (k === 1 && gap) { const vc = Math.min(CLASS_TOP.cadet, track.line(r.s1, CLASS_TOP.cadet).speed) * 0.93, c = simulateJump(track, r.s1 + 0.01, vc, slope, r.w === Infinity ? 0 : r.x); const mc = track.delta(gap.s1, c.s); if (mc < 0) add('error', r.s1, `Cadet cars (${Math.round(vc * 3.6)} km/h) fall ${(-mc).toFixed(0)} m short`); }
+      if (k === 1 && gap) { const vc = Math.min(CLASS_TOP.cadet, track.line(r.s1, CLASS_TOP.cadet).speed) * 0.93, c = simulateJump(track, r.s1, vc, r.w === Infinity ? 0 : r.x, 45, 'cadet'); if (c.fell || track.delta(gap.s1, c.s) < 0) add('error', r.s1, `Cadet cars (${Math.round(vc * 3.6)} km/h) fall short of the landing`); }
     }
   }
   for (const g of gaps) if (!F.ramps.some((r) => Math.abs(track.delta(r.s1, g.s0)) < 12)) {
-    const j = simulateJump(track, g.s0, Math.min(top, track.line(g.s0, top).speed) * 0.85, 0);
-    if (track.delta(g.s1, j.s) < 0) add('error', g.s0, 'gap without a ramp at its start cannot be cleared');
+    const j = simulateJump(track, g.s0, Math.min(top, track.line(g.s0, top).speed) * 0.85);
+    if (j.fell || track.delta(g.s1, j.s) < 0) add('error', g.s0, 'gap without a ramp at its start cannot be cleared');
   }
   // natural crests that throw the car
   for (let s = 0; s < L;) {
     const v = Math.min(top, track.line(s, top).speed), pr = near(s, F.ramps, 6) || near(s, gaps, 4);
     if (!pr && !(track.flagsAt(s) & TrackFlag.Grav) && -track.pitchAt(s) * v * v > GRAVITY * track.frameAt(s, fr).u.y) {
-      const j = simulateJump(track, s, v, 0);
+      const j = simulateJump(track, s, v);
       if (j.t > 0.25) { jumps.push({ lip: Math.round(s), kind: 'crest', speed: Math.round(v * 3.6), airTime: +j.t.toFixed(2), distance: Math.round(j.distance), landS: Math.round(j.s), landForce: +(-j.vh).toFixed(1), margin: null }); if (j.t > 1) add('warn', s, `crest throws the car for ${j.t.toFixed(1)} s without a ramp`); }
       s += Math.max(10, j.distance);
     } else s += 2;

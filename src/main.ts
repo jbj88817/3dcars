@@ -13,7 +13,7 @@ async function start() {
   const ag = {
     get ready() { return app.ready; }, app, get race() { return app.race; }, get engine() { return app.engine; },
     advance: (s: number) => app.advance(s), freeze: (on: boolean) => { app.frozen = on; }, at: (s: number, v?: number) => app.at(s, v),
-    stats: () => { const c = app.race?.cars[app.race.playerIndex]; return { ...app.stats(), screen: app.screen, s: c ? +c.s.toFixed(1) : 0, x: c ? +c.x.toFixed(2) : 0, kmh: c ? Math.round(c.speed * 3.6) : 0, lap: c?.lap ?? 0, rank: c?.rank ?? 0, time: app.race ? +app.race.time.toFixed(2) : 0 }; },
+    stats: () => { const c = app.race?.cars[app.race.playerIndex]; return { ...app.stats(), cpuMs: +app.cpuMs.toFixed(2), screen: app.screen, s: c ? +c.s.toFixed(1) : 0, x: c ? +c.x.toFixed(2) : 0, kmh: c ? Math.round(c.speed * 3.6) : 0, lap: c?.lap ?? 0, rank: c?.rank ?? 0, time: app.race ? +app.race.time.toFixed(2) : 0 }; },
   };
   (window as unknown as { __ag: typeof ag }).__ag = ag;
   app.frozen = params.freeze;

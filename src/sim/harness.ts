@@ -19,13 +19,14 @@ export function entries(specs: CarSpec[], n: number, shift = 0): Entry[] {
   return Array.from({ length: n }, (_, i) => { const r = ROSTER[(i + shift) % ROSTER.length]; return { spec: specs[(i * 3 + shift) % specs.length], livery: FALLBACK_LIVERIES[i % FALLBACK_LIVERIES.length], racer: r, isPlayer: i === 0, name: r.name, code: r.code }; });
 }
 
-export function runRace(def: TrackDef, difficulty: Difficulty, seed: number, specs = FALLBACK_SPECS, o: { n?: number; laps?: number; band?: boolean } = {}) {
+export function runRace(def: TrackDef, difficulty: Difficulty, seed: number, specs = FALLBACK_SPECS, o: { n?: number; laps?: number; player?: { drift: number; pace: number; wobble: number; mistakes: number; start: number } } = {}) {
   const track = getTrack(def), bus = createBus(), used: Record<string, number> = {}, hits: Record<string, number> = {};
   let bumps = 0, tricks = 0, jumps = 0, blocked = 0;
   bus.on('itemUse', (e) => { used[e.item] = (used[e.item] ?? 0) + 1; }); bus.on('hit', (e) => { if (e.blocked) blocked++; else hits[e.item] = (hits[e.item] ?? 0) + 1; });
   bus.on('bump', () => { bumps++; }); bus.on('trick', () => { tricks++; }); bus.on('jump', () => { jumps++; });
   const race = createRace({ track, bus, mode: 'single', difficulty, laps: o.laps ?? def.laps, entries: entries(specs, o.n ?? 8, seed), seed });
   race.cars.forEach((_, i) => race.setAuto(i, true));
+  if (o.player) { const d = race.drivers[0], q = o.player; d.cfg.drift = q.drift; d.cfg.pace = q.pace; d.cfg.wobble = q.wobble; d.who = { ...d.who, side: 0, precision: 1 - q.wobble * 0.5, mistakes: q.mistakes, hoard: 0.3, aggression: 0.4 }; d.nextMistake = 15 / Math.max(0.01, q.mistakes); d.startHold = q.start; }
   const stuck = race.cars.map(() => 0), maxStuck = race.cars.map(() => 0); let nan = 0, leadChanges = 0, lead = race.order[0], spread = 0, spreadN = 0, maxV = 0;
   const limit = 120 * 60 * 12; let k = 0;
   for (; k < limit && !race.allDone; k++) {
@@ -40,7 +41,7 @@ export function runRace(def: TrackDef, difficulty: Difficulty, seed: number, spe
   }
   const sum = (f: (c: Car) => number) => race.cars.reduce((a, c) => a + f(c), 0);
   return {
-    seed, difficulty, finished: race.allDone, simTime: race.time, nan, maxStuck: Math.max(...maxStuck),
+    seed, difficulty, playerRank: race.cars[0].rank, finished: race.allDone, simTime: race.time, nan, maxStuck: Math.max(...maxStuck),
     times: race.order.map((i) => race.cars[i].finishTime), names: race.order.map((i) => race.cars[i].info.code), specs: race.order.map((i) => race.cars[i].spec.id),
     laps: race.cars.flatMap((c) => c.lapTimes), best: Math.min(...race.cars.flatMap((c) => c.lapTimes)),
     overtakes: sum((c) => c.stat.overtakes), leadChanges, walls: sum((c) => c.stat.wall), scrape: sum((c) => c.stat.scrape), falls: sum((c) => c.stat.fall), hits, blocked, used, bumps, tricks, jumps,

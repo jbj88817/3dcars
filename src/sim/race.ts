@@ -5,7 +5,7 @@ import {
   type MineState, type MissileState, type PhotonState, type RaceState,
 } from '../core/types';
 import { clamp, clamp01, createRng, damp, type Rng } from '../core/math';
-import { autopilot, createDriver, drive, type Driver } from './ai';
+import { autopilot, createDriver, drive, SKILL, type Driver } from './ai';
 import type { Ghost, GhostRecorder } from './ghost';
 import { ROSTER, type Racer } from './roster';
 import type { TrackRuntimeEx } from './track';
@@ -78,6 +78,7 @@ export function createRace(o: RaceOptions): Race {
     const slot = solo ? 0 : slots[i], d = 9 + slot * 7.5, side = slot % 2 ? 1 : -1;
     c.s = track.wrap(track.startS - d); c.x = solo ? 0 : side * Math.min(3.4, track.widthAt(c.s) * 0.18); c.progress = -d; c.safeS = c.s; c.safeX = c.x; c.rank = slot + 1;
     snap(c); interpolateCar(track, c, 1);
+    if (!solo && o.mode !== 'attract' && i !== playerIndex) c.band = SKILL[o.difficulty].top;
     if (solo && c.info.isPlayer) { c.item = 'surge3'; c.itemCount = 3; }
   });
   order.sort((a, b) => cars[b].progress - cars[a].progress);
@@ -155,11 +156,11 @@ export function createRace(o: RaceOptions): Race {
   /** Gentle: AI ahead of the player lift a touch, AI behind find a little speed. */
   function rubberBand() {
     if (o.mode === 'attract' || solo) return;
-    const pl = cars[playerIndex], str = o.difficulty === 'cadet' ? 1.25 : o.difficulty === 'pro' ? 1 : 0.7;
+    const pl = cars[playerIndex], str = o.difficulty === 'cadet' ? 1.2 : o.difficulty === 'pro' ? 0.8 : 0.5, base = SKILL[o.difficulty].top;
     for (let i = 0; i < n; i++) {
       const c = cars[i]; if (i === playerIndex) continue;
       const g = (c.progress - pl.progress) / 100;       // + = AI ahead
-      const want = 1 + str * (g > 0 ? -0.028 * clamp01((g - 0.5) / 4) : 0.026 * clamp01((-g - 0.6) / 4));
+      const want = base + str * (g > 0 ? -0.03 * clamp01((g - 0.5) / 4) : 0.02 * clamp01((-g - 0.8) / 4));
       c.band += (want - c.band) * 0.004;
     }
   }
