@@ -13,3 +13,41 @@ Conventions fixed by `src/sim/track.ts`:
 - The curve is low-passed (σ 11 m), so it passes within a few cm of each node. Always place scenery with `track.toWorld`, not from raw nodes.
 - Good numbers at Pro (320 km/h, 89 m/s): flat-out sweeper R ≥ 130 m, drift corner R 60-110, hairpin R ≥ 42; twist < 3.7°/m; tubes w ≥ 44;
   loops r ≥ 45; crests with R < 330 m lift the car. A lap of 5.5-7 km takes 65-80 s.
+
+## Screenshots: `node tools/shot.mjs`
+Real game, headless Chrome with the GPU, own vite on a free port, HMR and file watching off. All options are at the top of the file. Examples:
+
+```
+node tools/shot.mjs --track proving --s 100,560,2700            # placed at these metres at race speed, AI driving
+node tools/shot.mjs --track proving --at 5,20,40 --cam cine     # after n seconds of racing
+node tools/shot.mjs --track proving --s 900 --ui 1 --perf 5     # with the HUD, then 5 s in real time: fps, GPU ms, calls, tris
+node tools/shot.mjs --screen garage --keys "ArrowRight"         # menus
+node tools/shot.mjs --track proving --s 900 --params "car=aurelle&livery=x&plain=1"
+```
+
+## URL parameters
+| Parameter | Meaning |
+| --- | --- |
+| `track=<id>` | load this track's race directly (`mode`, `car`, `livery`, `diff=cadet\|pro\|apex`, `laps`, `seed` refine it) |
+| `mode=single\|gp\|trial\|attract` | `attract` = AI race with cinematic cameras |
+| `skip=1` | no intro sweep, straight to the countdown |
+| `demo=1` | AI drives the player's car |
+| `cam=chase\|far\|hood\|cine\|top\|free:x,y,z,tx,ty,tz` | camera |
+| `screen=<screen>` | open a menu screen after boot |
+| `ui=0`, `mute=1`, `q=low\|medium\|high\|ultra` | no interface, no sound, fixed quality |
+| `freeze=1` | world stands still until `__ag.advance` / `__ag.freeze(false)` |
+| `plain=1` | stand-in boxes and renderer: tells you whether a problem is in the sim or in a visual module |
+| `auto=1` | no auto-pause on blur, no adaptive quality (implied by most of the above) |
+
+## `window.__ag`
+`ready`, `app`, `race`, `engine`, `advance(seconds)` (deterministic fast-forward of sim, camera and VFX; visuals run for the last 3 s),
+`freeze(bool)`, `at(s, speed?)` (all cars around `s` at race speed), `stats()`.
+
+## Races without graphics: `npm run sim`
+AI races on every registered track with lap times, spread, overtakes, wall hits, falls, stuck cars, items; then novice / average / no-drift / expert
+time trials with medal suggestions. Exit code 1 if a check fails. `-- --track <id> --races 8 --class pro`, `-- --study`, `-- --feel --png`.
+
+## Contracts worth knowing
+- `VehicleState.quat` already contains road surface, ramp slope, air attitude, trick spins and hit spins. `roll`, `pitch`, `heave` are only the body on its
+  suspension: roll > 0 leans right, pitch > 0 nose up, heave > 0 up (metres).
+- Modules load one by one with stand-ins (`src/app/modules.ts`), and a visual part that throws five times in a row is switched off: read the console.

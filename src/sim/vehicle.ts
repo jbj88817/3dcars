@@ -44,6 +44,8 @@ export interface Car extends VehicleState {
   maxLap: number; lapStart: number;
   /** previous sim state for interpolation */
   prev: Float64Array; cur: Float64Array;
+  /** Interpolated track-space pose for the camera, written with pos and quat. `phi` = velocity direction. */
+  view: { s: number; x: number; h: number; yaw: number; phi: number; V: number };
   autopilot: boolean;
   wrongT: number;
   stat: { wall: number; fall: number; hits: number; air: number; drift: number; tiers: [number, number, number]; pads: number; items: number; overtakes: number; scrape: number };
@@ -64,7 +66,7 @@ export function createCar(info: RacerInfo, spec: CarSpec, difficulty: Difficulty
     invuln: 0, spin: 0, spinV: 0, slipReady: 0, trickT: 0, trickDone: false, trickAngle: 0,
     safeS: 0, safeX: 0, fallT: 0, respawnStage: 0, rollV: 0, pitchV: 0, heaveV: 0, airPitch: 0, surfPitch: 0, latG: 0, longG: 0,
     startRev: 0, overheat: 0, stall: 0, maxLap: 0, lapStart: 0,
-    prev: new Float64Array(POSE), cur: new Float64Array(POSE), autopilot: !info.isPlayer, wrongT: 0,
+    prev: new Float64Array(POSE), cur: new Float64Array(POSE), view: { s: 0, x: 0, h: 0, yaw: 0, phi: 0, V: 0 }, autopilot: !info.isPlayer, wrongT: 0,
     stat: { wall: 0, fall: 0, hits: 0, air: 0, drift: 0, tiers: [0, 0, 0], pads: 0, items: 0, overtakes: 0, scrape: 0 },
   };
 }
@@ -433,13 +435,13 @@ export function poseAt(track: TrackRuntimeEx, s: number, x: number, h: number, y
 
 /** Write pos, quat, vel for rendering at `t` between the last two steps. */
 export function interpolateCar(track: TrackRuntimeEx, c: Car, t: number) {
-  const a = c.prev, b = c.cur, W = track.length;
+  const a = c.prev, b = c.cur;
   const s = a[0] + track.delta(a[0], b[0]) * t;
   let dx = b[1] - a[1];
   if (Math.abs(dx) > 10) { const w = track.widthAt(b[0]); dx -= Math.sign(dx) * w; }
-  void W;
-  const yaw = lerp(a[3], b[3], t) + (Math.abs(b[4] - a[4]) < 1 ? lerp(a[4], b[4], t) : b[4]);
-  poseAt(track, s, a[1] + dx * t, lerp(a[2], b[2], t), yaw, lerp(a[6], b[6], t), c.pos, c.quat);
+  const yaw = lerp(a[3], b[3], t), spin = Math.abs(b[4] - a[4]) < 1 ? lerp(a[4], b[4], t) : b[4], vw = c.view;
+  vw.s = track.wrap(s); vw.x = a[1] + dx * t; vw.h = lerp(a[2], b[2], t); vw.yaw = yaw; vw.phi = lerp(a[8], b[8], t); vw.V = lerp(a[7], b[7], t);
+  poseAt(track, s, vw.x, vw.h, yaw + spin, lerp(a[6], b[6], t), c.pos, c.quat);
   const tr = Math.abs(b[5] - a[5]) < 1 ? lerp(a[5], b[5], t) : b[5];
   if (tr) {
     if (c.trick <= 2 && c.trick > 0) c.quat.multiply(q1.setFromAxisAngle(c.trick === 1 ? AY : AZ, c.trick === 1 ? tr : -tr));
