@@ -32,6 +32,9 @@ class Svf {
   }
 }
 
+/** Low revs keep their full fundamental, high revs lose up to 10 dB of it. */
+const clampDip = (f) => { const x = (f - 120) / 240; return 0.7 * (x < 0 ? 0 : x > 1 ? 1 : x); };
+
 /** PolyBLEP saw, phase kept by the caller in cycles. */
 const saw = (p, dt) => {
   let v = 2 * p - 1;
@@ -44,14 +47,14 @@ const saw = (p, dt) => {
  * pipe: two exhaust delays in ms, form: body resonances, turbine: gear-mesh ratios to the crank, mix: [combustion, turbine, sub, air], edge: pulse sharpness.
  */
 const PROFILES = [
-  { cyl: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875], amp: [1, 0.72, 0.94, 0.8, 0.97, 0.7, 0.9, 0.84], f0: 13.5, f1: 62, pipe: [3.1, 4.7], form: [118, 430, 1650], turbine: [19, 27.4, 38.2], mix: [1, 0.55, 0.9, 0.5], edge: 1, rough: 0.1, lv: 0.63 },
-  { cyl: [0, 0.1667, 0.3333, 0.5, 0.6667, 0.8333], amp: [1, 0.86, 0.95, 0.8, 0.98, 0.88], f0: 17, f1: 84, pipe: [2.3, 3.4], form: [165, 620, 2300], turbine: [15, 21.6, 29.3], mix: [0.95, 0.6, 0.75, 0.55], edge: 1.35, rough: 0.07, lv: 0.8 },
-  { cyl: [0, 0.09, 0.25, 0.34, 0.5, 0.59, 0.75, 0.84], amp: [1, 0.55, 0.9, 0.6, 0.95, 0.52, 0.88, 0.62], f0: 11.5, f1: 52, pipe: [4.2, 6.3], form: [92, 340, 1250], turbine: [23, 31.7, 44], mix: [1.1, 0.42, 1, 0.45], edge: 0.8, rough: 0.14, lv: 0.6 },
-  { cyl: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], amp: [1, 0.92, 0.96, 0.88, 0.98, 0.93, 0.97, 0.9, 0.95, 0.89], f0: 15, f1: 72, pipe: [2.5, 3.9], form: [170, 640, 2700], turbine: [17, 24.8, 33.1], mix: [0.9, 0.62, 0.7, 0.6], edge: 1.6, rough: 0.05, lv: 0.73 },
+  { cyl: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875], amp: [1, 0.55, 0.88, 0.7, 0.97, 0.48, 0.8, 0.62], f0: 13.5, f1: 62, pipe: [3.1, 4.7], form: [118, 430, 1650], turbine: [19, 27.4, 38.2], mix: [1, 0.55, 0.9, 0.5], edge: 1, rough: 0.1, lv: 0.75 },
+  { cyl: [0, 0.1667, 0.3333, 0.5, 0.6667, 0.8333], amp: [1, 0.58, 0.9, 0.5, 0.96, 0.62], f0: 17, f1: 84, pipe: [2.3, 3.4], form: [165, 620, 2300], turbine: [15, 21.6, 29.3], mix: [0.95, 0.6, 0.75, 0.55], edge: 1.35, rough: 0.07, lv: 0.8 },
+  { cyl: [0, 0.09, 0.25, 0.34, 0.5, 0.59, 0.75, 0.84], amp: [1, 0.55, 0.9, 0.6, 0.95, 0.52, 0.88, 0.62], f0: 11.5, f1: 52, pipe: [3.7, 5.9], form: [92, 300, 1250], turbine: [23, 31.7, 44], mix: [1.1, 0.42, 1, 0.45], edge: 0.8, rough: 0.14, lv: 0.6 },
+  { cyl: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], amp: [1, 0.55, 0.9, 0.48, 0.96, 0.6, 0.84, 0.5, 0.98, 0.44], f0: 15, f1: 72, pipe: [2.75, 4.3], form: [170, 800, 2700], turbine: [17, 24.8, 33.1], mix: [0.9, 0.62, 0.7, 0.6], edge: 1.6, rough: 0.08, lv: 0.86 },
   { cyl: [0, 0.25, 0.5, 0.75], amp: [1, 0.8, 0.94, 0.86], f0: 19, f1: 92, pipe: [2.9, 5.2], form: [140, 560, 1900], turbine: [12.5, 18.9, 25.2], mix: [0.8, 0.85, 0.7, 0.6], edge: 1.1, rough: 0.12, lv: 0.88 },
-  { cyl: [0, 0.31, 0.5, 0.81], amp: [1, 0.78, 0.9, 0.7], f0: 16, f1: 76, pipe: [3.6, 5.6], form: [108, 390, 1450], turbine: [16, 23.3, 35.5], mix: [1, 0.5, 0.95, 0.5], edge: 0.95, rough: 0.16, lv: 0.58 },
+  { cyl: [0, 0.31, 0.5, 0.81], amp: [1, 0.78, 0.9, 0.7], f0: 16, f1: 76, pipe: [3.1, 4.6], form: [108, 600, 1500], turbine: [16, 23.3, 35.5], mix: [1, 0.5, 0.95, 0.5], edge: 0.95, rough: 0.16, lv: 0.58 },
   { cyl: [0, 0.3333, 0.6667], amp: [1, 0.88, 0.94], f0: 23, f1: 112, pipe: [2.1, 3.1], form: [210, 860, 2650], turbine: [9.5, 14.2, 20.3], mix: [0.7, 1, 0.6, 0.7], edge: 1.3, rough: 0.08, lv: 0.84 },
-  { cyl: [0, 0.0833, 0.1667, 0.25, 0.3333, 0.4167, 0.5, 0.5833, 0.6667, 0.75, 0.8333, 0.9167], amp: [1, 0.95, 0.97, 0.92, 0.99, 0.94, 0.98, 0.93, 0.96, 0.95, 0.97, 0.91], f0: 11.5, f1: 54, pipe: [2.35, 3.6], form: [150, 610, 2900], turbine: [21, 29.5, 41], mix: [0.85, 0.72, 0.75, 0.55], edge: 1.5, rough: 0.04, lv: 0.74 },
+  { cyl: [0, 0.0833, 0.1667, 0.25, 0.3333, 0.4167, 0.5, 0.5833, 0.6667, 0.75, 0.8333, 0.9167], amp: [1, 0.42, 0.86, 0.5, 0.97, 0.38, 0.9, 0.46, 0.99, 0.4, 0.84, 0.52], f0: 11.5, f1: 54, pipe: [2.35, 3.6], form: [150, 610, 2900], turbine: [21, 29.5, 41], mix: [0.85, 0.72, 0.75, 0.55], edge: 1.5, rough: 0.07, lv: 1.17 },
 ];
 
 class EngineProcessor extends AudioWorkletProcessor {
@@ -69,7 +72,7 @@ class EngineProcessor extends AudioWorkletProcessor {
     this.primed = false;
     this.jit = new Float32Array(12).fill(1); this.last = new Float32Array(12);
     this.dl = new Float32Array(2048); this.w = 0; this.c1 = 0; this.c2 = 0;
-    this.f1 = new Svf(); this.f2 = new Svf(); this.f3 = new Svf(); this.lpf = new Svf(); this.nf = new Svf(); this.bf = new Svf(); this.sf = new Svf();
+    this.f1 = new Svf(); this.f2 = new Svf(); this.f3 = new Svf(); this.lpf = new Svf(); this.nf = new Svf(); this.bf = new Svf(); this.sf = new Svf(); this.fu = new Svf(); this.fu2 = new Svf();
     this.dcx = 0; this.dcy = 0; this.wander = 0; this.wt = 0; this.flut = 0;
     this.prevLoad = 0; this.crack = 0; this.pop = 0; this.popE = 0;
     this.dR = new Float32Array(1024); this.dw = 0; this.air1 = 0; this.air2 = 0;
@@ -95,7 +98,7 @@ class EngineProcessor extends AudioWorkletProcessor {
     c[4] += (tg[4] - c[4]) * k1; c[5] += (tg[5] - c[5]) * k1; c[6] += (tg[6] - c[6]) * k1; c[7] += (tg[7] - c[7]) * k1;
     if (c[4] < 1e-4 && tg[4] < 1e-4) { L.fill(0); if (R !== L) R.fill(0); return true; }
     // slow random drift and flutter: nothing real holds a perfectly static pitch
-    if (--this.wt <= 0) { this.wt = 40 + rnd() * 90; this.wander = noise() * 0.011; }
+    if (--this.wt <= 0) { this.wt = 40 + rnd() * 90; this.wander = noise() * 0.018; }
     this.flut += (this.wander - this.flut) * 0.02;
     const load = c[1]; const boost = c[2]; const grav = c[3];
     const r = Math.min(1.25, c[0]);
@@ -113,11 +116,13 @@ class EngineProcessor extends AudioWorkletProcessor {
     const open = 0.18 + 0.82 * load;
     const dec = (5 + 9 * p.edge * open + 3 * r);                 // pulse decay per cylinder slot
     const atk = Math.max(0.02, 10 * fB * nc / SR);
-    this.f1.set(p.form[0] * (1 + 0.25 * r) * dop, 1.5); this.f2.set(p.form[1] * (1 + 0.2 * r) * dop, 1.9); this.f3.set(p.form[2] * (1 + 0.15 * r) * dop, 1.5);
+    this.f1.set(p.form[0] * (1 + 0.25 * r) * dop, 1.2); this.f2.set(p.form[1] * (1 + 0.2 * r) * dop, 1.2); this.f3.set(p.form[2] * (1 + 0.15 * r) * dop, 1.5);
     const cut = (480 + 3900 * open * (0.35 + 0.65 * r) + 1500 * boost) * (1 - 0.55 * grav) * (0.22 + 0.78 * c[7]);
     this.lpf.set(cut * p.edge ** 0.4 + 200, 0.72);
     this.nf.set((520 + 1900 * r) * dop, 1.1); this.bf.set((300 + 900 * boost + 500 * r), 0.8);
     this.sf.set(Math.min(9000, 1200 + 7000 * c[7]), 0.7);
+    // tracking dips on the firing rate and twice that: the growl between the orders carries the sound, not one whistle
+    this.fu.set(Math.max(60, fB * nc), 1.6); this.fu2.set(Math.max(120, fB * nc * 2), 2.2); const dip = clampDip(fB * nc);
     const d1 = p.pipe[0] * 0.001 * SR / dop; const d2 = p.pipe[1] * 0.001 * SR / dop;
     const drive = 1.1 + 1.9 * load + 1.2 * boost;
     const gc = p.mix[0] * (0.5 + 0.5 * load) * (1 - 0.5 * grav);
@@ -148,7 +153,7 @@ class EngineProcessor extends AudioWorkletProcessor {
         if (y < 1.6) x += amp[j] * this.jit[j] * Math.exp(-y * dec * 0.42) * (y < atk ? y / atk : 1);
       }
       const nz = noise();
-      x = x * 1.25 + nz * x * 0.16 * open;
+      x = x * 1.25 + nz * x * (0.18 + 0.2 * r) * open;
       const dy = x - this.dcx + 0.9965 * this.dcy; this.dcx = x; this.dcy = dy; x = dy;
       // two exhaust paths with reflections
       const w = this.w;
@@ -161,7 +166,8 @@ class EngineProcessor extends AudioWorkletProcessor {
       const pipe = x * 0.6 + this.c1 * 0.75 + this.c2 * 0.55;
       this.f1.run(pipe); this.f2.run(pipe); this.f3.run(pipe);
       let y = pipe * 0.45 + this.f1.bp * 1.1 + this.f2.bp * (0.6 + 0.5 * open) + this.f3.bp * (0.22 + 0.5 * open * r);
-      y = sat(y * drive) / (0.6 + 0.28 * drive);
+      this.fu.run(y); y -= this.fu.bp * dip; this.fu2.run(y); y -= this.fu2.bp * dip * 0.45;
+      y = sat(y * drive * 1.35) / (0.6 + 0.28 * drive);
       y = this.lpf.run(y) * gc;
       // overrun pops
       if (this.crack > 0.03) {
