@@ -18,15 +18,16 @@ export class Nav {
   private scope: HTMLElement | null = null;
   constructor(private bus: EventBus) {}
 
-  /** Register an element. Mouse hover focuses, click activates. */
+  /** Register an element. Mouse hover focuses, click activates. With `data-pick` hover does nothing and a click only selects. */
   bind(el: HTMLElement, h: Handlers): HTMLElement {
     el.dataset.nav = '';
     el.tabIndex = -1;
     if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
     this.map.set(el, h);
-    el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && this.cur !== el && this.scope?.contains(el)) this.focus(el, true); });
+    el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !('pick' in el.dataset) && this.cur !== el && this.scope?.contains(el)) this.focus(el, true); });
     el.addEventListener('click', () => {
       if (!this.scope?.contains(el)) return;
+      if ('pick' in el.dataset) { this.focus(el, true); return; }
       const fresh = this.cur !== el;
       if (fresh) this.focus(el, 'tap' in el.dataset);
       // `data-tap`: the first tap selects, the second confirms (touch has no hover to preview with).

@@ -125,6 +125,7 @@ const results = (mode: RaceSetup['mode'], gp: RaceResults['gp']): RaceResults =>
   const names = [['Mira Sol', 'MIR'], ['You', 'YOU'], ['Kade Orlov', 'KAD'], ['Juno Achebe', 'JUN'], ['Tamsin Vey', 'VEY'], ['Ito Ran', 'ITO'], ['Bruno Falk', 'FLK'], ['Pascal Wren', 'WRN']];
   const pts = [15, 12, 10, 8, 6, 4, 2, 1], prev = gp && gp.round > 1 ? [8, 27, 25, 12, 22, 10, 6, 4] : [0, 0, 0, 0, 0, 0, 0, 0];
   const rows = names.map((n, i) => ({ car: i, name: n[0], code: n[1], rank: i + 1, time: 247.913 + [0, 0.482, 2.114, 5.021, 7.7, 11.32, 14.08, 21.5][i], bestLap: 81.9 + [0.2, -0.7, 0.4, 0.9, 1.3, 1.1, 2, 2.8][i], points: gp ? pts[i] : 0, total: gp ? pts[i] + prev[i] : 0, isPlayer: i === 1, color: MOCK_LIVERIES[(i * 3 + 1) % MOCK_LIVERIES.length].base }));
+  if (mode === 'trial') rows[1].time = 236.395;
   return { rows: mode === 'trial' ? [rows[1]] : rows, mode, trackId: app.setup.trackId, newBestLap: true, newBestTotal: mode === 'trial', medal: mode === 'trial' ? 3 : 0, starsEarned: 2, gp };
 };
 

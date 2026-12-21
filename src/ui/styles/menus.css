@@ -128,7 +128,7 @@
 .poster:not(.cur) .pipd, .poster:not(.cur) h2 { color: var(--pp); }
 .po-st { font-size: 2.1rem; line-height: 1.35; }
 .po-bl { font-size: 2rem; line-height: 1.42; margin-top: 2.2rem; text-wrap: balance; }
-.po-more { margin-top: auto; width: 41rem; }
+.po-more { margin-top: auto; width: 39rem; }
 .po-more, .po-bl { opacity: 0; transform: translateY(1.2rem); transition: opacity .12s, transform .12s; }
 .poster.cur :is(.po-more, .po-bl) { opacity: 1; transform: none; transition: opacity .3s .2s, transform .42s var(--out) .2s; }
 .po-more dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3rem; }
@@ -139,7 +139,7 @@
 .po-md .num { font-size: 2.1rem; }
 .po-rk { font-size: 5.6rem !important; line-height: 1; }
 .po-rk sup { font-size: .46em; margin-left: .1em; position: relative; top: -.72em; }
-.po-map { position: absolute; right: 2.4rem; bottom: 2rem; width: 46rem; transform-origin: 100% 100%; transform: scale(.74); transition: transform .46s var(--io); }
+.po-map { position: absolute; right: 2.4rem; bottom: 2rem; width: min(46rem, 44.9vw - 41.2rem); transform-origin: 100% 100%; transform: scale(.74); transition: transform .46s var(--io); }
 .poster.cur .po-map { transform: translate(0, -6rem) scale(1.02); }
 .map { width: 100%; height: auto; overflow: visible; }
 .map-ground { stroke-width: 1.5; stroke-dasharray: 2 5; opacity: .55; }
@@ -206,6 +206,7 @@
 .rf { display: grid; grid-template-columns: 34rem 1fr 1fr; align-items: center; min-height: 4.05rem; font-size: 2rem; }
 .rf > span:not(:first-child) { display: flex; gap: .6rem; align-items: center; }
 .rf.h { min-height: 3.6rem; font-size: 1.8rem; opacity: .86; }
+.se-ref.tch, [data-device=touch] .se-ref:not(.tch) { display: none; } [data-device=touch] .se-ref.tch { display: block; } .tch .rf { grid-template-columns: 34rem 1fr; }
 .rf-x, .rf-p { display: flex; gap: .6rem; align-items: center; }
 [data-device=ps] .rf-x, .agp:not([data-device=ps]) .rf-p { display: none; }
 
@@ -254,7 +255,7 @@
 .in .cl { animation: wipe .42s var(--out) calc(700ms + var(--i) * 160ms) both; }
 @keyframes wipe { from { clip-path: polygon(0 0, 0 0, 0 100%, 0 100%); } }
 .cl b { font-size: 2.7rem; line-height: 1; } .cl.st b { display: flex; gap: .4rem; font-size: 2.3rem; }
-.is-trial .rs-calls { left: 76rem; }
+.is-trial .rs-calls { left: 76rem; } .cl span { white-space: nowrap; }
 .rs-main { position: absolute; left: var(--mx); top: 34rem; width: 106rem; }
 .rt-h, .rr { display: grid; grid-template-columns: 6.4rem 1.2rem 1fr 17rem 14rem; align-items: center; column-gap: 1.4rem; padding-right: 3rem; }
 .rt-h > :nth-child(n+4), .rr > :nth-child(n+4) { text-align: right; }
@@ -288,8 +289,8 @@
 .pd-ev { position: absolute; left: var(--mx); top: var(--my); font-size: 2.2rem; text-shadow: 0 0 2rem rgb(var(--ink-rgb) / .8); }
 .pd-win { position: absolute; left: var(--mx); bottom: 25rem; max-width: 120rem; }
 .pd-win > span { font-size: 2.8rem; }
-.pd-win h1 { font: 400 17rem/.88 var(--display); letter-spacing: -.04em; margin: .8rem 0 0 -1rem; white-space: nowrap; }
-.pd-win h1.long { font-size: 11.5rem; }
+.pd-win h1 { font: 400 10.6rem/.92 var(--display); letter-spacing: -.034em; margin: .8rem 0 0 -.6rem; white-space: nowrap; }
+.pd-win h1.long { font-size: 8.2rem; }
 .pd-win.on h1 { animation: stamp .7s var(--out) .15s both; } .pd-win.on span { display: inline-block; animation: rise .5s var(--out) both; }
 .pd-cup { position: absolute; left: var(--mx); bottom: 14rem; display: flex; align-items: center; gap: 2rem; font-size: 2.1rem; line-height: 1.35; }
 .pd-cup .medal { width: 7.4rem; height: 7.4rem; } .pd-cup b { display: block; font: 400 2.5rem/1.3 var(--display); }
@@ -309,11 +310,13 @@
   .hd { font-size: 4rem; }
   .md-cols { bottom: 18rem; } .md { min-height: 0; padding-top: 1.6rem; } .md h2 { font-size: 4rem; margin-bottom: 1rem; } .md p { font-size: 1.8rem; min-height: 5.2rem; } .md-rec { margin-top: 1rem; } .md-diff { bottom: 9.4rem; grid-template-columns: auto 46rem 1fr; }
   .gr-id { bottom: 12rem; } .gr-id h2 { font-size: 6.6rem; } .gr-tg { font-size: 1.9rem; max-width: 50rem; } .gr-liv { bottom: 1.6rem; } .gr-stats { bottom: 9rem; width: 34rem; gap: 1.5rem; } .gr-lock { bottom: 30rem; }
-  .posters { top: 12rem; bottom: 9rem; } .tk-sub { top: 7.4rem; font-size: 1.8rem; } .poster h2 { font-size: 3.6rem; margin: .8rem 0 .4rem; } .po-in { top: 1.6rem; bottom: 1.6rem; left: 2rem; width: 38rem; } .po-bl { display: none; } .po-more { width: 38rem; } .po-map { width: 30rem; } .poster.cur .po-map { transform: scale(1); }
+  .posters { top: 12rem; bottom: 9rem; } .tk-sub { top: 7.4rem; font-size: 1.8rem; } .poster h2 { font-size: 3.6rem; margin: .8rem 0 .4rem; } .po-in { top: 1.6rem; bottom: 1.6rem; left: 2rem; width: 38rem; } .po-bl { display: none; } .po-more { width: 38rem; } .po-more { width: 33rem; } .po-map { width: 26rem; right: 1.6rem; bottom: 1.2rem; transform: scale(.86); } .poster.cur .po-map { transform: scale(1); }
+  .gr-prev, .gr-next { top: 8.4rem; padding: 1.6rem 0; }
+  .mode .scrim.bottom { background: linear-gradient(0deg, rgb(var(--ink-rgb) / .96), rgb(var(--ink-rgb) / .88) 44%, rgb(var(--ink-rgb) / .56) 60%, rgb(var(--ink-rgb) / .12) 74%, transparent 82%); }
   .ld-t h1 { font-size: 10rem; margin: 1.2rem 0 1.4rem; } .ld-map { width: 56rem; bottom: 5rem; } .ld-tip { font-size: 2rem; width: 54rem; }
   .se-tabs { top: 9rem; } .se-body { top: 14.6rem; bottom: 9rem; overflow-y: auto; scrollbar-width: none; } .sr { min-height: 5.6rem; } .se-d { bottom: 3rem; font-size: 1.8rem; }
   .ph-p { padding: 1.6rem 2rem; } .ph-p h1 { display: none; } .pr-r { height: 4.2rem; } .ph-p .btn { margin-top: 1.4rem; height: 5rem; }
-  .rs-head h1 { font-size: 11rem; top: 6.6rem; } .rs-calls { left: 34rem; top: 6.6rem; grid-auto-flow: column; } .rs-main { top: 17rem; } .rt { --rh: 3.9rem; } .rr { font-size: 1.8rem; } .rr .num { font-size: 2.2rem; } .rt-h { height: 2.8rem; } .rs-act { bottom: 2rem; } .btn { height: 5.4rem; font-size: 2.1rem; }
+  .rs-head h1 { font-size: 11rem; top: 6.6rem; } .rs-calls { left: 34rem; top: 6.6rem; grid-auto-flow: column; } .is-trial .rs-calls { left: 72rem; grid-auto-flow: row; } .rs-main { top: 17rem; } .rt { --rh: 3.9rem; } .rr { font-size: 1.8rem; } .rr .num { font-size: 2.2rem; } .rt-h { height: 2.8rem; } .rs-act { bottom: 2rem; } .btn { height: 5.4rem; font-size: 2.1rem; }
   .tt-md .medal { width: 8rem; height: 8rem; } .tt-md h2 { font-size: 3.2rem; } .tt-ls { margin-top: 1.4rem; } .tl { height: 3.6rem; }
   .pd-win { bottom: 19rem; } .pd-win h1 { font-size: 10rem; } .pd-win h1.long { font-size: 7.4rem; } .pd-cup { bottom: 10rem; } .pd-list li { height: 4.4rem; }
 }

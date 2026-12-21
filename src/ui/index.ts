@@ -86,7 +86,8 @@ export function createUI(root: HTMLElement, app: AppApi): GameUI {
       }
       const start = next.enter(prev, s);
       if (s !== 'race' && s !== 'loading' && s !== 'boot') nav.enter(next.el, start);
-      lock = performance.now() + 140;
+      // Enter also fires items, so the two screens that follow a race wait until the player has seen them.
+      lock = performance.now() + (s === 'results' || s === 'podium' ? 900 : 140);
       syncTouch();
     },
     update(dt) {

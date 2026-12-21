@@ -54,6 +54,8 @@ const REF: [string, string, string, string][] = (() => {
   ];
 })();
 
+const TOUCH = [['Steer', 'Drag anywhere on the left half'], ['Accelerate', 'Always on, let go with Brake'], ['Drift, hop, air trick', 'Hold Drift, bottom right'], ['Use item', 'Tap the item']];
+
 export function settingsView(cx: Ctx): View {
   const { app, nav } = cx;
   const { el, r } = tpl(`<section class="scr settings"><i class="scrim left wide"></i>
@@ -69,7 +71,7 @@ ${foot([['leftright', 'Adjust'], ['alt', 'Next section', 'alt'], ['back', 'Done'
     if (sound) app.bus.emit('uiMove', {});
     tabEls.forEach((t, k) => { t.classList.toggle('on', k === tab); t.setAttribute('aria-selected', String(k === tab)); });
     placeLine();
-    r.body.replaceChildren(...TABS[tab].rows.map((row, i2) => makeRow(row, i2)), ...(TABS[tab].ref ? [reference()] : []));
+    r.body.replaceChildren(...TABS[tab].rows.map((row, i2) => makeRow(row, i2)), ...(TABS[tab].ref ? [reference(), touchRef()] : []));
     r.desc.textContent = '';
   };
   const makeRow = (row: Row, i: number): HTMLElement => {
@@ -112,6 +114,7 @@ ${foot([['leftright', 'Adjust'], ['alt', 'Next section', 'alt'], ['back', 'Done'
     return e;
   };
   const reference = () => tpl(`<div class="se-ref"><div class="rf h"><span></span><span>Keyboard</span><span>Controller</span></div>${REF.map((x) => `<div class="rf"><span>${x[0]}</span><span>${x[1]}</span><span><span class="rf-x">${x[2]}</span><span class="rf-p">${x[3]}</span></span></div>`).join('')}</div>`).el;
+  const touchRef = () => tpl(`<div class="se-ref tch">${TOUCH.map((x) => `<div class="rf"><span>${x[0]}</span><span>${x[1]}</span></div>`).join('')}</div>`).el;
   nav.bind(r.tabs, {
     ok: () => { const f = r.body.querySelector<HTMLElement>('.sr'); if (f) nav.focus(f, true); },
     dir: (d) => { if (d === 'left' || d === 'right') { const n = tab + (d === 'left' ? -1 : 1); if (n >= 0 && n < TABS.length) showTab(n, true); return true; } if (d === 'down') { const f = r.body.querySelector<HTMLElement>('.sr'); if (f) nav.focus(f, true); } return true; },

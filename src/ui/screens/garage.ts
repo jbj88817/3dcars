@@ -17,7 +17,7 @@ export function garageView(cx: Ctx): View {
 <div class="gr-lock" data-r="lock">${LOCK}<div><b data-r="lockT"></b><span data-r="lockS"></span></div></div>
 <div class="gr-stats">${STATS.map(([k, n], i) => `<div class="st" data-r="s_${k}" style="--i:${i}"><span class="st-n">${n}</span><span class="st-d num" data-r="d_${k}"></span><b class="num" data-r="v_${k}">0</b>${ruler()}</div>`).join('')}<p class="st-c" data-r="cmp"></p></div>
 <div class="gr-liv" data-r="liv"><p class="lv-n"><b data-r="lvName"></b><span data-r="lvFin"></span></p><div class="lv-row" data-r="row"></div></div>
-<div class="gr-car" data-r="car"></div>
+<div class="gr-car" data-r="car" data-pick></div>
 ${foot([['ok', 'Choose', 'ok'], ['leftright', 'Change'], ['back', 'Back', 'back']])}</section>`);
   let ci = 0, li = 0, prev: CarSpec | null = null, cancel: (() => void)[] = [], sweep: number[] = [];
   const name = new Txt(r.name), maker = new Txt(r.maker), idx = new Txt(r.idx), tag = new Txt(r.tag);
@@ -28,7 +28,7 @@ ${foot([['ok', 'Choose', 'ok'], ['leftright', 'Change'], ['back', 'Back', 'back'
     if (sw.length === app.liveries.length) return;
     sw.length = 0; r.row.replaceChildren();
     app.liveries.forEach((l, i) => {
-      const { el: e } = tpl(`<div class="sw fin-${l.finish}" style="--b:${l.base};--a:${l.accent};--g:${l.glow}" aria-label="${l.name}, ${l.finish}"><i class="sw-c"></i><i class="sw-u"></i>${l.unlock ? LOCK : ''}</div>`);
+      const { el: e } = tpl(`<div class="sw fin-${l.finish}" data-pick style="--b:${l.base};--a:${l.accent};--g:${l.glow}" aria-label="${l.name}, ${l.finish}"><i class="sw-c"></i><i class="sw-u"></i>${l.unlock ? LOCK : ''}</div>`);
       nav.bind(e, { ok: confirm, focus: () => { setLivery(i); }, dir: (d) => { if (d === 'up') { nav.focus(r.car, true); return true; } if (d === 'left' && i === 0) return true; return d === 'down'; } });
       sw.push(e); r.row.append(e);
     });

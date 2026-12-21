@@ -63,6 +63,10 @@ html { font-size: min(calc(1.6px + .7778vh), calc(1.6px + .4375vw)); }
 [data-device=touch] .foot .pr:not([data-act]) { display: none; }
 [data-device=touch] .foot .pr[data-act] { padding: 1rem 1.6rem; background: rgb(var(--ink-rgb) / .72); }
 [data-device=touch] .foot .gl { display: none; }
+[data-device=touch] .foot { gap: 1.2rem; flex-direction: row-reverse; } [data-device=touch] .foot .pr[data-act=ok] { background: var(--accent); color: var(--on-accent); }
+[data-device=touch] .foot .pr[data-act]:not([data-act=ok]) { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28); }
+/* Lists act on the tap itself, a second button would only repeat them. */
+[data-device=touch] :is(.menu, .pause, .results, .podium) .foot [data-act=ok] { display: none; }
 
 /* Prompts */
 .gl { display: inline-flex; vertical-align: middle; }

@@ -5,6 +5,7 @@ import { glyph } from './device';
 import { CHEV, ITEMS, ITEM_IDS, PHOTON, UTURN, itemDisc, medalName, medalSVG } from './icons';
 import { drawPlan, project, type Projection } from './trackmap';
 import { store } from './store';
+import { touchInput } from './touch';
 
 const SPLITS = 48;
 const GAP_STEP = 25; // metres between timing points
@@ -25,7 +26,7 @@ export class Hud {
   private spd: Txt; private unit: Txt; private pos: Txt; private suf: Txt; private phot: Txt; private count: Txt; private threatT: Txt;
   private rows: Row[] = [];
   private fShow: Record<string, Flag> = {};
-  private driftFill: Num[]; private slip: Num; private statusArc: Num; private threatPos: Num; private threatClose: Num; private threatGlow: Num;
+  private driftFill: Num[]; private slip: Num; private statusArc: Num; private boostBar: Num; private threatPos: Num; private threatClose: Num; private threatGlow: Num;
   private frame = 0;
   private lastSpd = -1; private lastPos = 0; private lastItem = ''; private lastPhot = -1; private lastTier = -1; private lastDir = 0; private lastLap = -1;
   private lapStart = 0; private lapN = 0;
@@ -64,7 +65,7 @@ export class Hud {
 <div class="h-threat" data-r="threat"><i class="th-glow" data-r="thGlow"></i><div class="th-box" data-r="thBox"><i class="th-l"></i><i class="th-r"></i><span class="th-m" data-r="thMark">${CHEV('u')}</span></div><div class="th-t"><b>Missile behind</b><span class="num" data-r="thTime"></span></div></div>
 <div class="h-item" data-r="item"><svg class="it-ring" viewBox="0 0 100 100"><circle class="it-bg" cx="50" cy="50" r="46"/><circle class="it-st" data-r="status" cx="50" cy="50" r="46" pathLength="100"/></svg>
 <div class="it-win"><div class="it-drum">${[...ITEM_IDS, ITEM_IDS[0]].map(itemDisc).join('')}</div><div class="it-cur" data-r="itemCur"></div></div><b class="it-n num" data-r="count"></b><span class="it-k">${glyph('item')}</span></div>
-<div class="h-speed"><canvas></canvas><div class="sp-n num" data-r="spd">0</div><div class="sp-u" data-r="unit"></div>
+<div class="h-speed"><canvas></canvas><div class="sp-n num" data-r="spd">0</div><div class="sp-u" data-r="unit"></div><i class="sp-b"><b data-r="boost"></b></i>
 <div class="sp-p" data-r="photBox">${PHOTON}<b class="num" data-r="phot">0</b><span class="pips">${'<i></i>'.repeat(10)}</span></div></div>
 <div class="h-fin" data-r="fin"></div>
 <div class="h-fps num" data-r="fps"></div>
@@ -75,6 +76,7 @@ export class Hud {
     this.fps = new Txt(r.fps);
     this.driftFill = [r.d0, r.d1, r.d2].map((e) => new Num(e, 'transform', 0.02, (v) => `scaleX(${v})`));
     this.slip = new Num(r.slip, 'transform', 0.02, (v) => `scaleX(${v})`);
+    this.boostBar = new Num(r.boost, 'transform', 0.02, (v) => `scaleX(${v})`);
     this.statusArc = new Num(r.status, 'stroke-dashoffset', 0.5);
     this.threatPos = new Num(r.thMark, 'transform', 0.1, (v) => `translateX(${v}rem)`);
     this.threatClose = new Num(r.thBox, '--gap', 0.1, (v) => `${v}rem`);
@@ -329,7 +331,8 @@ export class Hud {
     const k = s.units === 'mph' ? 2.23694 : 3.6, sp = Math.max(0, Math.round(Math.abs(v.speed) * k));
     if (sp !== this.lastSpd) { this.lastSpd = sp; this.spd.set(String(sp)); }
     if (!(f & 63)) this.unit.set(s.units === 'mph' ? 'mph' : 'km/h');
-    this.drawDial(v);
+    // Under thumbs there is no room for the dial: a number and a boost line instead.
+    if (touchInput.active) this.boostBar.set(clamp(v.boostVis, 0, 1)); else this.drawDial(v);
 
     // position
     if (this.rows.length && v.rank !== this.lastPos) {
