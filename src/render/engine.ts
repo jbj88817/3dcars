@@ -1,0 +1,572 @@
+/**
+ * The frame, in one renderer.render() call:
+ *   shadows → opaque (MSAA) ─ hook ─ gbuffer, AO + shafts, SSR, composite + fog → blended objects ─ hook ─ velocity, TAA,
+ *   DOF, motion blur, bloom, lens, grade → canvas.
+ * Two empty meshes at the ends of the transparent list are the hooks, so the scene graph is traversed only once and all
+ * fullscreen passes run through renderBufferDirect.
+ */
+import * as THREE from 'three';
+import type { FrameFx, Look, Quality, RenderEngine } from '../core/types';
+import { installChunks } from './chunks';
+import { F, FrameBlock } from './frame';
+import { AG_CARS, AG_LIGHTS } from './glsl/common';
+import * as G from './glsl/post';
+import { FILTERS, GRADE, PRESENT } from './glsl/grade';
+import { DEFAULT_LOOK, LK, LookState } from './look';
+import { FS_VERT, fsMaterial, fsTri, GpuTimer, makeRT, Passes } from './pass';
+import { ReflectionProbe } from './reflections';
+import { SunShadows } from './shadows';
+import { createDetailTextures, type DetailTextures } from './textures';
+
+installChunks();
+
+interface Tier {
+  scale: number; minScale: number; maxPixels: number; msaa: number; taa: boolean;
+  ao: [slices: number, steps: number] | null; ssr: [steps: number, taps: number] | null; shafts: boolean;
+  mb: number; bloomMips: number; probe: [size: number, samples: number, facesPerFrame: number]; lens: boolean; dofTaps: number;
+}
+const TIERS: Record<Quality, Tier> = {
+  low: { scale: 0.75, minScale: 0.5, maxPixels: 1.3e6, msaa: 0, taa: false, ao: null, ssr: null, shafts: false, mb: 0, bloomMips: 5, probe: [128, 24, 0.5], lens: false, dofTaps: 24 },
+  medium: { scale: 1, minScale: 0.6, maxPixels: 2.1e6, msaa: 0, taa: true, ao: [1, 3], ssr: [20, 5], shafts: true, mb: 6, bloomMips: 6, probe: [128, 32, 1], lens: true, dofTaps: 36 },
+  high: { scale: 1, minScale: 0.66, maxPixels: 3.8e6, msaa: 4, taa: true, ao: [2, 3], ssr: [28, 7], shafts: true, mb: 9, bloomMips: 7, probe: [256, 40, 1], lens: true, dofTaps: 48 },
+  ultra: { scale: 1, minScale: 0.75, maxPixels: 8.4e6, msaa: 4, taa: true, ao: [3, 4], ssr: [44, 9], shafts: true, mb: 14, bloomMips: 7, probe: [256, 64, 2], lens: true, dofTaps: 72 },
+};
+
+/** Rigid moving things (cars): used for motion vectors, contact shadows and reflections. Slot 0 is the player. */
+export interface Mover { object: THREE.Object3D; half: THREE.Vector3; centerY: number; inv: THREE.Matrix4; cur: THREE.Matrix4; prev: THREE.Matrix4; fresh: boolean }
+export interface FxLight { pos: THREE.Vector3; color: THREE.Color; radius: number; intensity: number }
+
+const HALTON: [number, number][] = [];
+for (let i = 1; i <= 8; i++) { const h = (b: number) => { let f = 1, r = 0, n = i; while (n > 0) { f /= b; r += f * (n % b); n = Math.floor(n / b); } return r; }; HALTON.push([h(2) - 0.5, h(3) - 0.5]); }
+
+const hookMat = new THREE.ShaderMaterial({ name: 'agHook', vertexShader: 'void main() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }', fragmentShader: 'void main() { discard; }', depthTest: false, depthWrite: false, colorWrite: false });
+const hookMatT = hookMat.clone(); hookMatT.transparent = true;
+
+export class Engine implements RenderEngine {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly shared: Record<string, THREE.IUniform> = {
+    uTime: { value: 0 }, uDt: { value: 0 }, uResolution: { value: new THREE.Vector2(1, 1) },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: new THREE.Color(1, 1, 1) }, uSpeedFx: { value: 0 },
+    agShadow0: { value: null }, agShadow1: { value: null }, agShadow2: { value: null },
+    agEnv: { value: null }, agEnvLod: { value: 5 },
+    /** Resolved opaque scene colour (before fog) and depth: refraction and soft particles in blended materials. */
+    agSceneColor: { value: null }, agSceneDepth: { value: null }, agProjZ: { value: new THREE.Vector2() },
+    /** Tiling detail maps: asphalt (rg slope, b tone, a height; 1.5 m), noise (r, g fbm, b streaks along v, a blotches), animated rain ripples (rg slope; 2.4 m). */
+    agAsphalt: { value: null }, agNoiseTex: { value: null }, agRipple: { value: null },
+  };
+  quality: Quality = 'high';
+  /** Objects hidden while the reflection cubemap renders (cars, effects). */
+  readonly noReflect = new Set<THREE.Object3D>();
+  /** Extra scene rendered into the screen distortion buffer (heat haze, shock waves). Materials output uv offsets in rg, additive. */
+  readonly distort = new THREE.Scene();
+  distortActive = false;
+  readonly movers: Mover[] = [];
+  readonly fxLights: FxLight[] = [];
+  readonly block: FrameBlock;
+  readonly timer: GpuTimer;
+  readonly cameraPos = new THREE.Vector3();
+  /** Called by warmup so pooled effects can draw one instance of everything. */
+  readonly warmers: ((on: boolean) => void)[] = [];
+  /** debug view: '', 'ao', 'ssr', 'vel', 'gloss', 'bloom' */
+  debug = '';
+  dynamicScale = true;
+  /** Frame index override so tests can render reproducible frames. */
+  frameIndex = 0;
+
+  private gl: WebGL2RenderingContext;
+  private reversed: boolean;
+  private tier = TIERS.high;
+  private passes: Passes;
+  private shadows: SunShadows;
+  private probe: ReflectionProbe | null = null;
+  private probeAcc = 0;
+  private lookNow = new LookState();
+  private hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
+  private sky: THREE.Object3D | null = null;
+  private empty = new THREE.Scene();
+  private runner = new THREE.Scene();
+  private runMesh: THREE.Mesh;
+  private hookStart: THREE.Group; private hookMid: THREE.Group; private hookEnd: THREE.Group;
+  private inFrame = false;
+  private w = 1; private h = 1; private dpr = 1; private scale = 1; private rw = 0; private rh = 0;
+  private rtMain!: THREE.WebGLRenderTarget; private rtHdr!: THREE.WebGLRenderTarget; private rtG!: THREE.WebGLRenderTarget;
+  private rtAO: THREE.WebGLRenderTarget[] = []; private rtSSR: THREE.WebGLRenderTarget[] = [];
+  private rtVel!: THREE.WebGLRenderTarget; private rtHist: THREE.WebGLRenderTarget[] = []; private rtTile: THREE.WebGLRenderTarget[] = [];
+  private rtMB!: THREE.WebGLRenderTarget; private rtDown: THREE.WebGLRenderTarget[] = []; private rtUp: THREE.WebGLRenderTarget[] = [];
+  private rtStreak: THREE.WebGLRenderTarget[] = []; private rtSun: THREE.WebGLRenderTarget[] = []; private rtLens!: THREE.WebGLRenderTarget; private rtDistort!: THREE.WebGLRenderTarget;
+  private rtDof: THREE.WebGLRenderTarget[] = []; private rtLdr!: THREE.WebGLRenderTarget;
+  private m: Record<string, THREE.ShaderMaterial> = {};
+  private depthU: Record<string, THREE.IUniform>;
+  private histI = 0; private histValid = false; private sunI = 0;
+  private camera!: THREE.PerspectiveCamera; private fx!: FrameFx; private dt = 1 / 60;
+  private baseProj = new THREE.Matrix4(); private vp = new THREE.Matrix4(); private prevVP = new THREE.Matrix4(); private prevCam = new THREE.Vector3(1e9, 0, 0); private prevFwd = new THREE.Vector3();
+  private jx = 0; private jy = 0;
+  private gpuAvg = 0; private slow = 0; private fast = 0;
+  private lastCalls = 0; private lastTris = 0;
+  private skyRestore: (() => void)[] = [];
+  private black: THREE.DataTexture;
+  readonly detail: DetailTextures;
+
+  constructor(readonly canvas: HTMLCanvasElement, quality: Quality) {
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
+    r.debug.checkShaderErrors = !!(import.meta.env?.DEV);
+    r.toneMapping = THREE.NoToneMapping;
+    r.outputColorSpace = THREE.LinearSRGBColorSpace; // the grade pass encodes
+    r.autoClear = false; r.info.autoReset = false; r.setClearColor(0x000000, 0);
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    r.sortObjects = true;
+    this.gl = r.getContext() as WebGL2RenderingContext;
+    this.reversed = r.capabilities.reversedDepthBuffer;
+    this.block = new FrameBlock(this.gl);
+    this.timer = new GpuTimer(this.gl);
+    this.passes = new Passes(r);
+    this.shadows = new SunShadows(this.scene, this.shared, this.block, this.reversed);
+    this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); this.black.needsUpdate = true;
+    canvas.addEventListener('webglcontextrestored', () => { this.block.create(); this.histValid = false; this.probe?.invalidate(); });
+
+    this.hemi.position.set(0, 1, 0);
+    this.scene.add(this.hemi);
+    this.distort.matrixWorldAutoUpdate = true;
+    this.runMesh = this.hook(hookMat, () => {});
+    this.runner.add(this.runMesh);
+    this.block.upload();
+    this.detail = createDetailTextures(this.passes, (fn) => this.run(fn), Math.min(16, r.capabilities.getMaxAnisotropy()));
+    this.shared.agAsphalt.value = this.detail.asphalt; this.shared.agNoiseTex.value = this.detail.noise; this.shared.agRipple.value = this.detail.ripple.texture;
+    const group = (order: number, mat: THREE.ShaderMaterial, fn: () => void) => { const g = new THREE.Group(); g.renderOrder = order; g.name = 'agHook'; const m = this.hook(mat, fn); m.renderOrder = order; g.add(m); this.scene.add(g); return g; };
+    this.hookStart = group(-1e9, hookMat, () => this.onOpaqueStart());
+    this.hookMid = group(-1e9, hookMatT, () => this.onOpaqueDone());
+    this.hookEnd = group(1e9, hookMatT, () => this.onSceneDone());
+    this.setHooks(false);
+
+    for (let i = 0; i < AG_LIGHTS; i++) this.fxLights.push({ pos: new THREE.Vector3(), color: new THREE.Color(), radius: 1, intensity: 0 });
+    this.depthU = { uP: { value: new THREE.Vector4() }, uPZ: this.shared.agProjZ, uCamW: { value: new THREE.Matrix4() } };
+    this.lookNow.set(DEFAULT_LOOK);
+    this.setQuality(quality);
+  }
+
+  private hook(mat: THREE.ShaderMaterial, fn: () => void) {
+    const m = new THREE.Mesh(fsTri, mat); m.frustumCulled = false; m.onBeforeRender = fn; return m;
+  }
+  private setHooks(on: boolean) { this.hookStart.visible = this.hookMid.visible = this.hookEnd.visible = on; }
+  /** Execute fullscreen passes outside of the main frame. */
+  run(fn: () => void) { this.runMesh.onBeforeRender = fn; this.renderer.setRenderTarget(null); this.renderer.render(this.runner, this.passes.cam); this.renderer.setRenderTarget(null); }
+
+  setQuality(q: Quality) {
+    this.quality = q; this.tier = TIERS[q];
+    this.shadows.configure(q);
+    const [size, samples] = this.tier.probe;
+    if (!this.probe || this.probe.size !== size) {
+      this.probe?.dispose();
+      this.probe = new ReflectionProbe(this.renderer, size, samples, this.reversed);
+      this.shared.agEnv.value = this.probe.texture; this.shared.agEnvLod.value = this.probe.maxLod;
+      this.scene.environment = this.probe.texture;
+    }
+    this.buildMaterials();
+    this.scale = this.tier.scale;
+    this.allocate(true);
+  }
+
+  resize(w: number, h: number, dpr: number) {
+    this.w = Math.max(1, w); this.h = Math.max(1, h); this.dpr = dpr;
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(Math.round(this.w * dpr), Math.round(this.h * dpr), false);
+    this.allocate();
+  }
+
+  /** User render scale on top of the quality tier, 0.5..1.5. */
+  renderScale = 1;
+
+  private allocate(force = false) {
+    const cw = Math.round(this.w * this.dpr), ch = Math.round(this.h * this.dpr), t = this.tier;
+    const cap = Math.min(1, Math.sqrt(t.maxPixels / (cw * ch)));
+    const s = this.scale * cap * this.renderScale;
+    const w = Math.max(16, Math.round(cw * s / 2) * 2), h = Math.max(16, Math.round(ch * s / 2) * 2);
+    if (!force && w === this.rw && h === this.rh) return;
+    this.rw = w; this.rh = h; this.histValid = false;
+    this.disposeTargets();
+    const hw = w / 2, hh = h / 2, N = THREE.NearestFilter;
+    const small = { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } as const;
+    const depth = () => { const d = new THREE.DepthTexture(w, h, THREE.FloatType); d.minFilter = d.magFilter = N; return d; };
+    this.rtMain = makeRT(w, h, { depthBuffer: true, samples: t.msaa }); this.rtMain.depthTexture = depth();
+    this.rtHdr = makeRT(w, h, { depthBuffer: true }); this.rtHdr.depthTexture = depth();
+    this.rtG = makeRT(hw, hh, { type: THREE.FloatType, minFilter: N, magFilter: N });
+    if (t.ao || t.shafts) this.rtAO = [0, 1].map(() => makeRT(hw, hh, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat }));
+    if (t.ssr) this.rtSSR = [0, 1, 2].map(() => makeRT(hw, hh));
+    this.rtVel = makeRT(w, h, { minFilter: N, magFilter: N });
+    this.rtHist = [0, 1].map(() => makeRT(w, h));
+    this.rtTile = [0, 1].map(() => makeRT(Math.ceil(w / 16), Math.ceil(h / 16)));
+    this.rtMB = makeRT(w, h);
+    this.rtDown = []; this.rtUp = [];
+    for (let i = 0, x = hw, y = hh; i < t.bloomMips; i++, x = Math.max(1, x >> 1), y = Math.max(1, y >> 1)) { this.rtDown.push(makeRT(x, y, small)); this.rtUp.push(makeRT(x, y, small)); }
+    this.rtStreak = [0, 1].map(() => makeRT(w / 8, h / 8, small));
+    this.rtSun = [0, 1].map(() => makeRT(1, 1, { minFilter: N, magFilter: N }));
+    this.rtLens = makeRT(w / 4, h / 4); this.rtDistort = makeRT(w / 4, h / 4);
+    this.rtDof = [makeRT(hw, hh), makeRT(w, h)];
+    this.rtLdr = makeRT(w, h, { type: THREE.UnsignedByteType });
+    this.shared.agSceneColor.value = this.rtMain.texture; this.shared.agSceneDepth.value = this.rtMain.depthTexture;
+    this.shared.uResolution.value.set(w, h);
+  }
+  private disposeTargets() {
+    const kill = (r?: THREE.WebGLRenderTarget) => { if (r) { r.depthTexture?.dispose(); r.dispose(); } };
+    [this.rtMain, this.rtHdr, this.rtG, this.rtVel, this.rtMB, this.rtLens, this.rtDistort, this.rtLdr].forEach(kill);
+    [this.rtAO, this.rtSSR, this.rtHist, this.rtTile, this.rtDown, this.rtUp, this.rtStreak, this.rtSun, this.rtDof].forEach((a) => a.forEach(kill));
+    this.rtAO = []; this.rtSSR = [];
+  }
+
+  private buildMaterials() {
+    for (const k in this.m) this.m[k].dispose();
+    const t = this.tier, D = this.depthU, S = this.shared, tex = () => ({ value: null as THREE.Texture | null }), v4 = () => ({ value: new THREE.Vector4() });
+    const mats4 = () => ({ value: Array.from({ length: 8 }, () => new THREE.Matrix4()) }), vecs4 = () => ({ value: Array.from({ length: 8 }, () => new THREE.Vector4()) });
+    const f = (name: string, src: string, u: Record<string, THREE.IUniform>, defines: Record<string, string | number> = {}, extra = {}) => { this.m[name] = fsMaterial(`ag_${name}`, src, u, { defines, ...extra }); };
+    f('gbuf', G.GBUF, { ...D, tDepth: tex(), tColor: tex() });
+    f('ao', G.AO, { ...D, tG: tex(), uAO: { value: new THREE.Vector2() }, uShaft: { value: 0 }, agShadow1: S.agShadow1, agShadow2: S.agShadow2 }, { AO_ON: t.ao ? 1 : 0, AO_SLICES: t.ao?.[0] ?? 1, AO_STEPS: t.ao?.[1] ?? 1, SHAFTS_ON: t.shafts ? 1 : 0 });
+    f('aoBlur', G.AO_BLUR, { ...D, tG: tex(), tAO: tex() });
+    f('ssr', G.SSR, { ...D, tG: tex(), tColor: tex(), uClamp: { value: 10 }, agEnv: S.agEnv, agEnvLod: S.agEnvLod, tRipple: S.agRipple }, { SSR_STEPS: t.ssr?.[0] ?? 1 });
+    f('ssrBlur', G.SSR_BLUR, { ...D, tG: tex(), tSSR: tex(), uAxis: { value: 0 } }, { SSR_TAPS: t.ssr?.[1] ?? 1 });
+    f('composite', G.COMPOSITE, { ...D, tColor: tex(), tDepth: tex(), tG: tex(), tAO: tex(), tSSR: tex(), uK: v4() }, { SSR_ON: t.ssr ? 1 : 0 }, { depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth });
+    f('velocity', G.VELOCITY, { ...D, tDepth: tex(), uPrevVP: { value: this.prevVP }, uJit: v4(), uMovN: { value: 0 }, uMovInv: mats4(), uMovPrev: mats4(), uMovExt: vecs4(), uMovC: vecs4() });
+    f('taa', G.TAA, { tColor: tex(), tHist: tex(), tVel: tex(), uJit: v4(), uReset: { value: 1 } });
+    f('tileMax', G.TILE_MAX, { tVel: tex(), uRad: { value: new THREE.Vector3() } });
+    f('tileNb', G.TILE_NB, { tVel: tex() });
+    f('motion', G.MOTION, { tColor: tex(), tVel: tex(), tTile: tex(), uRad: { value: new THREE.Vector3() } }, { MB_TAPS: Math.max(1, t.mb) });
+    f('bloomFirst', G.BLOOM_DOWN, { tSrc: tex(), uT: v4() }, { FIRST: 1 });
+    f('bloomDown', G.BLOOM_DOWN, { tSrc: tex(), uT: v4() }, { FIRST: 0 });
+    f('bloomUp', G.BLOOM_UP, { tSrc: tex(), tBase: tex(), uW: { value: 1 } });
+    f('streak', G.STREAK, { tSrc: tex(), uS: { value: new THREE.Vector2() } });
+    f('sunVis', G.SUN_VIS, { tDepth: tex(), tPrev: tex(), uSun: v4(), uK: { value: 1 } });
+    f('lens', G.LENS, { uRain: { value: new THREE.Vector3() } });
+    f('dof', G.DOF, { tColor: tex(), tVel: tex(), uDof: v4() }, { DOF_TAPS: t.dofTaps });
+    f('dofMix', G.DOF_MIX, { tColor: tex(), tDof: tex() });
+    f('grade', GRADE, {
+      tColor: tex(), tBloom: tex(), tStreak: tex(), tSunVis: tex(), tLens: tex(), tDistort: tex(), uBloom: v4(), uSun: v4(), uSunTint: { value: new THREE.Vector3() }, uOptics: v4(),
+      uLift: { value: new THREE.Vector3() }, uGamma: { value: new THREE.Vector3(1, 1, 1) }, uGain: { value: new THREE.Vector3(1, 1, 1) }, uShadowTint: { value: new THREE.Vector3() }, uHighTint: { value: new THREE.Vector3() }, uTone: v4(),
+      uFlash: v4(), uFade: { value: 1 }, uFilter: { value: 0 },
+    });
+    f('present', PRESENT, { tSrc: tex(), uG: v4() }, { USE_FXAA: t.taa ? 0 : 1 });
+    f('blit', 'varying vec2 vUv; uniform sampler2D tSrc; uniform vec4 uK; void main() { gl_FragColor = vec4(abs(textureLod(tSrc, vUv, 0.0).rgb) * uK.rgb + (uK.a > 0.0 ? textureLod(tSrc, vUv, 0.0).aaa * uK.a : vec3(0.0)), 1.0); }', { tSrc: tex(), uK: { value: new THREE.Vector4(1, 1, 1, 0) } });
+    void FS_VERT;
+  }
+
+  setLook(look: Look) { this.lookNow.set(look); }
+  /** Jump to the current look target instead of fading (loading, camera cuts). */
+  snapLook() { this.lookNow.snap(); this.shadows.invalidate(); this.histValid = false; }
+
+  setSky(sky: THREE.Object3D | null) {
+    this.skyRestore.forEach((f) => f()); this.skyRestore.length = 0;
+    if (this.sky && this.sky.parent === this.scene) this.scene.remove(this.sky);
+    this.sky = sky; this.probe?.invalidate();
+    if (!sky) return;
+    if (!sky.parent) this.scene.add(sky);
+    // Sky meshes draw last among the opaque objects, at the far plane, whatever their real size.
+    const gl = this.gl, far = this.reversed ? 0 : 1; let order = 0;
+    sky.traverse((o) => {
+      const m = o as THREE.Mesh; if (!m.isMesh && !(o as THREE.Points).isPoints) return;
+      m.frustumCulled = false; m.castShadow = false; m.receiveShadow = false;
+      const base = 1e6 + m.renderOrder * 100 + order++; m.renderOrder = base;
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+        mat.depthWrite = false; mat.depthTest = true;
+        if (mat.transparent) { // keep it in the opaque list so it is behind everything, but still blended
+          if (mat.blending === THREE.NormalBlending) { mat.blending = THREE.CustomBlending; mat.blendSrc = mat.premultipliedAlpha ? THREE.OneFactor : THREE.SrcAlphaFactor; mat.blendDst = THREE.OneMinusSrcAlphaFactor; mat.blendSrcAlpha = THREE.ZeroFactor; mat.blendDstAlpha = THREE.ZeroFactor; }
+          mat.transparent = false; mat.needsUpdate = true;
+        }
+      }
+      const b = m.onBeforeRender, a = m.onAfterRender;
+      m.onBeforeRender = function (...args) { b.apply(this, args); gl.depthRange(far, far); };
+      m.onAfterRender = function (...args) { gl.depthRange(0, 1); a.apply(this, args); };
+      this.skyRestore.push(() => { m.onBeforeRender = b; m.onAfterRender = a; });
+    });
+  }
+
+  /** Cars and other rigid movers; index 0 = player (kept sharp). Boxes are in the object's local space, wheels at y = 0. */
+  setMovers(list: { object: THREE.Object3D; size: [number, number, number] }[]) {
+    for (const m of this.movers) this.noReflect.delete(m.object);
+    this.movers.length = 0;
+    for (const { object, size } of list.slice(0, AG_CARS)) {
+      this.movers.push({ object, half: new THREE.Vector3(size[0] * 0.5 + 0.12, size[1] * 0.5 + 0.12, size[2] * 0.5 + 0.2), centerY: size[1] * 0.5 + 0.16, inv: new THREE.Matrix4(), cur: new THREE.Matrix4(), prev: new THREE.Matrix4(), fresh: true });
+      this.noReflect.add(object);
+    }
+  }
+
+  updateReflections(center: THREE.Vector3): THREE.Texture {
+    const p = this.probe!; let n = this.tier.probe[2];
+    this.probeAcc += n; n = Math.floor(this.probeAcc); this.probeAcc -= n;
+    if (n > 0) this.renderProbe(p, center, n);
+    return p.texture;
+  }
+  private renderProbe(p: ReflectionProbe, center: THREE.Vector3, n: number) {
+    const hidden: THREE.Object3D[] = this._hidden; hidden.length = 0;
+    for (const o of this.noReflect) if (o.visible) { o.visible = false; hidden.push(o); }
+    this.setHooks(false);
+    if (this.sky) { this.sky.position.copy(center); this.sky.updateMatrixWorld(true); }
+    const d = this.block.data; d[F.cam + 3] = 1; this.block.upload();
+    if (this.timer.profile) { this.timer.section('cube'); }
+    p.update(this.scene, center, n, this.passes, (fn) => this.run(fn));
+    d[F.cam + 3] = 0;
+    for (const o of hidden) o.visible = true;
+  }
+  private _hidden: THREE.Object3D[] = [];
+
+  async warmup(camera: THREE.Camera): Promise<void> {
+    const r = this.renderer, cam = camera as THREE.PerspectiveCamera;
+    this.warmers.forEach((f) => f(true));
+    this.snapLook();
+    r.setRenderTarget(this.rtMain);
+    const all: THREE.Object3D[] = [];
+    this.scene.traverse((o) => { if (!o.visible && !o.userData.agKeepHidden) { all.push(o); o.visible = true; } });
+    this.setHooks(true);
+    try { await r.compileAsync(this.scene, cam); } catch (e) { console.warn('render: warmup compile', e); }
+    r.setRenderTarget(null);
+    // draw everything once: uploads buffers and textures, and makes the driver build its pipelines
+    const culled: THREE.Object3D[] = [];
+    this.scene.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
+    const fx: FrameFx = { speedFx: 1, boost: 1, flash: 0, flashColor: '#ffffff', fade: 0, glitch: 0.5, focus: null, dof: { enabled: true, focusDistance: 8, aperture: 0.5 }, motionBlur: 1, exposureBias: 0, filter: null };
+    this.distortActive = true;
+    const hist = this.dynamicScale; this.dynamicScale = false;
+    for (let i = 0; i < 2; i++) { this.updateReflections(cam.position); this.render(cam, fx, 1 / 60, 0.1 * i); }
+    this.gl.finish();
+    this.dynamicScale = hist; this.distortActive = false;
+    for (const o of culled) o.frustumCulled = true;
+    for (const o of all) o.visible = false;
+    this.warmers.forEach((f) => f(false));
+    this.histValid = false; this.gpuAvg = 0; this.probe?.invalidate();
+  }
+
+  // ───────────────────────── frame ─────────────────────────
+
+  render(camera: THREE.PerspectiveCamera, fx: FrameFx, dt: number, time: number): void {
+    const r = this.renderer, g = this.gl; if (g.isContextLost()) return;
+    this.timer.frameStart();
+    this.adapt();
+    this.camera = camera; this.fx = fx; this.dt = Math.max(dt, 1e-4); this.frameIndex++;
+    r.info.reset();
+    this.lookNow.update(dt);
+
+    // camera: reversed infinite-ish depth, jitter
+    const cr = camera as unknown as { _reversedDepth: boolean };
+    camera.layers.enable(1);
+    if (camera.far < 40000) camera.far = 40000;
+    cr._reversedDepth = this.reversed; camera.updateProjectionMatrix();
+    if (!camera.parent) camera.updateMatrixWorld();
+    this.baseProj.copy(camera.projectionMatrix);
+    this.vp.multiplyMatrices(this.baseProj, camera.matrixWorldInverse);
+    this.cameraPos.setFromMatrixPosition(camera.matrixWorld);
+    const e = camera.projectionMatrix.elements;
+    if (this.tier.taa) { const h = HALTON[this.frameIndex & 7]; this.jx = h[0]; this.jy = h[1]; } else this.jx = this.jy = 0;
+    e[8] -= (2 * this.jx) / this.rw; e[9] -= (2 * this.jy) / this.rh;
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    this.depthU.uP.value.set(e[0], e[5], e[8], e[9]); (this.depthU.uPZ.value as THREE.Vector2).set(e[10], e[14]);
+    (this.depthU.uCamW.value as THREE.Matrix4).copy(camera.matrixWorld);
+    // camera cut → drop history
+    _v.set(0, 0, -1).transformDirection(camera.matrixWorld);
+    if (this.prevCam.distanceTo(this.cameraPos) > 40 || _v.dot(this.prevFwd) < 0.5) { this.histValid = false; }
+    if (!this.histValid) this.prevVP.copy(this.vp);
+    this.prevCam.copy(this.cameraPos); this.prevFwd.copy(_v);
+
+    this.fillBlock(camera, fx, dt, time);
+    this.updateMovers();
+    if (this.sky) { this.sky.position.copy(this.cameraPos); this.sky.updateMatrixWorld(true); }
+
+    this.passes.cam.matrixWorld.copy(camera.matrixWorld); this.passes.cam.matrixWorldInverse.copy(camera.matrixWorldInverse);
+    if (this.lookNow.v[LK.rain] > 0.01 || this.frameIndex < 3) this.run(() => this.passes.draw(this.detail.rippleMat, this.detail.ripple));
+    this.setHooks(true); this.inFrame = true;
+    this.timer.section('shadow');
+    r.setRenderTarget(this.rtMain);
+    r.render(this.scene, camera);
+    r.setRenderTarget(null);
+    this.setHooks(false); this.inFrame = false;
+    this.timer.frameEnd();
+
+    camera.projectionMatrix.copy(this.baseProj); camera.projectionMatrixInverse.copy(this.baseProj).invert();
+    this.prevVP.copy(this.vp);
+    this.histValid = true;
+    this.lastCalls = r.info.render.calls; this.lastTris = r.info.render.triangles;
+  }
+
+  private fillBlock(camera: THREE.PerspectiveCamera, fx: FrameFx, dt: number, time: number) {
+    const b = this.block, v = this.lookNow.v, S = this.shared;
+    const exposure = v[LK.exposure] * Math.pow(2, fx.exposureBias);
+    b.set(F.time, time, dt, this.frameIndex & 1023, fx.speedFx);
+    b.set(F.res, this.rw, this.rh, 1 / this.rw, 1 / this.rh);
+    b.set(F.cam, this.cameraPos.x, this.cameraPos.y, this.cameraPos.z, 0);
+    b.set(F.sunDir, v[0], v[1], v[2], this.tier.taa ? this.frameIndex & 7 : 0);
+    b.set(F.sunColor, v[LK.sun], v[LK.sun + 1], v[LK.sun + 2], 0);
+    b.set(F.sky, v[LK.hemiS], v[LK.hemiS + 1], v[LK.hemiS + 2], 0);
+    b.set(F.ground, v[LK.hemiG], v[LK.hemiG + 1], v[LK.hemiG + 2], 0);
+    b.set(F.fogA, v[LK.fogC], v[LK.fogC + 1], v[LK.fogC + 2], v[LK.fogD]);
+    b.set(F.fogB, v[LK.fogF], v[LK.fogB], v[LK.fogM], v[LK.scatP]);
+    b.set(F.fogC, v[LK.scatC], v[LK.scatC + 1], v[LK.scatC + 2], v[LK.env]);
+    b.set(F.weather, v[LK.rain], v[LK.snow], v[LK.dust], v[LK.embers]);
+    let n = 0;
+    for (const l of this.fxLights) if (l.intensity > 0.001 && n < AG_LIGHTS) {
+      b.set(F.lightPos + n * 4, l.pos.x, l.pos.y, l.pos.z, l.radius);
+      b.set(F.lightCol + n * 4, l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity, 0); n++;
+    }
+    b.set(F.misc, n, v[LK.ssrR], this.shadows.count, exposure);
+    _sun.set(v[0], v[1], v[2]);
+    const si = Math.max(v[LK.sun], v[LK.sun + 1], v[LK.sun + 2]);
+    _c.setRGB(v[LK.sun], v[LK.sun + 1], v[LK.sun + 2]); if (si > 0) _c.multiplyScalar(1 / si);
+    this.shadows.update(camera, _sun, _c, si);
+    this.hemi.color.setRGB(v[LK.hemiS], v[LK.hemiS + 1], v[LK.hemiS + 2]); this.hemi.groundColor.setRGB(v[LK.hemiG], v[LK.hemiG + 1], v[LK.hemiG + 2]);
+    this.scene.environmentIntensity = v[LK.env];
+    S.uTime.value = time; S.uDt.value = dt; S.uSpeedFx.value = fx.speedFx; S.uSunDir.value.copy(_sun); S.uSunColor.value.setRGB(v[LK.sun], v[LK.sun + 1], v[LK.sun + 2]);
+    b.upload();
+  }
+
+  private updateMovers() {
+    const u = this.m.velocity.uniforms; let n = 0;
+    for (let i = 0; i < this.movers.length; i++) {
+      const m = this.movers[i]; m.object.updateWorldMatrix(true, false);
+      m.prev.copy(m.cur); m.cur.copy(m.object.matrixWorld);
+      if (m.fresh || !this.histValid) { m.prev.copy(m.cur); m.fresh = false; }
+      m.inv.copy(m.cur).invert();
+      _v.setFromMatrixPosition(m.cur);
+      if (!m.object.visible || (i > 0 && _v.distanceToSquared(this.cameraPos) > 220 * 220)) { if (i === 0) { /* keep slot 0 for the player */ } else continue; }
+      u.uMovInv.value[n].copy(m.inv); u.uMovPrev.value[n].copy(m.prev);
+      u.uMovExt.value[n].set(m.half.x, m.half.y, m.half.z, m.centerY); u.uMovC.value[n].set(_v.x, _v.y, _v.z, m.half.lengthSq() * 1.7); n++;
+    }
+    u.uMovN.value = n;
+  }
+
+  /** Depth copy, reflection sampler etc. have to be valid before the first opaque draw. */
+  private onOpaqueStart() {
+    if (!this.inFrame) return;
+    this.shadows.bindSamplers();
+    this.renderer.clear(true, true, false);
+    this.timer.section('opaque');
+  }
+
+  private onOpaqueDone() {
+    if (!this.inFrame) return;
+    const r = this.renderer, P = this.passes, m = this.m, t = this.tier, v = this.lookNow.v;
+    if (t.msaa) r.render(this.empty, P.cam); // resolves the multisampled target
+    const col = this.rtMain.texture, dep = this.rtMain.depthTexture;
+    const need = !!(t.ao || t.ssr || t.shafts);
+    if (need) {
+      this.timer.section('ao');
+      m.gbuf.uniforms.tDepth.value = dep; m.gbuf.uniforms.tColor.value = col; P.draw(m.gbuf, this.rtG);
+      m.ao.uniforms.tG.value = this.rtG.texture; (m.ao.uniforms.uAO.value as THREE.Vector2).set(v[LK.aoS], v[LK.aoR]); m.ao.uniforms.uShaft.value = v[LK.god];
+      P.draw(m.ao, this.rtAO[0]);
+      m.aoBlur.uniforms.tG.value = this.rtG.texture; m.aoBlur.uniforms.tAO.value = this.rtAO[0].texture; P.draw(m.aoBlur, this.rtAO[1]);
+    }
+    if (t.ssr && v[LK.ssrS] > 0.001) {
+      this.timer.section('ssr');
+      const u = m.ssr.uniforms; u.tG.value = this.rtG.texture; u.tColor.value = col; u.uClamp.value = 14 / Math.max(0.05, v[LK.exposure]);
+      P.draw(m.ssr, this.rtSSR[0]);
+      const b = m.ssrBlur.uniforms; b.tG.value = this.rtG.texture;
+      b.tSSR.value = this.rtSSR[0].texture; b.uAxis.value = 1; P.draw(m.ssrBlur, this.rtSSR[1]);
+      b.tSSR.value = this.rtSSR[1].texture; b.uAxis.value = 0; P.draw(m.ssrBlur, this.rtSSR[2]);
+    }
+    this.timer.section('composite');
+    const u = m.composite.uniforms; u.tColor.value = col; u.tDepth.value = dep; u.tG.value = need ? this.rtG.texture : this.black; u.tAO.value = need ? this.rtAO[1].texture : this.black; u.tSSR.value = t.ssr ? this.rtSSR[2].texture : this.black;
+    (u.uK.value as THREE.Vector4).set(t.ao ? v[LK.aoS] : 0, v[LK.ssrS], t.shafts ? v[LK.god] * 0.35 : 0, 1);
+    P.draw(m.composite, this.rtHdr);
+    this.timer.section('blended');
+  }
+
+  private onSceneDone() {
+    if (!this.inFrame) return;
+    const P = this.passes, m = this.m, t = this.tier, v = this.lookNow.v, fx = this.fx, r = this.renderer;
+    // velocity
+    this.timer.section('taa');
+    const vu = m.velocity.uniforms; vu.tDepth.value = this.rtHdr.depthTexture; (vu.uJit.value as THREE.Vector4).set(this.jx / this.rw, this.jy / this.rh, this.jx, this.jy); vu.uPrevVP.value = this.prevVP;
+    P.draw(m.velocity, this.rtVel);
+    let color = this.rtHdr.texture;
+    if (t.taa) {
+      const u = m.taa.uniforms, dst = this.rtHist[this.histI], src = this.rtHist[this.histI ^ 1]; this.histI ^= 1;
+      u.tColor.value = color; u.tHist.value = src.texture; u.tVel.value = this.rtVel.texture; (u.uJit.value as THREE.Vector4).copy(vu.uJit.value as THREE.Vector4); u.uReset.value = this.histValid ? 0 : 1;
+      P.draw(m.taa, dst); color = dst.texture;
+    }
+    // depth of field
+    if (fx.dof.enabled) {
+      this.timer.section('dof');
+      const u = m.dof.uniforms; u.tColor.value = color; u.tVel.value = this.rtVel.texture;
+      const focus = fx.focus && fx.dof.focusDistance <= 0 ? fx.focus.distanceTo(this.cameraPos) : Math.max(0.2, fx.dof.focusDistance);
+      (u.uDof.value as THREE.Vector4).set(focus, 0.6 + fx.dof.aperture * 5, 0.004 + 0.034 * Math.min(1, fx.dof.aperture), this.rw / this.rh);
+      P.draw(m.dof, this.rtDof[0]);
+      m.dofMix.uniforms.tColor.value = color; m.dofMix.uniforms.tDof.value = this.rtDof[0].texture; P.draw(m.dofMix, this.rtDof[1]); color = this.rtDof[1].texture;
+    }
+    // motion blur, normalised to a 60 Hz shutter so it looks the same at any frame rate
+    if (t.mb > 0 && fx.motionBlur > 0.01) {
+      this.timer.section('motion');
+      const shutter = 0.55 * fx.motionBlur * Math.min(1.5, (1 / 60) / this.dt), rad = 0.05 * fx.speedFx * fx.motionBlur * (1 + 0.6 * fx.boost);
+      (m.tileMax.uniforms.uRad.value as THREE.Vector3).set(rad, shutter, 0.045); (m.motion.uniforms.uRad.value as THREE.Vector3).set(rad, shutter, 0.045);
+      m.tileMax.uniforms.tVel.value = this.rtVel.texture; P.draw(m.tileMax, this.rtTile[0]);
+      m.tileNb.uniforms.tVel.value = this.rtTile[0].texture; P.draw(m.tileNb, this.rtTile[1]);
+      const u = m.motion.uniforms; u.tColor.value = color; u.tVel.value = this.rtVel.texture; u.tTile.value = this.rtTile[1].texture; P.draw(m.motion, this.rtMB); color = this.rtMB.texture;
+    }
+    // bloom
+    this.timer.section('bloom');
+    const n = this.rtDown.length;
+    m.bloomFirst.uniforms.tSrc.value = color; (m.bloomFirst.uniforms.uT.value as THREE.Vector4).set(v[LK.blT], Math.max(1e-3, v[LK.blK]), 90, 0); P.draw(m.bloomFirst, this.rtDown[0]);
+    for (let i = 1; i < n; i++) { m.bloomDown.uniforms.tSrc.value = this.rtDown[i - 1].texture; P.draw(m.bloomDown, this.rtDown[i]); }
+    const spread = 0.55 + 0.6 * v[LK.blR]; let up = this.rtDown[n - 1].texture, norm = 1;
+    for (let i = n - 2; i >= 0; i--) { const u = m.bloomUp.uniforms; u.tSrc.value = up; u.tBase.value = this.rtDown[i].texture; u.uW.value = spread; P.draw(m.bloomUp, this.rtUp[i]); up = this.rtUp[i].texture; norm = norm * spread + 1; }
+    const flareAmt = v[LK.flare];
+    const streakOn = flareAmt > 0.01 || fx.boost > 0.01;
+    if (streakOn) {
+      let s = this.rtDown[Math.min(2, n - 1)].texture;
+      for (let i = 0; i < 3; i++) { m.streak.uniforms.tSrc.value = s; (m.streak.uniforms.uS.value as THREE.Vector2).set([1.5, 6, 20][i], i === 0 ? 1 : 0); P.draw(m.streak, this.rtStreak[i & 1]); s = this.rtStreak[i & 1].texture; }
+    }
+    // sun
+    this.timer.section('final');
+    _v4.set(this.cameraPos.x + v[0] * 1e4, this.cameraPos.y + v[1] * 1e4, this.cameraPos.z + v[2] * 1e4, 1).applyMatrix4(this.vp);
+    const su = _v4.x / _v4.w * 0.5 + 0.5, sv = _v4.y / _v4.w * 0.5 + 0.5, front = _v4.w > 0 && Math.abs(su - 0.5) < 0.62 && Math.abs(sv - 0.5) < 0.62 && v[LK.sun] > 0.01 ? 1 : 0;
+    const sd = this.rtSun[this.sunI], sp = this.rtSun[this.sunI ^ 1]; this.sunI ^= 1;
+    m.sunVis.uniforms.tDepth.value = this.rtHdr.depthTexture; m.sunVis.uniforms.tPrev.value = sp.texture; m.sunVis.uniforms.uK.value = this.histValid ? 1 - Math.exp(-this.dt / 0.05) : 1;
+    (m.sunVis.uniforms.uSun.value as THREE.Vector4).set(su, sv, front, this.rh / this.rw); P.draw(m.sunVis, sd);
+    const rain = t.lens ? v[LK.rain] : 0;
+    const lensOn = t.lens && (rain > 0.01 || flareAmt > 0.01);
+    if (lensOn) { (m.lens.uniforms.uRain.value as THREE.Vector3).set(rain, this.rw / this.rh, 1 + 2.5 * fx.speedFx); P.draw(m.lens, this.rtLens); }
+    if (this.distortActive) { r.setRenderTarget(this.rtDistort); r.clear(true, false, false); r.render(this.distort, this.camera); }
+    // grade
+    const u = m.grade.uniforms;
+    u.tColor.value = color; u.tBloom.value = up; u.tStreak.value = streakOn ? this.rtStreak[0].texture : this.black; u.tSunVis.value = sd.texture; u.tLens.value = this.rtLens.texture; u.tDistort.value = this.rtDistort.texture;
+    (u.uBloom.value as THREE.Vector4).set(v[LK.blS] * 2.2 / norm * 2.0, (flareAmt * 0.22 + fx.boost * 0.03), lensOn ? Math.min(1, 0.35 + rain) : 0, this.distortActive ? 1 : 0);
+    (u.uSun.value as THREE.Vector4).set(su, sv, front, flareAmt);
+    (u.uSunTint.value as THREE.Vector3).set(v[LK.sunTint], v[LK.sunTint + 1], v[LK.sunTint + 2]);
+    (u.uOptics.value as THREE.Vector4).set(0.006 + 0.022 * fx.speedFx * (0.5 + fx.motionBlur * 0.5) + 0.016 * fx.boost, v[LK.vig], this.rw / this.rh, fx.glitch);
+    (u.uLift.value as THREE.Vector3).fromArray(v as unknown as number[], LK.lift); (u.uGamma.value as THREE.Vector3).fromArray(v as unknown as number[], LK.gamma); (u.uGain.value as THREE.Vector3).fromArray(v as unknown as number[], LK.gain);
+    (u.uShadowTint.value as THREE.Vector3).fromArray(v as unknown as number[], LK.shT); (u.uHighTint.value as THREE.Vector3).fromArray(v as unknown as number[], LK.hiT);
+    (u.uTone.value as THREE.Vector4).set(v[LK.sat], v[LK.con], v[LK.tS], 0);
+    if (fx.flash > 0) { _c.set(fx.flashColor); (u.uFlash.value as THREE.Vector4).set(_c.r, _c.g, _c.b, Math.min(1, fx.flash)); } else (u.uFlash.value as THREE.Vector4).set(0, 0, 0, 0);
+    u.uFade.value = 1 - Math.min(1, Math.max(0, fx.fade));
+    u.uFilter.value = fx.filter ? FILTERS.indexOf(fx.filter as never) + 1 : 0;
+    P.draw(m.grade, this.rtLdr);
+    if (this.debug) return this.drawDebug();
+    m.present.uniforms.tSrc.value = this.rtLdr.texture; (m.present.uniforms.uG.value as THREE.Vector4).set(v[LK.grain], t.taa ? 0.115 : 0.05, 0, 0);
+    P.draw(m.present, null);
+  }
+
+  private drawDebug() {
+    const u = this.m.blit.uniforms, k = u.uK.value as THREE.Vector4;
+    const pick: Record<string, [THREE.Texture | undefined, number, number, number, number]> = {
+      ao: [this.rtAO[1]?.texture, 1, 0, 0, 0], shaft: [this.rtAO[1]?.texture, 0, 1, 0, 0], ssr: [this.rtSSR[2]?.texture, 1, 1, 1, 0], ssr0: [this.rtSSR[0]?.texture, 1, 1, 1, 0], vel: [this.rtVel.texture, 20, 20, 0, 0.5], gloss: [this.rtMain.texture, 0, 0, 0, 1],
+      normal: [this.rtG.texture, 0, 1, 1, 0], bloom: [this.rtUp[0].texture, 0.2, 0.2, 0.2, 0], hdr: [this.rtHdr.texture, 0.5, 0.5, 0.5, 0], reactive: [this.rtHdr.texture, 0, 0, 0, 1], lens: [this.rtLens.texture, 20, 20, 1, 0], opaque: [this.rtMain.texture, 0.5, 0.5, 0.5, 0], distort: [this.rtDistort.texture, 20, 20, 0, 0],
+    };
+    const p = pick[this.debug]; if (!p?.[0]) return;
+    u.tSrc.value = p[0]; k.set(p[1], p[2], p[3], p[4]); this.passes.draw(this.m.blit, null);
+  }
+
+  /** Dynamic resolution: a few fixed steps with hysteresis, driven by measured GPU time. */
+  private adapt() {
+    const ms = this.timer.ms.frame; if (!ms) return;
+    this.gpuAvg = ms;
+    if (!this.dynamicScale || this.timer.profile) return;
+    const t = this.tier;
+    if (ms > 14.5) { this.slow++; this.fast = 0; } else if (ms < 8.5) { this.fast++; this.slow = 0; } else { this.slow = Math.max(0, this.slow - 1); this.fast = Math.max(0, this.fast - 1); }
+    if (this.slow > 45 && this.scale > t.minScale) { this.scale = Math.max(t.minScale, this.scale * 0.88); this.slow = 0; this.allocate(); }
+    else if (this.fast > 420 && this.scale < t.scale) { this.scale = Math.min(t.scale, this.scale / 0.88); this.fast = 0; this.allocate(); }
+  }
+
+  async capture(): Promise<Blob> {
+    // draw the last frame again so the drawing buffer is valid without preserveDrawingBuffer
+    this.run(() => { this.m.present.uniforms.tSrc.value = this.rtLdr.texture; this.passes.draw(this.m.present, null); });
+    return new Promise((res, rej) => this.canvas.toBlob((b) => (b ? res(b) : rej(new Error('capture failed'))), 'image/png'));
+  }
+
+  stats() { return { gpuMs: this.gpuAvg, calls: this.lastCalls, tris: this.lastTris, scale: (this.rw / Math.max(1, Math.round(this.w * this.dpr))) }; }
+
+  dispose() { this.disposeTargets(); this.probe?.dispose(); for (const k in this.m) this.m[k].dispose(); this.block.dispose(); this.renderer.dispose(); }
+}
+const _v = new THREE.Vector3(), _sun = new THREE.Vector3(), _c = new THREE.Color(), _v4 = new THREE.Vector4();

@@ -1,7 +1,12 @@
-// STUB: owned by the render agent. Keep these export names and signatures.
-import type * as THREE from 'three';
+/** Rendering: pipeline, road and effects. See docs/RENDERING.md. */
 import type { Quality, RenderEngine, RoadStyle, RoadView, TrackRuntime, VfxSystem } from '../core/types';
-export function createRenderEngine(_canvas: HTMLCanvasElement, _quality: Quality): RenderEngine { throw new Error('render stub'); }
-export function createRoad(_track: TrackRuntime, _style: RoadStyle, _engine: RenderEngine): RoadView { throw new Error('render stub'); }
-export function createVfx(_engine: RenderEngine): VfxSystem { throw new Error('render stub'); }
-export type { THREE };
+import { Engine } from './engine';
+import { Road } from './road';
+import { Vfx } from './vfx';
+
+export function createRenderEngine(canvas: HTMLCanvasElement, quality: Quality): RenderEngine { return new Engine(canvas, quality); }
+export function createRoad(track: TrackRuntime, style: RoadStyle, engine: RenderEngine): RoadView { return new Road(track, style, engine as Engine); }
+export function createVfx(engine: RenderEngine): VfxSystem { return new Vfx(engine as Engine); }
+export { Engine } from './engine';
+export { FILTERS } from './glsl/grade';
+export { DEFAULT_LOOK } from './look';
