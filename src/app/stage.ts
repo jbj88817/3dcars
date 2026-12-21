@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { CarLibrary, CarVisual, EnvContext, FrameFx, Look, Quality, RenderEngine, RoadView, TrackDef, TrackEnvironment, TrackModule, VfxSystem } from '../core/types';
 import type { Bus } from '../core/bus';
+import { trackMovers } from './garage';
 import type { Modules } from './modules';
 import { createRace, type Race, type RaceOptions } from '../sim/race';
 import { createTrack, type TrackRuntimeEx } from '../sim/track';
@@ -40,9 +41,14 @@ export class TrackStage {
     this.visuals = race.cars.map((c) => { const v = this.cars.create(c.spec.id, c.info.livery, this.quality); v.setLod(c.info.isPlayer ? 0 : 1); this.group.add(v.group); return v; });
     if (race.ghost) { const liv = this.cars.liveries.find((l) => l.id === ghostLivery) ?? this.cars.liveries[0]; this.ghostVisual = this.cars.create(race.ghost.carId, liv, this.quality); this.ghostVisual.setLod(1); makeGhost(this.ghostVisual.group); this.group.add(this.ghostVisual.group); }
     try { this.vfx = this.render.createVfx(this.engine); this.vfx.bind(race, this.visuals, bus); } catch (e) { console.warn('vfx:', (e as Error).message); this.vfx = nullVfx(); }
-    this.group.add(this.vfx.group);
+    this.group.add(this.vfx.group); this.trackCars();
     this.rig = new CameraRig(this.track, o.seed);
     return race;
+  }
+  /** Slot 0 is the car the camera follows: it stays sharp. */
+  trackCars(focus = this.race?.playerIndex ?? 0) {
+    const r = this.race; if (!r) return; const o = r.cars.map((_, i) => i).sort((a, b) => (a === focus ? -1 : b === focus ? 1 : a - b));
+    trackMovers(this.engine, o.map((i) => ({ object: this.visuals[i].group, size: r.cars[i].spec.size })));
   }
   clearRace() {
     for (const v of this.visuals) { this.group.remove(v.group); v.dispose(); }

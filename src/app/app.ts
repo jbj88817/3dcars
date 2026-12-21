@@ -42,10 +42,10 @@ export class App implements AppApi {
   private garage: GarageStage | null = null; private inGarage = false;
   private audio: AudioEngine; private ui: GameUI | null = null;
   private quiet: Bus = createBus();
-  private quality: Quality; private scale = 1; private fps = 60; private slow = 0; private quick = 0; private frameMs = 16;
+  private quality: Quality; private fps = 60; private slow = 0; private frameMs = 16;
   private time = 0; private acc = 0; private last = 0; private gp: GpState | null = null; private seq = 0; private recorder: GhostRecorder | null = null;
   private camMode: 'chase' | 'far' | 'hood' = 'chase'; private focusCar = 0; private focusT = 0; private endT = 0; private fadeT = 0; private dead = false;
-  private playerInput: DriverInput | null = null; private started = false; private lastSetup: RaceSetup | null = null; private settingsDirty = 0; private cineT = 0; private unlocked0 = false; private wasRace = false;
+  private playerInput: DriverInput | null = null; private started = false; private lastSetup: RaceSetup | null = null; private settingsDirty = 0; private cineT = 0; private unlocked0 = false; private wasRace = false; private relaunching = false;
 
   constructor(private canvas: HTMLCanvasElement, uiRoot: HTMLElement, readonly params: Params, private mod: Modules) {
     const visible = trackDefs.filter((t) => t.id !== 'proving');
@@ -63,7 +63,7 @@ export class App implements AppApi {
       console.warn('render engine:', (e as Error).message, '- using the plain renderer'); engine = fallbackEngine(canvas, this.quality);
       const no = () => { throw new Error('plain renderer'); }; this.mod = mod = { ...mod, render: { createRenderEngine: no, createRoad: no, createVfx: no } };
     }
-    this.engine = engine;
+    this.engine = engine; if (params.auto) (engine as unknown as { dynamicScale?: boolean }).dynamicScale = false;
     this.audio = mod.createAudio(); this.audio.bind(this.bus); this.applyVolumes();
     if (params.ui) try { this.ui = mod.createUI(uiRoot, this as never); } catch (e) { console.error('ui:', e); }
     this.input.settings = this.save.settings;
@@ -149,14 +149,14 @@ export class App implements AppApi {
 
   private enterGarage() {
     if (!this.garage) this.garage = new GarageStage(this.engine, this.lib, this.quality);
-    if (!this.inGarage) { this.inGarage = true; if (this.stage) this.engine.scene.remove(this.stage.group); this.engine.scene.add(this.garage.group); this.engine.setSky(this.garage.sky); this.engine.setLook(this.garage.look); this.fx.fade = 1; }
+    if (!this.inGarage) { this.inGarage = true; if (this.stage) this.engine.scene.remove(this.stage.group); this.engine.scene.add(this.garage.group); this.engine.setSky(this.garage.sky); this.engine.setLook(this.garage.look); this.garage.resume(); this.fx.fade = 1; }
     this.preview(this.setup.carId, this.setup.liveryId);
   }
   private leaveGarage() {
     if (!this.inGarage) return;
     this.inGarage = false; this.engine.scene.remove(this.garage!.group); this.fx.fade = 1; if (this.stage) this.mountStage(this.stage);
   }
-  private mountStage(s: TrackStage) { this.engine.scene.add(s.group); this.engine.setSky(s.env.sky); this.engine.setLook(s.env.look); }
+  private mountStage(s: TrackStage) { this.engine.scene.add(s.group); s.trackCars(this.focusCar); this.engine.setSky(s.env.sky); this.engine.setLook(s.env.look); }
   preview(carId: string, liveryId: string) {
     const liv = this.liveries.find((l) => l.id === liveryId) ?? this.liveries[0];
     if (this.garage && this.inGarage) this.garage.show(carId, liv);
@@ -184,7 +184,7 @@ export class App implements AppApi {
     const my = ++this.seq, stage = await this.loadTrack(id, 0.35, 0.85);
     if (my !== this.seq) return;
     const seed = this.params.seed ?? (Math.random() * 1e9) | 0;
-    const race = stage.startRace({ mode: 'attract', difficulty: 'pro', laps: 99, entries: this.field(seed, 8, null), seed, introTime: 0 }, this.quiet);
+    const race = stage.startRace({ mode: 'attract', difficulty: 'pro', laps: stage.def.laps, entries: this.field(seed, 8, null), seed, introTime: 0 }, this.quiet);
     race.cars.forEach((_, i) => race.setAuto(i, true));
     // already in full swing when the title appears
     for (let i = 0; i < 120 * 16; i++) race.step();
@@ -297,7 +297,7 @@ export class App implements AppApi {
   // ── settings ──
   setSetting<K extends keyof Settings>(k: K, v: Settings[K]) {
     this.save.settings[k] = v; this.dirty();
-    if (k === 'quality') { this.scale = 1; this.setQuality(v === 'auto' ? guessQuality() : (v as Quality)); }
+    if (k === 'quality') { this.setQuality(v === 'auto' ? guessQuality() : (v as Quality)); }
     if (k === 'renderScale') this.resize(); if (k === 'motionBlur') this.fx.motionBlur = v as number;
     if (k === 'master' || k === 'music' || k === 'sfx') this.applyVolumes();
   }
@@ -307,19 +307,17 @@ export class App implements AppApi {
   private flush() { if (this.settingsDirty > 0 || this.started) { this.settingsDirty = 0; writeSave(this.save); } }
 
   resize() {
-    const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), rs = this.save.settings.renderScale * this.scale;
+    const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), rs = this.save.settings.renderScale;
     let dpr = Math.min(devicePixelRatio || 1, 2); const px = w * h * dpr * dpr, cap = MAX_PIXELS[this.quality]; if (px > cap) dpr *= Math.sqrt(cap / px);
     this.engine.resize(w, h, dpr * rs);
     for (const c of [this.stage?.rig?.state.camera, this.garage?.camera]) if (c) { c.aspect = w / h; c.updateProjectionMatrix(); }
   }
-  /** Hold 60 fps: first shrink the internal resolution, then step the quality tier down between races. */
+  /** The engine shrinks its internal resolution by itself; when that is used up, step the quality tier down between races. */
   private adapt(ms: number) {
-    if (this.params.auto || this.frozen || document.hidden) return;
-    this.frameMs += (ms - this.frameMs) * 0.05; const gpu = this.engine.stats().gpuMs;
-    if (this.save.settings.quality !== 'auto') return;
-    if (this.frameMs > 19.5) { this.slow += ms; this.quick = 0; } else if (gpu > 0 && gpu < 8.5 && this.frameMs < 17.6) { this.quick += ms; this.slow = 0; } else { this.slow = Math.max(0, this.slow - ms * 0.5); this.quick = 0; }
-    if (this.slow > 1200) { this.slow = 0; if (this.scale > 0.68) { this.scale = Math.max(0.65, this.scale * 0.88); this.resize(); } else { const i = QUALITIES.indexOf(this.quality); if (i > 0 && this.screen !== 'race') { this.scale = 0.9; this.setQuality(QUALITIES[i - 1]); } } }
-    else if (this.quick > 6000 && this.scale < 1) { this.quick = 0; this.scale = Math.min(1, this.scale * 1.08); this.resize(); }
+    if (this.params.auto || this.frozen || document.hidden || this.save.settings.quality !== 'auto') return;
+    this.frameMs += (Math.min(ms, 100) - this.frameMs) * 0.03;
+    this.slow = this.frameMs > 20 ? this.slow + ms : Math.max(0, this.slow - ms * 0.5);
+    if (this.slow > 2500 && this.screen !== 'race' && this.screen !== 'loading') { this.slow = 0; const i = QUALITIES.indexOf(this.quality); if (i > 0) this.setQuality(QUALITIES[i - 1]); }
   }
   stats() { const s = this.engine.stats(); return { fps: this.fps, gpuMs: s.gpuMs, calls: s.calls, tris: s.tris }; }
 
@@ -386,7 +384,8 @@ export class App implements AppApi {
       rig.update(dt, race, this.focusCar, this.rigSet());
     }
     // attract: follow the action, change car now and then
-    if (race.mode === 'attract' || (this.results && !this.params.cam)) { this.focusT -= dt; if (this.focusT <= 0) { this.focusT = 11 + (race.steps % 7); const near = race.order[(race.steps >> 3) % Math.min(5, race.cars.length)]; if (near !== this.focusCar) { this.focusCar = near; rig.snap(); } } }
+    if (race.mode === 'attract' || (this.results && !this.params.cam)) { this.focusT -= dt; if (this.focusT <= 0) { this.focusT = 11 + (race.steps % 7); const near = race.order[(race.steps >> 3) % Math.min(5, race.cars.length)]; if (near !== this.focusCar) { this.focusCar = near; rig.snap(); stage.trackCars(near); } } }
+    if (race.mode === 'attract' && race.cars[race.order[0]].progress > race.laps * race.track.length && !this.relaunching) { this.relaunching = true; this.fx.fade = 1; void this.attract(stage.def.id).finally(() => { this.relaunching = false; }); }
     stage.updateVisuals(dt, this.time, this.focusCar, rig.state.camera, this.fx);
     // frame effects
     const fx = this.fx, st = this.save.settings; fx.speedFx = rig.state.speedFx; fx.boost += ((race.mode === 'attract' ? 0 : me.boostVis) - fx.boost) * damp(10, dt);
