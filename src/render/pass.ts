@@ -65,7 +65,7 @@ export class GpuTimer {
     if (!this.ext) return;
     const gl = this.gl;
     for (let i = this.pending.length - 1; i >= 0; i--) {
-      const p = this.pending[i];
+      const p = this.pending[i]; if (p.name === this.active) continue;
       if (!gl.getQueryParameter(p.q, gl.QUERY_RESULT_AVAILABLE)) continue;
       if (!gl.getParameter(this.ext.GPU_DISJOINT_EXT)) {
         const v = (gl.getQueryParameter(p.q, gl.QUERY_RESULT) as number) / 1e6;

@@ -27,9 +27,9 @@ interface Tier {
 }
 const TIERS: Record<Quality, Tier> = {
   low: { scale: 0.75, minScale: 0.5, maxPixels: 1.3e6, msaa: 0, taa: false, ao: null, ssr: null, shafts: false, mb: 0, bloomMips: 5, probe: [128, 24, 0.5], lens: false, dofTaps: 24 },
-  medium: { scale: 1, minScale: 0.6, maxPixels: 2.1e6, msaa: 0, taa: true, ao: [1, 3], ssr: [20, 5], shafts: true, mb: 6, bloomMips: 6, probe: [128, 32, 1], lens: true, dofTaps: 36 },
-  high: { scale: 1, minScale: 0.66, maxPixels: 3.8e6, msaa: 4, taa: true, ao: [2, 3], ssr: [28, 7], shafts: true, mb: 9, bloomMips: 7, probe: [256, 40, 1], lens: true, dofTaps: 48 },
-  ultra: { scale: 1, minScale: 0.75, maxPixels: 8.4e6, msaa: 4, taa: true, ao: [3, 4], ssr: [44, 9], shafts: true, mb: 14, bloomMips: 7, probe: [256, 64, 2], lens: true, dofTaps: 72 },
+  medium: { scale: 1, minScale: 0.6, maxPixels: 2.1e6, msaa: 0, taa: true, ao: [1, 3], ssr: [20, 5], shafts: true, mb: 5, bloomMips: 6, probe: [128, 32, 1], lens: true, dofTaps: 36 },
+  high: { scale: 1, minScale: 0.66, maxPixels: 3.8e6, msaa: 4, taa: true, ao: [2, 3], ssr: [28, 7], shafts: true, mb: 7, bloomMips: 7, probe: [256, 40, 2], lens: true, dofTaps: 48 },
+  ultra: { scale: 1, minScale: 0.75, maxPixels: 8.4e6, msaa: 4, taa: true, ao: [3, 4], ssr: [44, 9], shafts: true, mb: 9, bloomMips: 7, probe: [256, 64, 3], lens: true, dofTaps: 72 },
 };
 
 /** Rigid moving things (cars): used for motion vectors, contact shadows and reflections. Slot 0 is the player. */
@@ -71,6 +71,13 @@ export class Engine implements RenderEngine {
   /** debug view: '', 'ao', 'ssr', 'vel', 'gloss', 'bloom' */
   debug = '';
   dynamicScale = true;
+  /** Wetness of the current road surface (set by the road view), 0..1. */
+  roadWet = 0;
+  /** 0 daylight .. 1 night, from the key light of the current look. */
+  get darkness() { const v = this.lookNow.v, l = Math.max(v[LK.sun], v[LK.sun + 1], v[LK.sun + 2]) * Math.max(0, Math.min(1, v[1] * 4 + 0.6)); return Math.min(1, Math.max(0, (1.7 - l) / 1.2)); }
+  readonly weather = { rain: 0, snow: 0, dust: 0, embers: 0 };
+  /** Profiling switches: 'shadow','cube','ao','ssr','taa','dof','motion','bloom','streak','final'. */
+  readonly skip = new Set<string>();
   /** Frame index override so tests can render reproducible frames. */
   frameIndex = 0;
 
@@ -93,7 +100,7 @@ export class Engine implements RenderEngine {
   private rtMain!: THREE.WebGLRenderTarget; private rtHdr!: THREE.WebGLRenderTarget; private rtG!: THREE.WebGLRenderTarget;
   private rtAO: THREE.WebGLRenderTarget[] = []; private rtSSR: THREE.WebGLRenderTarget[] = [];
   private rtVel!: THREE.WebGLRenderTarget; private rtHist: THREE.WebGLRenderTarget[] = []; private rtTile: THREE.WebGLRenderTarget[] = [];
-  private rtMB!: THREE.WebGLRenderTarget; private rtDown: THREE.WebGLRenderTarget[] = []; private rtUp: THREE.WebGLRenderTarget[] = [];
+  private rtMB: THREE.WebGLRenderTarget[] = []; private rtDown: THREE.WebGLRenderTarget[] = []; private rtUp: THREE.WebGLRenderTarget[] = [];
   private rtStreak: THREE.WebGLRenderTarget[] = []; private rtSun: THREE.WebGLRenderTarget[] = []; private rtLens!: THREE.WebGLRenderTarget; private rtDistort!: THREE.WebGLRenderTarget;
   private rtDof: THREE.WebGLRenderTarget[] = []; private rtLdr!: THREE.WebGLRenderTarget;
   private m: Record<string, THREE.ShaderMaterial> = {};
@@ -102,7 +109,7 @@ export class Engine implements RenderEngine {
   private camera!: THREE.PerspectiveCamera; private fx!: FrameFx; private dt = 1 / 60;
   private baseProj = new THREE.Matrix4(); private vp = new THREE.Matrix4(); private prevVP = new THREE.Matrix4(); private prevCam = new THREE.Vector3(1e9, 0, 0); private prevFwd = new THREE.Vector3();
   private jx = 0; private jy = 0;
-  private gpuAvg = 0; private slow = 0; private fast = 0;
+  private gpuAvg = 0; private dtAvg = 16.6; private slow = 0; private fast = 0;
   private lastCalls = 0; private lastTris = 0;
   private skyRestore: (() => void)[] = [];
   private black: THREE.DataTexture;
@@ -196,10 +203,10 @@ export class Engine implements RenderEngine {
     this.rtVel = makeRT(w, h, { minFilter: N, magFilter: N });
     this.rtHist = [0, 1].map(() => makeRT(w, h));
     this.rtTile = [0, 1].map(() => makeRT(Math.ceil(w / 16), Math.ceil(h / 16)));
-    this.rtMB = makeRT(w, h);
+    this.rtMB = [0, 1].map(() => makeRT(w, h));
     this.rtDown = []; this.rtUp = [];
     for (let i = 0, x = hw, y = hh; i < t.bloomMips; i++, x = Math.max(1, x >> 1), y = Math.max(1, y >> 1)) { this.rtDown.push(makeRT(x, y, small)); this.rtUp.push(makeRT(x, y, small)); }
-    this.rtStreak = [0, 1].map(() => makeRT(w / 8, h / 8, small));
+    this.rtStreak = [0, 1].map(() => makeRT(w / 8, h / 3, small));
     this.rtSun = [0, 1].map(() => makeRT(1, 1, { minFilter: N, magFilter: N }));
     this.rtLens = makeRT(w / 4, h / 4); this.rtDistort = makeRT(w / 4, h / 4);
     this.rtDof = [makeRT(hw, hh), makeRT(w, h)];
@@ -209,8 +216,8 @@ export class Engine implements RenderEngine {
   }
   private disposeTargets() {
     const kill = (r?: THREE.WebGLRenderTarget) => { if (r) { r.depthTexture?.dispose(); r.dispose(); } };
-    [this.rtMain, this.rtHdr, this.rtG, this.rtVel, this.rtMB, this.rtLens, this.rtDistort, this.rtLdr].forEach(kill);
-    [this.rtAO, this.rtSSR, this.rtHist, this.rtTile, this.rtDown, this.rtUp, this.rtStreak, this.rtSun, this.rtDof].forEach((a) => a.forEach(kill));
+    [this.rtMain, this.rtHdr, this.rtG, this.rtVel, this.rtLens, this.rtDistort, this.rtLdr].forEach(kill);
+    [this.rtAO, this.rtSSR, this.rtMB, this.rtHist, this.rtTile, this.rtDown, this.rtUp, this.rtStreak, this.rtSun, this.rtDof].forEach((a) => a.forEach(kill));
     this.rtAO = []; this.rtSSR = [];
   }
 
@@ -229,7 +236,7 @@ export class Engine implements RenderEngine {
     f('taa', G.TAA, { tColor: tex(), tHist: tex(), tVel: tex(), uJit: v4(), uReset: { value: 1 } });
     f('tileMax', G.TILE_MAX, { tVel: tex(), uRad: { value: new THREE.Vector3() } });
     f('tileNb', G.TILE_NB, { tVel: tex() });
-    f('motion', G.MOTION, { tColor: tex(), tVel: tex(), tTile: tex(), uRad: { value: new THREE.Vector3() } }, { MB_TAPS: Math.max(1, t.mb) });
+    f('motion', G.MOTION, { tColor: tex(), tVel: tex(), tTile: tex(), uRad: { value: new THREE.Vector3() }, uSpan: { value: 1 } }, { MB_TAPS: Math.max(1, t.mb) });
     f('bloomFirst', G.BLOOM_DOWN, { tSrc: tex(), uT: v4() }, { FIRST: 1 });
     f('bloomDown', G.BLOOM_DOWN, { tSrc: tex(), uT: v4() }, { FIRST: 0 });
     f('bloomUp', G.BLOOM_UP, { tSrc: tex(), tBase: tex(), uW: { value: 1 } });
@@ -290,8 +297,10 @@ export class Engine implements RenderEngine {
 
   updateReflections(center: THREE.Vector3): THREE.Texture {
     const p = this.probe!; let n = this.tier.probe[2];
+    // the player's contact point is often passed in: lift the probe off the road
+    const pl = this.movers[0]; if (pl && _v.setFromMatrixPosition(pl.object.matrixWorld).distanceToSquared(center) < 1) center = _pc.copy(center).addScaledVector(_v.set(0, 1, 0).transformDirection(pl.object.matrixWorld), 0.85);
     this.probeAcc += n; n = Math.floor(this.probeAcc); this.probeAcc -= n;
-    if (n > 0) this.renderProbe(p, center, n);
+    if (n > 0 && !this.skip.has('cube')) this.renderProbe(p, center, n);
     return p.texture;
   }
   private renderProbe(p: ReflectionProbe, center: THREE.Vector3, n: number) {
@@ -341,6 +350,7 @@ export class Engine implements RenderEngine {
     this.camera = camera; this.fx = fx; this.dt = Math.max(dt, 1e-4); this.frameIndex++;
     r.info.reset();
     this.lookNow.update(dt);
+    const wx = this.weather, lv = this.lookNow.v; wx.rain = lv[LK.rain]; wx.snow = lv[LK.snow]; wx.dust = lv[LK.dust]; wx.embers = lv[LK.embers];
 
     // camera: reversed infinite-ish depth, jitter
     const cr = camera as unknown as { _reversedDepth: boolean };
@@ -406,7 +416,7 @@ export class Engine implements RenderEngine {
     _sun.set(v[0], v[1], v[2]);
     const si = Math.max(v[LK.sun], v[LK.sun + 1], v[LK.sun + 2]);
     _c.setRGB(v[LK.sun], v[LK.sun + 1], v[LK.sun + 2]); if (si > 0) _c.multiplyScalar(1 / si);
-    this.shadows.update(camera, _sun, _c, si);
+    if (!this.skip.has('shadow')) this.shadows.update(camera, _sun, _c, si); else this.shadows.idle();
     this.hemi.color.setRGB(v[LK.hemiS], v[LK.hemiS + 1], v[LK.hemiS + 2]); this.hemi.groundColor.setRGB(v[LK.hemiG], v[LK.hemiG + 1], v[LK.hemiG + 2]);
     this.scene.environmentIntensity = v[LK.env];
     S.uTime.value = time; S.uDt.value = dt; S.uSpeedFx.value = fx.speedFx; S.uSunDir.value.copy(_sun); S.uSunColor.value.setRGB(v[LK.sun], v[LK.sun + 1], v[LK.sun + 2]);
@@ -441,7 +451,7 @@ export class Engine implements RenderEngine {
     const r = this.renderer, P = this.passes, m = this.m, t = this.tier, v = this.lookNow.v;
     if (t.msaa) r.render(this.empty, P.cam); // resolves the multisampled target
     const col = this.rtMain.texture, dep = this.rtMain.depthTexture;
-    const need = !!(t.ao || t.ssr || t.shafts);
+    const need = !!(t.ao || t.ssr || t.shafts) && !this.skip.has('ao');
     if (need) {
       this.timer.section('ao');
       m.gbuf.uniforms.tDepth.value = dep; m.gbuf.uniforms.tColor.value = col; P.draw(m.gbuf, this.rtG);
@@ -449,7 +459,7 @@ export class Engine implements RenderEngine {
       P.draw(m.ao, this.rtAO[0]);
       m.aoBlur.uniforms.tG.value = this.rtG.texture; m.aoBlur.uniforms.tAO.value = this.rtAO[0].texture; P.draw(m.aoBlur, this.rtAO[1]);
     }
-    if (t.ssr && v[LK.ssrS] > 0.001) {
+    if (t.ssr && v[LK.ssrS] > 0.001 && !this.skip.has('ssr')) {
       this.timer.section('ssr');
       const u = m.ssr.uniforms; u.tG.value = this.rtG.texture; u.tColor.value = col; u.uClamp.value = 14 / Math.max(0.05, v[LK.exposure]);
       P.draw(m.ssr, this.rtSSR[0]);
@@ -472,7 +482,7 @@ export class Engine implements RenderEngine {
     const vu = m.velocity.uniforms; vu.tDepth.value = this.rtHdr.depthTexture; (vu.uJit.value as THREE.Vector4).set(this.jx / this.rw, this.jy / this.rh, this.jx, this.jy); vu.uPrevVP.value = this.prevVP;
     P.draw(m.velocity, this.rtVel);
     let color = this.rtHdr.texture;
-    if (t.taa) {
+    if (t.taa && !this.skip.has('taa')) {
       const u = m.taa.uniforms, dst = this.rtHist[this.histI], src = this.rtHist[this.histI ^ 1]; this.histI ^= 1;
       u.tColor.value = color; u.tHist.value = src.texture; u.tVel.value = this.rtVel.texture; (u.uJit.value as THREE.Vector4).copy(vu.uJit.value as THREE.Vector4); u.uReset.value = this.histValid ? 0 : 1;
       P.draw(m.taa, dst); color = dst.texture;
@@ -487,13 +497,15 @@ export class Engine implements RenderEngine {
       m.dofMix.uniforms.tColor.value = color; m.dofMix.uniforms.tDof.value = this.rtDof[0].texture; P.draw(m.dofMix, this.rtDof[1]); color = this.rtDof[1].texture;
     }
     // motion blur, normalised to a 60 Hz shutter so it looks the same at any frame rate
-    if (t.mb > 0 && fx.motionBlur > 0.01) {
+    if (t.mb > 0 && fx.motionBlur > 0.01 && !this.skip.has('motion')) {
       this.timer.section('motion');
       const shutter = 0.55 * fx.motionBlur * Math.min(1.5, (1 / 60) / this.dt), rad = 0.05 * fx.speedFx * fx.motionBlur * (1 + 0.6 * fx.boost);
       (m.tileMax.uniforms.uRad.value as THREE.Vector3).set(rad, shutter, 0.045); (m.motion.uniforms.uRad.value as THREE.Vector3).set(rad, shutter, 0.045);
       m.tileMax.uniforms.tVel.value = this.rtVel.texture; P.draw(m.tileMax, this.rtTile[0]);
       m.tileNb.uniforms.tVel.value = this.rtTile[0].texture; P.draw(m.tileNb, this.rtTile[1]);
-      const u = m.motion.uniforms; u.tColor.value = color; u.tVel.value = this.rtVel.texture; u.tTile.value = this.rtTile[1].texture; P.draw(m.motion, this.rtMB); color = this.rtMB.texture;
+      const u = m.motion.uniforms; u.tVel.value = this.rtVel.texture; u.tTile.value = this.rtTile[1].texture;
+      u.tColor.value = color; u.uSpan.value = 1; P.draw(m.motion, this.rtMB[0]);
+      u.tColor.value = this.rtMB[0].texture; u.uSpan.value = 1 / t.mb; P.draw(m.motion, this.rtMB[1]); color = this.rtMB[1].texture;
     }
     // bloom
     this.timer.section('bloom');
@@ -503,10 +515,10 @@ export class Engine implements RenderEngine {
     const spread = 0.55 + 0.6 * v[LK.blR]; let up = this.rtDown[n - 1].texture, norm = 1;
     for (let i = n - 2; i >= 0; i--) { const u = m.bloomUp.uniforms; u.tSrc.value = up; u.tBase.value = this.rtDown[i].texture; u.uW.value = spread; P.draw(m.bloomUp, this.rtUp[i]); up = this.rtUp[i].texture; norm = norm * spread + 1; }
     const flareAmt = v[LK.flare];
-    const streakOn = flareAmt > 0.01 || fx.boost > 0.01;
+    const streakOn = (flareAmt > 0.01 || fx.boost > 0.01) && !this.skip.has('streak');
     if (streakOn) {
-      let s = this.rtDown[Math.min(2, n - 1)].texture;
-      for (let i = 0; i < 3; i++) { m.streak.uniforms.tSrc.value = s; (m.streak.uniforms.uS.value as THREE.Vector2).set([1.5, 6, 20][i], i === 0 ? 1 : 0); P.draw(m.streak, this.rtStreak[i & 1]); s = this.rtStreak[i & 1].texture; }
+      let s = this.rtDown[0].texture;
+      for (let i = 0; i < 3; i++) { m.streak.uniforms.tSrc.value = s; (m.streak.uniforms.uS.value as THREE.Vector2).set([1.6, 3, 10][i], i === 0 ? 1 : 0); P.draw(m.streak, this.rtStreak[i & 1]); s = this.rtStreak[i & 1].texture; }
     }
     // sun
     this.timer.section('final');
@@ -525,7 +537,7 @@ export class Engine implements RenderEngine {
     (u.uBloom.value as THREE.Vector4).set(v[LK.blS] * 2.2 / norm * 2.0, (flareAmt * 0.22 + fx.boost * 0.03), lensOn ? Math.min(1, 0.35 + rain) : 0, this.distortActive ? 1 : 0);
     (u.uSun.value as THREE.Vector4).set(su, sv, front, flareAmt);
     (u.uSunTint.value as THREE.Vector3).set(v[LK.sunTint], v[LK.sunTint + 1], v[LK.sunTint + 2]);
-    (u.uOptics.value as THREE.Vector4).set(0.006 + 0.022 * fx.speedFx * (0.5 + fx.motionBlur * 0.5) + 0.016 * fx.boost, v[LK.vig], this.rw / this.rh, fx.glitch);
+    (u.uOptics.value as THREE.Vector4).set(0.002 + 0.0035 * fx.speedFx + 0.0045 * fx.boost, v[LK.vig], this.rw / this.rh, fx.glitch);
     (u.uLift.value as THREE.Vector3).fromArray(v as unknown as number[], LK.lift); (u.uGamma.value as THREE.Vector3).fromArray(v as unknown as number[], LK.gamma); (u.uGain.value as THREE.Vector3).fromArray(v as unknown as number[], LK.gain);
     (u.uShadowTint.value as THREE.Vector3).fromArray(v as unknown as number[], LK.shT); (u.uHighTint.value as THREE.Vector3).fromArray(v as unknown as number[], LK.hiT);
     (u.uTone.value as THREE.Vector4).set(v[LK.sat], v[LK.con], v[LK.tS], 0);
@@ -548,15 +560,17 @@ export class Engine implements RenderEngine {
     u.tSrc.value = p[0]; k.set(p[1], p[2], p[3], p[4]); this.passes.draw(this.m.blit, null);
   }
 
-  /** Dynamic resolution: a few fixed steps with hysteresis, driven by measured GPU time. */
+  /**
+   * Dynamic resolution: a few fixed steps with hysteresis. The GPU timer alone is not trustworthy (idle GPUs clock down and
+   * report long frames), so resolution only drops when frames are really late *and* the GPU is the likely reason.
+   */
   private adapt() {
-    const ms = this.timer.ms.frame; if (!ms) return;
-    this.gpuAvg = ms;
-    if (!this.dynamicScale || this.timer.profile) return;
-    const t = this.tier;
-    if (ms > 14.5) { this.slow++; this.fast = 0; } else if (ms < 8.5) { this.fast++; this.slow = 0; } else { this.slow = Math.max(0, this.slow - 1); this.fast = Math.max(0, this.fast - 1); }
-    if (this.slow > 45 && this.scale > t.minScale) { this.scale = Math.max(t.minScale, this.scale * 0.88); this.slow = 0; this.allocate(); }
-    else if (this.fast > 420 && this.scale < t.scale) { this.scale = Math.min(t.scale, this.scale / 0.88); this.fast = 0; this.allocate(); }
+    const ms = this.timer.ms.frame; this.gpuAvg = ms; this.dtAvg += (Math.min(this.dt, 0.1) * 1000 - this.dtAvg) * 0.05;
+    if (!ms || !this.dynamicScale || this.timer.profile) return;
+    const t = this.tier, late = this.dtAvg > 17.8 && ms > 10.5, easy = this.dtAvg < 17.2 && ms < 9.5;
+    if (late) { this.slow++; this.fast = 0; } else if (easy) { this.fast++; this.slow = 0; } else { this.slow = Math.max(0, this.slow - 1); this.fast = Math.max(0, this.fast - 1); }
+    if (this.slow > 50 && this.scale > t.minScale) { this.scale = Math.max(t.minScale, this.scale * 0.88); this.slow = 0; this.allocate(); }
+    else if (this.fast > 480 && this.scale < t.scale) { this.scale = Math.min(t.scale, this.scale / 0.88); this.fast = 0; this.allocate(); }
   }
 
   async capture(): Promise<Blob> {
@@ -569,4 +583,4 @@ export class Engine implements RenderEngine {
 
   dispose() { this.disposeTargets(); this.probe?.dispose(); for (const k in this.m) this.m[k].dispose(); this.block.dispose(); this.renderer.dispose(); }
 }
-const _v = new THREE.Vector3(), _sun = new THREE.Vector3(), _c = new THREE.Color(), _v4 = new THREE.Vector4();
+const _v = new THREE.Vector3(), _pc = new THREE.Vector3(), _sun = new THREE.Vector3(), _c = new THREE.Color(), _v4 = new THREE.Vector4();

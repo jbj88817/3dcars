@@ -362,13 +362,12 @@ export const MOTION = /* glsl */`
 #include <ag_common>
 varying vec2 vUv;
 uniform sampler2D tColor; uniform sampler2D tVel; uniform sampler2D tTile; uniform vec3 uRad; // radial strength, shutter scale, max length (uv)
+uniform float uSpan; // 1 = whole shutter, then 1/taps to fill the gaps between the first pass's samples
 vec2 radial(vec2 uv, vec4 v) { return v.w > 0.9 ? vec2(0.0) : (uv - vec2(0.5, 0.56)) * uRad.x * smoothstep(0.08, 0.6, length(uv - vec2(0.5, 0.56))) * (1.0 / (1.0 + v.z * 0.02)); }
 void main() {
   vec2 res = vec2(textureSize(tColor, 0));
-  float j = agDither(gl_FragCoord.xy) - 0.5;
   vec4 c = texelFetch(tColor, ivec2(gl_FragCoord.xy), 0);
-  vec2 tj = (vec2(agHash21(gl_FragCoord.xy), agHash21(gl_FragCoord.yx + 7.0)) - 0.5) * 12.0 / res;
-  vec2 vm = textureLod(tTile, vUv + tj, 0.0).xy; float L = length(vm * res.y / res.xy * res.x / res.y);
+  vec2 vm = textureLod(tTile, vUv, 0.0).xy; 
   float lm = length(vm); if (lm > uRad.z) { vm *= uRad.z / lm; }
   float lpx = length(vm * res);
   if (lpx < 1.0) { gl_FragColor = c; return; }
@@ -376,7 +375,7 @@ void main() {
   vec2 uc = vc.xy * uRad.y + radial(vUv, vc); float lc = min(length(uc * res), lpx);
   float w = 1.0 / max(1.0, lc * 0.6); vec3 s = c.rgb * w;
   for (int i = 0; i < MB_TAPS; i++) {
-    float t = (float(i) + 0.5 + j) / float(MB_TAPS) - 0.5; // shutter centred on the frame
+    float t = ((float(i) + 0.5) / float(MB_TAPS) - 0.5) * uSpan; // shutter centred on the frame
     vec2 uv = vUv + vm * t; vec4 vs = textureLod(tVel, uv, 0.0);
     vec2 us = vs.xy * uRad.y + radial(uv, vs); float ls = min(length(us * res), lpx), d = abs(t) * lpx * 2.0;
     float zf = clamp(1.0 + (vc.z - vs.z) / (0.02 * min(vc.z, vs.z) + 0.05), 0.0, 1.0);  // sample in front
@@ -432,7 +431,7 @@ varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uS; // stride px, first?
 void main() {
   float t = uS.x / float(textureSize(tSrc, 0).x); vec3 s = vec3(0.0); float w = 0.0;
   for (int i = -4; i <= 4; i++) { float k = exp(-float(i * i) * 0.12); vec3 c = textureLod(tSrc, vUv + vec2(float(i) * t, 0.0), 0.0).rgb;
-    if (uS.y > 0.5) { float b = max(c.r, max(c.g, c.b)); c *= smoothstep(1.2, 5.0, b); } s += c * k; w += k; }
+    if (uS.y > 0.5) { float b = max(c.r, max(c.g, c.b)); c *= smoothstep(2.0, 9.0, b) * min(1.0, 14.0 / max(b, 1e-3)); } s += c * k; w += k; }
   gl_FragColor = vec4(s / w, 1.0);
 }
 `;

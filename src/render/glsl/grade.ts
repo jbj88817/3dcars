@@ -27,7 +27,7 @@ vec3 tonemap(vec3 x) {
   float peak = curve(n);
   vec3 hue = x / n * peak;                              // keeps hue and saturation at any brightness
   vec3 chan = vec3(curve(x.r), curve(x.g), curve(x.b)); // film-like, drifts to white
-  vec3 c = mix(hue, chan, 0.30);
+  vec3 c = mix(hue, chan, 0.20);
   float white = 1.0 - 1.0 / (1.0 + 0.055 * max(n - 2.0, 0.0));
   return mix(c, vec3(peak), white * 0.92);
 }

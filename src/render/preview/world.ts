@@ -15,7 +15,7 @@ export const PRESETS: Record<string, Preset> = {
       bloom: { threshold: 1.1, knee: 0.5, strength: 0.14, radius: 0.7 }, flare: 0.35, godrays: 0.25,
       grade: { lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1], saturation: 1.08, contrast: 1.06, shadowTint: '#5a7fae', highlightTint: '#ffe9c8', tintStrength: 0.12 },
     }),
-    road: { kind: 'ceramic', base: '#d9d2c4', line: '#ffffff', edge: '#ffb45e', edgeEmissive: 3.2, kerbA: '#e0482f', kerbB: '#f4efe4', roughness: 0.34, wetness: 0, rail: 'glass', railColor: '#e8e2d6' },
+    road: { kind: 'ceramic', base: '#c2b8a6', line: '#f6f0e4', edge: '#ffa748', edgeEmissive: 3.2, kerbA: '#e0482f', kerbB: '#f4efe4', roughness: 0.34, wetness: 0, rail: 'glass', railColor: '#e8e2d6' },
     ground: '#7d8f86', groundRough: 0.9, bldg: '#cfc8bb', night: 0, space: false,
   },
   sunset: {
@@ -25,7 +25,7 @@ export const PRESETS: Record<string, Preset> = {
       bloom: { threshold: 1.1, knee: 0.5, strength: 0.17, radius: 0.8 }, flare: 0.8, godrays: 0.8,
       grade: { lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1], saturation: 1.1, contrast: 1.08, shadowTint: '#3c5a86', highlightTint: '#ffcf9a', tintStrength: 0.22 },
     }),
-    road: { kind: 'ceramic', base: '#d9d2c4', line: '#ffffff', edge: '#ffb45e', edgeEmissive: 3.6, kerbA: '#d9553a', kerbB: '#f4efe4', roughness: 0.32, wetness: 0, rail: 'glass', railColor: '#e8e2d6' },
+    road: { kind: 'ceramic', base: '#c2b8a6', line: '#f6f0e4', edge: '#ffa748', edgeEmissive: 3.6, kerbA: '#d9553a', kerbB: '#f4efe4', roughness: 0.32, wetness: 0, rail: 'glass', railColor: '#e8e2d6' },
     ground: '#2f6a6a', groundRough: 0.25, bldg: '#d8c9b4', night: 0.12, space: false,
   },
   night: {

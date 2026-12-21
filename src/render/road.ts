@@ -51,7 +51,7 @@ export class Road implements RoadView {
   private pickups: Pickups;
 
   constructor(private track: TrackRuntime, private style: RoadStyle, private engine: Engine) {
-    this.group.name = 'road';
+    this.group.name = 'road'; engine.roadWet = style.wetness;
     this.lineTex = this.buildLineTexture();
     this.buildRoad();
     this.buildFeatures();

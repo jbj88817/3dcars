@@ -201,3 +201,32 @@ vec3 agEnvRadiance(vec3 dir, float roughness) {
 vec3 agEnvIrradiance(vec3 n) { return textureLod(agEnv, n, agEnvLod).rgb * agFogC.w; }
 #endif
 `;
+
+/** Soft intersections and depth-aware effects for blended materials: needs shared `agSceneDepth` and `agProjZ`. */
+export const AG_SOFT = /* glsl */`
+#ifndef AG_SOFT_FN
+#define AG_SOFT_FN
+uniform highp sampler2D agSceneDepth; uniform vec2 agProjZ;
+// View distance (along the camera axis) of the opaque scene at a screen uv; 1e5 in the reflection cubemap.
+float agSceneZAt(vec2 uv) {
+  if (agCam.w > 0.5) return 1e5;
+  float d = textureLod(agSceneDepth, uv, 0.0).r;
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    return d <= 0.0 ? 1e5 : agProjZ.y / (d + agProjZ.x);
+  #else
+    return d >= 1.0 ? 1e5 : agProjZ.y / (d * 2.0 - 1.0 + agProjZ.x);
+  #endif
+}
+float agSceneZ() { return agSceneZAt(gl_FragCoord.xy * agRes.zw); }
+// 0 at the intersection with opaque geometry, 1 when it is \`range\` metres behind this fragment.
+float agSoft(float range) {
+  if (agCam.w > 0.5) return 1.0;
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    float z = agProjZ.y / (gl_FragCoord.z + agProjZ.x);
+  #else
+    float z = agProjZ.y / (gl_FragCoord.z * 2.0 - 1.0 + agProjZ.x);
+  #endif
+  return clamp((agSceneZ() - z) / range, 0.0, 1.0);
+}
+#endif
+`;

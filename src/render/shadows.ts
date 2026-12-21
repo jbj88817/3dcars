@@ -88,6 +88,9 @@ export class SunShadows {
     this.dirty = false;
   }
 
+  /** Profiling: keep the maps as they are. */
+  idle() { for (const l of this.lights) l.shadow.needsUpdate = false; }
+
   /** Call after the first shadow render of a frame: keeps custom materials pointing at the live maps. */
   bindSamplers() {
     for (let i = 0; i < 3; i++) {

@@ -7,7 +7,7 @@
  * Must be imported before the first material is compiled.
  */
 import * as THREE from 'three';
-import { AG_COMMON, AG_ENV, AG_SHADOW, AG_SUN } from './glsl/common';
+import { AG_COMMON, AG_ENV, AG_SHADOW, AG_SOFT, AG_SUN } from './glsl/common';
 
 const C = THREE.ShaderChunk as unknown as Record<string, string>;
 
@@ -23,6 +23,7 @@ export function installChunks() {
   C.ag_common = AG_COMMON;
   C.ag_shadow = AG_SHADOW;
   C.ag_env = AG_ENV;
+  C.ag_soft = AG_SOFT;
   C.ag_sun = AG_SUN.replace('#include <ag_common>', AG_COMMON).replace('#include <ag_shadow>', AG_SHADOW);
 
   // ── alpha convention ──

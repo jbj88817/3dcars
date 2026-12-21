@@ -116,10 +116,10 @@ Surf surface(vec3 N, vec3 T, float x, float hw, float dist) {
     float rough = mix(uStyle.y, uStyle.y * 0.8, paint);
     // water: damp film everywhere, puddles where the ground is low (ruts, edges, noise)
     float low = nz.r * 0.75 + nf.g * 0.30 + 0.10 * exp(-agSq((abs(ld) - 0.9) / 0.5)) + 0.22 * smoothstep(2.6, 0.4, edge);
-    float thr = mix(1.15, 0.52, wet), pud = smoothstep(thr, thr + 0.10, low - a.a * 0.05) * smoothstep(0.02, 0.2, wet);
+    float thr = mix(1.15, 0.47, wet), pud = smoothstep(thr, thr + 0.10, low - a.a * 0.05) * smoothstep(0.02, 0.2, wet);
     float film = smoothstep(0.0, 0.55, wet);
     col *= mix(1.0, 0.42, film); col = mix(col, col * 0.55, pud);
-    s.gloss = mix(0.02, mix(0.30, 0.52, wet) - a.a * 0.16, film); s.gloss = mix(s.gloss, 0.97, pud); s.gloss = clamp(s.gloss + paint * film * 0.10, 0.0, 1.0);
+    s.gloss = mix(0.02, mix(0.34, 0.66, wet) - a.a * 0.18 + (nz.g - 0.5) * 0.25, film); s.gloss = mix(s.gloss, 0.97, pud); s.gloss = clamp(s.gloss + paint * film * 0.10, 0.0, 1.0);
     slope *= mix(1.0, 0.30, film) * (1.0 - pud);
     if (rainHere > 0.01) {
       vec3 rp = texture(agRipple, vec2(x, per(2.4 * 5.0) * 12.0) / 2.4).xyz; float rk = detail * rainHere;
@@ -129,28 +129,33 @@ Surf surface(vec3 N, vec3 T, float x, float hw, float dist) {
     }
     s.N = bump(N, T, slope); s.albedo = col; s.rough = mix(rough, 0.32, film * 0.7); s.rough = mix(s.rough, 0.07, pud);
   #else
-    // cast ceramic panels, staggered courses, hairline joints with a soft bevel
+    // cast ceramic panels, staggered courses, hairline joints with a soft bevel; a darker stone course carries the graphics
     float cols = max(2.0, floor(2.0 * hw / 5.2)), cw = 2.0 * hw / cols, cx = (x + hw) / cw, ci = floor(cx);
     float ps = per(uPer.z) + (mod(ci, 2.0) < 0.5 ? 0.0 : 0.5); float pi = floor(ps);
     vec2 pf = vec2(fract(cx), fract(ps)), pd = (0.5 - abs(pf - 0.5)) * vec2(cw, uPer.z);
-    float id = agHash21(vec2(ci + 3.0, mod(pi, 977.0)));
+    float id = agHash21(vec2(ci + 3.0, mod(pi, 977.0))), id2 = agHash11(id * 91.0);
     vec4 a = texture(agAsphalt, vec2(x, SL + mod(S0, 3.0)) / 3.0);
-    vec3 col = uBase * (0.93 + 0.10 * (id - 0.5) + 0.10 * (nz.r - 0.5) + 0.05 * (nf.g - 0.5)) * (0.985 + 0.03 * a.a);
-    float j = max(agLine(pd.x, 0.011, fx), agLine(pd.y, 0.011, fs)), bev = max(smoothstep(0.09, 0.0, pd.x), smoothstep(0.09, 0.0, pd.y)) / (1.0 + dist * 0.05);
+    vec3 col = uBase * (0.90 + 0.13 * id + 0.12 * (nz.r - 0.5) + 0.06 * (nf.g - 0.5)) * (0.985 + 0.03 * a.a);
+    float vein = smoothstep(0.03, 0.0, abs(texture(agNoiseTex, vec2(x, per(uPer.y / 2.0) * 21.0 + id * 9.0) / 21.0).g - 0.52)); col *= 1.0 - 0.05 * vein;
+    float lx = hw - 2.35, inlay = clamp((abs(x) - lx) / max(fx, 1e-4) + 0.5, 0.0, 1.0);        // outer course
+    col = mix(col, uBase * vec3(0.36, 0.345, 0.33) * (0.9 + 0.2 * id2), inlay);
+    float tick = clamp((0.5 - abs(fract(per(uPer.w * 0.5)) - 0.5) - 0.34) / max(fs / (uPer.w * 0.5), 1e-4) + 0.5, 0.0, 1.0) * clamp((0.24 - abs(abs(x) - lx + 0.52)) / max(fx, 1e-4) + 0.5, 0.0, 1.0);
+    col = mix(col, uBase * 0.20, tick * 0.85);                                               // speed ticks inside the light line
+    float j = max(agLine(pd.x, 0.013, fx), agLine(pd.y, 0.013, fs)), bev = max(smoothstep(0.09, 0.0, pd.x), smoothstep(0.09, 0.0, pd.y)) / (1.0 + dist * 0.05);
     vec2 slope = vec2(smoothstep(0.045, 0.0, pd.x) * sign(pf.x - 0.5), smoothstep(0.045, 0.0, pd.y) * sign(pf.y - 0.5)) * 0.35 / (1.0 + dist * 0.08);
-    slope += (a.rg - 0.5) * 0.10 / (1.0 + dist * 0.04) + (vec2(id, agHash11(id * 91.0)) - 0.5) * 0.006;
-    col *= 1.0 - 0.10 * bev; col = mix(col, col * 0.22, j);
+    slope += (a.rg - 0.5) * 0.10 / (1.0 + dist * 0.04) + (vec2(id, id2) - 0.5) * 0.012;
+    col *= 1.0 - 0.12 * bev; col = mix(col, col * 0.16, j);
     // scuffs and rubber
-    col = mix(col, vec3(0.045, 0.042, 0.04), rubber * 0.62);
+    col = mix(col, vec3(0.040, 0.038, 0.037), rubber * 0.70);
     col *= mix(1.0, 0.84 + 0.16 * nf.r, smoothstep(3.2, 0.6, edge));
     // embedded light lines
-    float lx = hw - 2.35, le = agLine(abs(x) - lx, 0.030, fx), halo = exp(-agSq((abs(x) - lx) * 4.5));
-    float run = 0.40 + 1.8 * pulse(S0 + SL, 90.0, 60.0);
-    col = mix(col, vec3(0.02), agLine(abs(x) - lx, 0.055, fx));
+    float le = agLine(abs(x) - lx, 0.034, fx), halo = exp(-agSq((abs(x) - lx) * 4.5));
+    float run = 0.45 + 1.9 * pulse(S0 + SL, 90.0, 60.0);
+    col = mix(col, vec3(0.02), agLine(abs(x) - lx, 0.062, fx));
     s.emissive += uEdge * uStyle.x * (le * 1.15 + halo * 0.030) * run;
-    float dash = clamp((0.5 - abs(fract(per(uPer.w)) - 0.5) - 0.40) / max(fs / uPer.w, 1e-4) + 0.5, 0.0, 1.0);
-    float c2 = agLine(x, 0.05, fx) * dash; col = mix(col, uLine * 0.5, c2 * 0.8);
-    s.rough = uStyle.y + 0.10 * (nf.r - 0.5) + rubber * 0.12; s.gloss = clamp(0.40 - (s.rough - 0.30) * 0.9 - rubber * 0.18 - j * 0.3 - (nf.g - 0.4) * 0.12, 0.0, 1.0);
+    float dash = clamp((0.5 - abs(fract(per(uPer.w)) - 0.5) - 0.33) / max(fs / uPer.w, 1e-4) + 0.5, 0.0, 1.0);
+    float c2 = agLine(abs(x) - 0.17, 0.055, fx) * dash; col = mix(col, uBase * 0.16, c2 * 0.9);
+    s.rough = uStyle.y + 0.10 * (nf.r - 0.5) + rubber * 0.16 + (id2 - 0.5) * 0.05; s.gloss = clamp(0.44 - (s.rough - 0.30) * 0.9 - rubber * 0.22 - j * 0.3 - (nf.g - 0.4) * 0.12 + inlay * 0.10, 0.0, 1.0);
     if (wet > 0.0) { float pud = smoothstep(1.1 - wet * 0.55, 1.2 - wet * 0.55, nz.r + nf.g * 0.35); col *= 1.0 - 0.25 * wet; s.gloss = mix(mix(s.gloss, 0.72, wet), 0.96, pud); slope *= 1.0 - pud; s.rough = mix(s.rough, 0.12, max(pud, wet * 0.5)); }
     if (rainHere > 0.01) slope += (texture(agRipple, vec2(x / 2.4, per(2.4))).xy - 0.5) * 0.6 * rainHere / (1.0 + dist * 0.05);
     s.N = bump(N, T, slope); s.albedo = col;
@@ -253,32 +258,30 @@ void main() {
   vec3 col = vec3(0.0); float a = 0.0; vec3 em = vec3(0.0);
   float lod = 1.0 / (1.0 + dist * dist * 0.0009);
   #if ROAD_KIND == 2
-    const float HS = 1.15; vec2 uv = vec2(x, SL + mod(S0, HS * 1.7320508 * 64.0)); 
-    vec3 h0 = hex(uv / HS); float fw = max(fwidth(h0.x), 1e-4); if (fw > 0.3) fw = 0.3;
-    float line = clamp((0.022 - h0.x) / fw + 0.5, 0.0, 1.0) * min(1.0, 0.044 / fw * 0.9), glow = exp(-h0.x * 9.0);
-    // two deeper layers give the plate its thickness
-    vec3 h1 = hex((uv - vt * 0.28) / HS + 0.37), h2 = hex((uv - vt * 0.70) / (HS * 2.0) + 0.11);
-    float l1 = exp(-h1.x * 26.0) * 0.30, l2 = exp(-h2.x * 40.0) * 0.22;
+    const float HS = 1.5; vec2 uv = vec2(x, SL + mod(S0, HS * 1.7320508 * 64.0));
+    vec3 h0 = hex(uv / HS); float fw = clamp(max(fwidth(uv.x), 0.35 * fwidth(uv.y)) / HS, 1e-4, 0.4);
+    float line = clamp((0.013 - h0.x) / fw + 0.5, 0.0, 1.0) * min(1.0, 0.030 / fw), glow = exp(-h0.x * 11.0);
+    // a deeper layer gives the plate its thickness: dim, offset by parallax
+    vec3 h1 = hex((uv - vt * 0.42) / HS); float l1 = smoothstep(0.05 + fw, 0.0, h1.x) * 0.16;
     float id = agHash21(h0.yz * 3.7 + 0.5), id2 = agHash21(h0.yz * 1.9 + 4.0);
     float breathe = 0.5 + 0.5 * sin(agTime.x * (0.6 + id * 1.4) + id2 * 40.0);
-    float wave = pow(fract((S0 + SL) / 90.0 - agTime.x * 1.1), 8.0);
-    float cell = smoothstep(0.80, 1.0, id) * breathe * 0.35 + 0.05 + wave * (0.25 + 0.75 * id2) * 0.8;
+    float wave = pow(fract((S0 + SL) / 120.0 - agTime.x * 0.9), 10.0);
+    float cell = smoothstep(0.90, 1.0, id) * breathe * 0.30 + wave * step(0.55, id2) * 0.35;
     // wake of light behind every car: cells flare as it passes and ripple outward
     float wake = 0.0; vec3 wakeC = vec3(0.0);
-    for (int i = 0; i < 8; i++) { if (uCarS[i].w < 0.5) continue; float d = -wrapD(uCarS[i].x); if (d < -3.0 || d > 70.0) continue; float lat = x - uCarS[i].y, sp = 0.8 + max(d, 0.0) * 0.10;
-      float g = exp(-lat * lat / (sp * sp)) * exp(-max(d, 0.0) * 0.055) * smoothstep(-3.0, 0.5, d); float ring = 0.5 + 0.5 * cos(length(vec2(lat * 2.2, d)) * 1.5 - agTime.x * 14.0);
-      wake += g * (0.55 + 0.75 * ring) * (0.35 + 0.65 * id2); wakeC += agCarGlow[i].rgb * g; }
-    vec3 hot = mix(uEdge, vec3(1.0), 0.35);
-    em = uEdge * uStyle.x * (line * (0.85 + 1.2 * wake) + glow * 0.10 * lod + (l1 + l2) * lod * 0.55 + cell * 0.10 + wave * 0.12);
-    em += hot * uStyle.x * wake * (0.14 + 0.5 * line + 0.10 * glow) + wakeC * 0.10 * wake;
-    float F = 0.05 + 0.95 * pow(1.0 - NoV, 5.0);
+    for (int i = 0; i < 8; i++) { if (uCarS[i].w < 0.5) continue; float d = -wrapD(uCarS[i].x); if (d < -3.0 || d > 70.0) continue; float lat = x - uCarS[i].y, sp = 0.9 + max(d, 0.0) * 0.09;
+      float g = exp(-lat * lat / (sp * sp)) * exp(-max(d, 0.0) * 0.06) * smoothstep(-3.0, 0.5, d); float ring = 0.5 + 0.5 * cos(length(vec2(lat * 2.2, d)) * 1.5 - agTime.x * 14.0);
+      wake += g * (0.45 + 0.75 * ring) * (0.25 + 0.75 * id2); wakeC += agCarGlow[i].rgb * g; }
+    float F = 0.04 + 0.96 * pow(1.0 - NoV, 5.0), rim = smoothstep(3.4, 0.4, edge);
+    em = uEdge * uStyle.x * (line * (0.34 + 1.3 * wake + 0.5 * wave + 0.35 * rim) + glow * (0.018 + 0.05 * rim) * lod + l1 * lod * 0.45 + cell * 0.07);
+    em += mix(uEdge, vec3(1.0), 0.25) * uStyle.x * wake * (0.07 + 0.35 * line + 0.05 * glow) + wakeC * 0.06 * wake;
     vec3 R = reflect(-V, normalize(N + B * (id - 0.5) * 0.02 + T * (id2 - 0.5) * 0.02));
-    col = agEnvRadiance(R, 0.06) * F * mix(1.0, occ, 0.8); 
-    vec3 tint = uBase; float body = mix(0.52, 0.86, F) ; a = clamp(body + line * 0.2 + wake * 0.1, 0.0, 0.96);
-    col += tint * (agAmbient(N) + AG_PI * agEnvIrradiance(N)) / AG_PI * 0.6 * occ + tint / AG_PI * agSunColor.rgb * max(dot(N, agSunDir.xyz), 0.0) * agSunShadow(vW, N) * 0.7;
-    vec3 Hh = normalize(V + agSunDir.xyz); col += agSunColor.rgb * min(agGGX(max(dot(N, Hh), 0.0), 0.02), 30.0) * 0.02 * agSunShadow(vW, N);
-    col += tint * (cl + agFxDiffuse(vW, N, 0.3)) * 0.8 + (cl + agFxDiffuse(vW, N, 0.3)) * 0.05;
-    em *= mix(0.45, 1.0, occ);
+    col = agEnvRadiance(R, 0.06) * F * mix(1.0, occ, 0.8);
+    vec3 tint = uBase; a = clamp(mix(0.60, 0.92, F) + line * 0.2 + wake * 0.1, 0.0, 0.96);
+    float sh = agSunShadow(vW, N); vec3 lit = agAmbient(N) + AG_PI * agEnvIrradiance(N) * 0.5 + agSunColor.rgb * max(dot(N, agSunDir.xyz), 0.0) * sh + cl + agFxDiffuse(vW, N, 0.3);
+    col += tint * lit / AG_PI * occ + (cl + agFxDiffuse(vW, N, 0.3)) * 0.025;
+    vec3 Hh = normalize(V + agSunDir.xyz); col += agSunColor.rgb * min(agGGX(max(dot(N, Hh), 0.0), 0.02), 30.0) * 0.012 * sh;
+    em *= mix(0.40, 1.0, occ);
   #else
     // laminated glass with a ceramic frit pattern and steel joints
     float F = 0.04 + 0.96 * pow(1.0 - NoV, 5.0); vec4 nz = texture(agNoiseTex, vec2(x / 9.0, per(uPer.y / 5.0)));

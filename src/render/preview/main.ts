@@ -88,16 +88,17 @@ const once: Record<string, () => void> = {
   emp: () => { const e = race.emps[0]; e.alive = true; e.owner = 0; e.s = race.cars[0].s + 6; e.age = 0; emit('itemUse', { car: 0, item: 'emp' }); }, box: () => emit('itemBox', { car: 0, index: 0 }), photon: () => emit('photon', { car: 0, index: 0, total: 3 }),
   finish: () => emit('finish', { car: 0, rank: 1, time: 100 }), go: () => emit('go', {}), count3: () => emit('countdown', { n: 3 }), count2: () => emit('countdown', { n: 2 }), count1: () => emit('countdown', { n: 1 }), trick: () => emit('trick', { car: 0, id: 1 }),
 };
-let fired = false, cpu = 0;
+let fired = false, cpu = 0, frames = 0;
 function frame(dt: number) {
   const t0 = performance.now(); time += dt; acc += dt;
+  if (scripted.some((n) => n.startsWith('drift'))) { race.cars[0].drift = 0; race.cars[0].driftCharge = 0; }
   if (!q.has('hold')) while (acc >= STEP) { race.step(); acc -= STEP; }
   race.interpolate(acc / STEP);
   for (const n of scripted) hold[n]?.(time);
-  if (!fired) { fired = true; for (const n of scripted) once[n]?.(); }
+  if (!fired && frames++ >= num('wait', 20)) { fired = true; for (const n of scripted) once[n]?.(); }
   const p = race.cars[0]; cars.forEach((c, i) => c.update(race.cars[i], dt, time));
   const cam = pose(dt); fx.speedFx = mode === 'chase' || mode === 'far' || mode === 'hood' ? rig.state.speedFx : num('sfx', 0); fx.boost = p.boostVis; fx.glitch = p.empTime > 0 ? 0.7 : 0; fx.focus = rig.state.focus;
-  engine.updateReflections(p.pos.clone().addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(p.quat), 0.8));
+  engine.updateReflections(p.pos);
   road.update(dt, time, race); vfx.update(dt, time, cam); engine.render(cam, fx, dt, time);
   cpu += (performance.now() - t0 - cpu) * 0.05;
 }
