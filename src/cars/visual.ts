@@ -65,6 +65,7 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
   // animation state
   let brake = 0, wingA = 0, flL = 0, flR = 0, thrust = 0, nozzleA = 0, rotor = 0, rotorV = 0, tier = 0, tierHold = 0, lod = 0, decals: THREE.CanvasTexture | null = null, decalRes = quality === 'low' ? 512 : quality === 'medium' ? 1024 : 2048, lamp = 1, lean = 0;
   let cur = livery;
+  const lastP = V(), lastQ = new THREE.Quaternion(); let bend = 0;
   const jet = new THREE.Color();
 
   function paintDecals(res: number) {
@@ -80,6 +81,9 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
   function update(car: VehicleState, dt: number, time: number) {
     dt = Math.min(dt, 0.1);
     group.position.copy(car.pos); group.quaternion.copy(car.quat);
+    // how much the road curves up or down under the car, read from the motion itself: the light pool bends with it
+    const ds = lastP.distanceTo(car.pos); q0.copy(lastQ).invert().multiply(car.quat); lastP.copy(car.pos); lastQ.copy(car.quat);
+    const kv = car.grounded && ds > 0.05 && ds < 6 ? Math.max(-0.03, Math.min(0.045, (2 * q0.x * Math.sign(q0.w || 1) * Math.sign(car.speed || 1)) / ds)) : 0; bend += (kv - bend) * damp(9, dt);
     const g = car.gravLock, sp = clamp01(Math.abs(car.speed) / 90), inp = car.input;
 
     // ── smoothed drivers ──
@@ -144,11 +148,12 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
     u.uDyn.value.set(clamp01(sp * 2.2 + g), clamp01(0.10 + thrust), tierHold, lamp);
     light(E.tail, tg, 3.4 + thrust * 2); light(E.tail2, tg, 1.1 + brake * 1.5);
     jet.copy(BRAKE).lerp(tg, (1 - brake) * 0.85); light(E.brake, jet, 0.35 + brake * 8.5);
-    light(E.head, HEAD, 7); light(E.drl, HEAD, 3.6); light(E.ring, tg, 1.7 + g * 3.4 + thrust); light(E.accent, tg, 1.8 + thrust * 2.5);
+    light(E.head, HEAD, 7); light(E.drl, HEAD, 3.6); light(E.ring, tg, 1.7 + g * 3.4 + thrust);
     light(E.tread, tc, 0.02 + tierHold * (tier > 0 ? 4.5 : 1.2) + g * 0.35); light(E.white, WHITE, 2);
     // flames take the colour of what lit them: drift tiers keep theirs, everything else burns in the livery glow
     const k = car.boostKind; if (k === 'drift1') jet.copy(TIER[1]).lerp(tg, 0.35); else if (k === 'drift2') jet.copy(TIER[2]); else if (k === 'drift3') jet.copy(TIER[3]); else jet.copy(tg);
     light(E.nozzle, jet, (0.35 + inp.throttle * 0.5 + thrust * 7) * (0.92 + 0.08 * Math.sin(time * 53)));
+    light(E.accent, jet, 0.03 + thrust * 1.5);   // glow of the engine bay behind the vents
     light(E.hud, tg, 0.7);
 
     const idle = 0.10 + inp.throttle * 0.22, th = Math.max(idle, thrust);
@@ -159,10 +164,10 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
     const h = Math.max(0, car.h - 0.02);
     // on track the road shader draws contact shadows and glow itself; ours is for the garage, the grid and the podium
     const still = group.userData.pool ? 1 : 1 - clamp01((Math.abs(car.speed) - 6) / 10);
-    pu.uShade.value = still;
+    pu.uShade.value = still; pu.uBend.value = bend;
     pool.visible = pool.material === poolMat && h < 2.4 && lod < 2; pool.position.y = -car.h; pu.uSize.value.w = h + lift;
     pu.uGlowC.value.copy(tier > 0 ? tc : tg); pu.uTailC.value.copy(BRAKE).lerp(tg, 1 - brake); pu.uJetC.value.copy(jet);
-    pu.uAmt.value.set(((0.05 + 0.3 * tierHold) * still + 0.3 * tierHold + 0.5 * g) * lamp, (0.035 * still + brake * 0.6) * lamp, thrust * 0.6, 0);
+    pu.uAmt.value.set(((0.05 + 0.6 * tierHold) * still + (0.25 + 0.25 * still) * g) * lamp, (0.035 * still + brake * (0.3 + 0.3 * still)) * lamp, thrust * (0.15 + 0.45 * still), 0);
 
     // ── anchors ──
     group.updateMatrixWorld();

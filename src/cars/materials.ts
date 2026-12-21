@@ -36,7 +36,7 @@ export function applyLivery(u: CarUniforms, l: Livery) {
   const F: Record<Livery['finish'], [number, number, number, number, number, number, number, number]> = {
     //          metal rough flake pearl coat coatR weave flop
     gloss:     [0.00, 0.42, 0.00, 0.00, 1.0, 0.03, 0, 0.0],
-    metallic:  [0.72, 0.36, 1.00, 0.10, 1.0, 0.03, 0, 0.55],
+    metallic:  [0.62, 0.38, 1.00, 0.10, 1.0, 0.03, 0, 0.38],
     pearl:     [0.38, 0.34, 0.45, 1.00, 1.0, 0.03, 0, 0.25],
     satin:     [0.45, 0.46, 0.20, 0.00, 0.35, 0.38, 0, 0.35],
     chrome:    [0.88, 0.15, 0.00, 0.12, 0.6, 0.03, 0, 0.1],
@@ -74,12 +74,16 @@ const AO_APPLY = /* glsl */`
   reflectedLight.indirectSpecular *= so;
   clearcoatSpecularIndirect *= saturate(pow(saturate(dot(geometryClearcoatNormal, geometryViewDir)) + ao, 0.4) - 1.0 + ao) * smoothstep(0.0, 0.55, ao);
   clearcoatSpecularDirect *= smoothstep(0.1, 0.6, ao);
+#ifdef CR_PAINT
+  // the chase camera sees every deck at a grazing angle: hold the sky's veil back so the paint keeps its colour
+  clearcoatSpecularIndirect *= 1.0 - 0.45 * pow(1.0 - saturate(dot(geometryClearcoatNormal, geometryViewDir)), 2.5);
+#endif
 }
 `;
 
 export function paintMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({ name: 'car-paint', color: 0xffffff, roughness: 0.4, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.03 });
-  m.defines = { ...m.defines, AG_GLOSS: '0.0' };
+  m.defines = { ...m.defines, AG_GLOSS: '0.0', CR_PAINT: '' };
   m.userData.ssrReflectivity = 0;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u); vertex(s);

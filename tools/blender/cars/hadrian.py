@@ -186,7 +186,7 @@ def build():
         glass.append(g.set(M['glass']))
         shell = cut(shell, k, mat=M['gloss'], tag=T['dlo'])
     if midq:
-        shell, _ = pocket(shell, lv, .035, M['gap'], T['lou'], floor=M['e_nozzle'])
+        shell, _ = pocket(shell, lv, .035, M['gap'], T['lou'], floor=M['e_accent'])
     shell = boolean(shell, offset(b0, -.02), 'DIFFERENCE')
     shell = shell.select(~shell._from_b)
     c.add(shell)

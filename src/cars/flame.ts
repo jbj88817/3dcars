@@ -90,20 +90,21 @@ export function poolUniforms() {
     uAmt: { value: new THREE.Vector4(1, 0, 0, 0) },    /* underglow, tail, jet, head */
     uRotor: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, /* x, z, radius, amount */
     uShade: { value: 1 },
+    uBend: { value: 0 },                               /* curvature of the road along the car, + = rising ahead and behind */
   };
 }
 export type PoolUniforms = ReturnType<typeof poolUniforms>;
 
 /** Light and contact shadow on the road in one quad. Premultiplied: darkens by alpha, then adds light. */
 export function poolMesh(u: PoolUniforms): THREE.Mesh {
-  const g = new THREE.PlaneGeometry(1, 1, 1, 1).rotateX(-Math.PI / 2);
+  const g = new THREE.PlaneGeometry(1, 1, 1, 16).rotateX(-Math.PI / 2);
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 6);
   const m = new THREE.ShaderMaterial({
     name: 'car-pool', uniforms: u, transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     vertexShader: /* glsl */`
-      uniform vec4 uSize; varying vec2 vP;
-      void main() { vP = position.xz * vec2(7.0, 12.0) + vec2(0.0, -0.6); vec4 mv = modelViewMatrix * vec4(vP.x, 0.02, vP.y, 1.0);
+      uniform vec4 uSize; uniform float uBend; varying vec2 vP;
+      void main() { vP = position.xz * vec2(7.0, 12.0) + vec2(0.0, -0.6); vec4 mv = modelViewMatrix * vec4(vP.x, 0.02 + 0.5 * uBend * vP.y * vP.y, vP.y, 1.0);
         mv.xyz *= 1.0 - 0.20 / max(length(mv.xyz), 1.0); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: /* glsl */`
       uniform vec4 uSize, uAmt; uniform vec3 uGlowC, uTailC, uJetC, uHeadC; uniform vec4 uRotor[4]; uniform float uShade; varying vec2 vP;

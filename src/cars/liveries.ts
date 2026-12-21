@@ -95,12 +95,12 @@ const DESIGNS: Record<string, Design> = {
 
 export const liveries: Livery[] = [
   { id: 'signal', name: 'Signal Seven', base: '#c71f12', accent: '#f3ead6', glow: '#ff5130', finish: 'gloss', number: 7 },
-  { id: 'pelagic', name: 'Pelagic Works', base: '#0b5561', accent: '#efe6cc', glow: '#54e0d0', finish: 'metallic', number: 31 },
+  { id: 'pelagic', name: 'Pelagic Works', base: '#0c6472', accent: '#efe6cc', glow: '#54e0d0', finish: 'metallic', number: 31 },
   { id: 'marshal', name: 'Ivory Marshal', base: '#ebe4d2', accent: '#0f4a33', glow: '#ffd08a', finish: 'gloss', number: 4 },
   { id: 'cirrus', name: 'Cirrus', base: '#a7c4d6', accent: '#152a4d', glow: '#bfe6ff', finish: 'satin', number: 18 },
   { id: 'ochre', name: 'Ochre Works', base: '#e0a011', accent: '#17150f', glow: '#ffb42e', finish: 'gloss', number: 22 },
   { id: 'hazard', name: 'Hazard Crew', base: '#ea5a0c', accent: '#f4f1ea', glow: '#ff8126', finish: 'satin', number: 66 },
-  { id: 'midnight', name: 'Midnight Oil', base: '#10245a', accent: '#c8d3e2', glow: '#6f9dff', finish: 'metallic', number: 12 },
+  { id: 'midnight', name: 'Midnight Oil', base: '#152f78', accent: '#c8d3e2', glow: '#6f9dff', finish: 'metallic', number: 12 },
   { id: 'coral', name: 'Coral Bay', base: '#ee6f63', accent: '#fff1dd', glow: '#ff9d8a', finish: 'pearl', number: 51 },
   { id: 'verdigris', name: 'Verdigris', base: '#6fa38f', accent: '#f1ead8', glow: '#8dffc4', finish: 'satin', number: 9, unlock: { stars: 6 } },
   { id: 'oxblood', name: 'Oxblood', base: '#5a0b1a', accent: '#d58a52', glow: '#ff6436', finish: 'pearl', number: 88, unlock: { stars: 10 } },

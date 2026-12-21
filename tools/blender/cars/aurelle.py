@@ -105,8 +105,8 @@ def build():
         b, _ = pocket(b, duct.mirrored(), .10, M['gap'], T['intake'])
         # deck heat vents
         dv = prism([(.115, -.98), (.33, -1.06), (.315, -1.86), (.115, -1.92)], 'z', .3, 1.2, .03)
-        b, _ = pocket(b, dv, .055, M['gap'], T['vent'], floor=M['e_nozzle'])
-        b, _ = pocket(b, dv.mirrored(), .055, M['gap'], T['vent'], floor=M['e_nozzle'])
+        b, _ = pocket(b, dv, .055, M['gap'], T['vent'], floor=M['e_accent'])
+        b, _ = pocket(b, dv.mirrored(), .055, M['gap'], T['vent'], floor=M['e_accent'])
         # exits behind the front wheels
         sv = prism([(1.0, .185), (1.0, .57), (.70, .455), (.80, .185)], 'x', .78, 1.3, .03)
         b, _ = pocket(b, sv, .085, M['gap'], T['side'])
