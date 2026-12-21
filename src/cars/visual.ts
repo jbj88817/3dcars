@@ -145,11 +145,11 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
     light(E.tail, tg, 3.4 + thrust * 2); light(E.tail2, tg, 1.1 + brake * 1.5);
     jet.copy(BRAKE).lerp(tg, (1 - brake) * 0.85); light(E.brake, jet, 0.35 + brake * 8.5);
     light(E.head, HEAD, 7); light(E.drl, HEAD, 3.6); light(E.ring, tg, 1.7 + g * 3.4 + thrust); light(E.accent, tg, 1.8 + thrust * 2.5);
-    light(E.tread, tc, 0.05 + tierHold * (tier > 0 ? 4.5 : 1.2) + g * 0.35); light(E.white, WHITE, 2);
+    light(E.tread, tc, 0.02 + tierHold * (tier > 0 ? 4.5 : 1.2) + g * 0.35); light(E.white, WHITE, 2);
     // flames take the colour of what lit them: drift tiers keep theirs, everything else burns in the livery glow
     const k = car.boostKind; if (k === 'drift1') jet.copy(TIER[1]).lerp(tg, 0.35); else if (k === 'drift2') jet.copy(TIER[2]); else if (k === 'drift3') jet.copy(TIER[3]); else jet.copy(tg);
     light(E.nozzle, jet, (0.35 + inp.throttle * 0.5 + thrust * 7) * (0.92 + 0.08 * Math.sin(time * 53)));
-    light(E.hud, tg, 1.4);
+    light(E.hud, tg, 0.7);
 
     const idle = 0.10 + inp.throttle * 0.22, th = Math.max(idle, thrust);
     flame.visible = flame.material === flameMat && (lod < 2 || thrust > 0.05);   // a swapped material means somebody draws this car as a ghost

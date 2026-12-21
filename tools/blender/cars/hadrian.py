@@ -90,8 +90,8 @@ def build():
 
     # tail panel: one wide stadium that both burners sit in
     tp = [(-.86, .545), (.86, .545), (.90, .70), (.80, .845), (-.80, .845), (-.90, .70)]
+    b = cut(b, prism(tp, 'y', -2.6, -2.155, .07 if midq else 0), mat=M['gloss'], tag=T['intake'])
     if midq:
-        b = cut(b, prism(tp, 'y', -2.6, -2.155, .07), mat=M['gloss'], tag=T['intake'])
         c.add(prism(fillet_poly(inset2d(fillet_poly(tp, .07)[0], .004), .001)[0], 'y', -2.165, -2.185, .002, mat=M['grille']))
         # haunch intake
         hk = prism([(-.40, .345), (-.44, .66), (-.62, .725), (-.735, .60), (-.70, .33)], 'x', .3, 1.4, .035)

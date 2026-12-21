@@ -53,15 +53,15 @@ const DESIGNS: Record<string, Design> = {
   },
   cirrus: {
     ink: '#f2d230', num: { color: 'ink', plate: 'none' }, print: 'accent', sponsors: ['CIRRUS AIR', 'TIDEWORKS', 'AXIOM COFFEE'],
-    layers: [rake(0.10, 0.9, 1), { dir: [0, 0.9, 1], lo: 0.045, hi: 0.10, color: 2 }, { dir: [0, 0.9, 1], lo: -0.02, hi: 0.018, color: 1 }],
+    layers: [{ dir: [0, -0.9, 1], lo: -9, hi: -0.62, color: 1 }, { dir: [0, -0.9, 1], lo: -0.60, hi: -0.545, color: 2 }, { dir: [0, -0.9, 1], lo: -0.525, hi: -0.49, color: 1 }, { dir: X, lo: 0, hi: 0.13, color: 1, ny: [0.18, 2] }, { dir: [0, 1, 0.08], lo: -1, hi: 0.19, color: 1 }],
   },
   ochre: {
     ink: '#f1e7cf', num: { color: 'accent', plate: 'slab', plateColor: 'ink' }, print: 'accent', sponsors: ['DUNE RADIO', 'KITE FREIGHT', 'ORBITAL RUBBER'],
-    layers: [{ dir: [0, 0, 1], lo: -9, hi: -0.42, color: 1, mask: [0.55, 0, -1, -0.62] }, { dir: [-0.35, 0, 1], lo: 0.48, hi: 0.96, period: 0.16, duty: 0.55, color: 1 }, { dir: [0, 1, 0], lo: -1, hi: 0.21, color: 1 }],
+    layers: [{ dir: Z, lo: -9, hi: -0.42, color: 1, mask: [0.55, 0, -1, -0.62] }, { dir: X, lo: 0, hi: 0.20, color: 1, ny: [0.18, 2] }, { dir: X, lo: 0.225, hi: 0.242, color: 2, ny: [0.18, 2] }, { dir: [0, 1, 0], lo: -1, hi: 0.23, color: 1 }, { dir: [0, 1, 0], lo: 0.25, hi: 0.264, color: 2 }],
   },
   midnight: {
     ink: '#e8483a', num: { color: 'accent', plate: 'none' }, print: 'accent', sponsors: ['MIDNIGHT OIL', 'LUMEN & SONS', 'PELAGIC'],
-    layers: [{ dir: [0.55, 0, 1], lo: 0.42, hi: 1.6, period: 0.105, duty: 0.11, color: 1 }, { dir: X, lo: 0.0, hi: 0.05, color: 2, ny: [0.18, 2] }, { dir: [0, 1, 0.1], lo: -1, hi: 0.2, color: 1 }, { dir: [0, 1, 0.1], lo: 0.222, hi: 0.236, color: 2 }],
+    layers: [{ dir: [0.55, 0, 1], lo: 0.40, hi: 1.7, period: 0.14, duty: 0.09, color: 1, ny: [0.42, 2] }, { dir: X, lo: 0.0, hi: 0.05, color: 2, ny: [0.18, 2] }, { dir: [0, 1, 0.1], lo: -1, hi: 0.2, color: 1 }, { dir: [0, 1, 0.1], lo: 0.222, hi: 0.236, color: 2 }],
   },
   verdigris: {
     ink: '#17302a', num: { color: 'accent', plate: 'none' }, print: 'accent', sponsors: ['FERN & FORGE', 'SOLSTICE', 'NINE MILE'],

@@ -95,8 +95,8 @@ def build():
     face = inset2d(ring, .020)
     # the flank is cut away behind the tyre, so the rear rubber shows from the chase camera
     vc = prism([(-1.70, -.1), (-1.80, .22), (-1.93, .385), (-2.10, .455), (-2.7, .495), (-2.7, -.1)], 'x', .650, 1.4, .05)
+    b = cut(b, prism(face, 'y', -2.7, -2.30, .004 if midq else 0), mat=M['gloss'], tag=T['rear'])
     if midq:
-        b = cut(b, prism(face, 'y', -2.7, -2.30, .004), mat=M['gloss'], tag=T['rear'])
         b = sym_cut(b, vc, mat=M['plastic'], tag=9)
     # haunch intakes: mouths that open where the fender rises out of the flank
     if midq:
@@ -301,12 +301,13 @@ def build():
         if n['petals']:
             c.add(n['petals'].move(*p), bone=f'petal{i}')
         nz.append(dict(p=p.tolist(), r=.108, bone=f'petal{i}'))
-        if midq:   # brake blades stacked under the fender crest
-            for j in range(3):
-                z = .665 - j * .062
-                x0, x1 = .625 + .010 * j, .905 - .006 * j
-                c.add(box((s * (x0 + x1) / 2, -2.385, z), (x1 - x0, .03, .020), .006, axis='y', mat=M['e_brake'] if j else M['e_brake']))
+        for j in range(3):   # brake blades stacked under the fender crest
+            z = .665 - j * .062
+            x0, x1 = .625 + .010 * j, .905 - .006 * j
+            c.add(box((s * (x0 + x1) / 2, -2.385, z), (x1 - x0, .03, .020), .006, axis='y', mat=M['e_brake']))
+            if midq:
                 c.add(box((s * (x0 + x1) / 2, -2.372, z), (x1 - x0 + .022, .03, .040), .010, axis='y', mat=M['gloss']))
+        if midq:
             c.add(box((s * .77, -2.36, .528), (.25, .04, .036), .012, axis='y', mat=M['dark']))
     if midq:
         c.add(prism(ellipse(.300, .112, 28, 3.2) + [0, .462], 'y', -2.32, -2.425, .001, bevel=.008, mat=M['carbon']))

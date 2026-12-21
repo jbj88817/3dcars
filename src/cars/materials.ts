@@ -39,7 +39,7 @@ export function applyLivery(u: CarUniforms, l: Livery) {
     metallic:  [0.72, 0.36, 1.00, 0.10, 1.0, 0.03, 0, 0.55],
     pearl:     [0.38, 0.34, 0.45, 1.00, 1.0, 0.03, 0, 0.25],
     satin:     [0.45, 0.46, 0.20, 0.00, 0.35, 0.38, 0, 0.35],
-    chrome:    [1.00, 0.09, 0.00, 0.15, 0.4, 0.03, 0, 0.1],
+    chrome:    [0.88, 0.15, 0.00, 0.12, 0.6, 0.03, 0, 0.1],
     carbon:    [0.10, 0.34, 0.00, 0.00, 1.0, 0.03, 1, 0.0],
   };
   const f = F[l.finish];
@@ -94,7 +94,7 @@ export function paintMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
       vec3 crBody = crL.rgb;
       // pearl: the hue drifts towards the shift colour at grazing angles; metallic paint darkens there (flop)
       float crG = 1.0 - crNoV;
-      crBody = mix(crBody, uShift * (0.35 + 0.9 * dot(crBody, vec3(0.3, 0.6, 0.1)) / max(dot(uShift, vec3(0.3, 0.6, 0.1)), 0.05) * 0.6), uFin.w * smoothstep(0.12, 0.85, crG) * 0.85);
+      crBody = mix(crBody, uShift * (0.35 + 0.9 * dot(crBody, vec3(0.3, 0.6, 0.1)) / max(dot(uShift, vec3(0.3, 0.6, 0.1)), 0.05) * 0.6), uFin.w * smoothstep(0.12, 0.90, crG) * 0.68);
       crBody *= 1.0 - uCoat.w * pow(crG, 1.6);
       vec4 crT = crTwill(vCrP, crN, 170.0);
       diffuseColor.rgb = mix(crBody, vec3(0.020, 0.021, 0.023) * crT.x + uBase * 0.03, crWeave);

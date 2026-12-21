@@ -66,14 +66,13 @@ def build():
     for y, r in ((FY, FR), (RY, RR)):
         b = two(b, prism(hexarch(y, r), 'x', .46, 1.4, .07), mat=M['gap'], tag=T['arch'])
     b = cut(b, boolean(offset(cabin, -.035), halfspace('y', -1.0, 3), 'INTERSECT'), mat=M['interior'], tag=T['cock'])
+    b = two(b, prism([(.575, .69), (.80, .69), (.80, .98), (.575, 1.01)], 'y', -2.8, -1.945, .02 if midq else 0), mat=M['gloss'], tag=10)
     if midq:
         # face: one black visor with the lamps in it
         fv = [(-.585, .672), (.585, .672), (.648, .775), (.600, .895), (-.600, .895), (-.648, .775)]
         b = cut(b, prism(fv, 'y', 1.985, 2.8, .025), mat=M['gloss'], tag=T['front'])
         # tailgate recess and corner lamp bays
         b = cut(b, prism([(-.44, .60), (.44, .60), (.50, .74), (.50, 1.3), (-.50, 1.3), (-.50, .74)], 'y', -2.8, -2.005, .04), mat=M['plastic'], tag=T['rear'])
-        lb = prism([(.575, .69), (.80, .69), (.80, .98), (.575, 1.01)], 'y', -2.8, -1.945, .02)
-        b = two(b, lb, mat=M['gloss'], tag=10)
         # hood vents and intake slot
         hv = prism([(.10, 1.50), (.30, 1.46), (.325, 1.14), (.12, 1.16)], 'z', .7, 1.4, .02)
         for k in (hv, hv.mirrored()):
