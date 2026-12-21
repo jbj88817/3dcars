@@ -17,6 +17,8 @@ export interface Driver {
   itemAt: number; startHold: number; stuck: number; tick: number; padX: number;
   /** Set by scripted drivers in tests. */
   cfg: { drift: number; pace: number; reaction: number; wobble: number; items: boolean };
+  /** Speed limit while stuck behind a car. */
+  follow: number;
   noise: number; noiseV: number; respawnWait: number; line: { x: number; speed: number };
 }
 
@@ -33,7 +35,7 @@ export function createDriver(seed: number, who: Personality, difficulty: Difficu
     drifting: false, driftDir: 0, wantDrift: false, driftWait: 0, driftGoal: 1, mistake: 0, mistakeKind: 0, nextMistake: rng.range(8, 40) / (who.mistakes * sk.mistakes),
     itemAt: 0, startHold: rng.range(0.4, 1.05), stuck: 0, tick: rng.int(12), padX: NaN,
     cfg: { drift: who.drift * sk.drift, pace: sk.pace * lerp(0.965, 1.0, (who.pace - 0.92) / 0.08), reaction: 0.1, wobble: (1 - who.precision) * 0.8 + (1 - sk.pace), items: true },
-    noise: 0, noiseV: 0, respawnWait: 0, line: { x: 0, speed: 0 },
+    follow: 999, noise: 0, noiseV: 0, respawnWait: 0, line: { x: 0, speed: 0 },
   };
 }
 
@@ -57,19 +59,20 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
   // small human wander
   d.noiseV += ((d.rng() - 0.5) * 26 * d.cfg.wobble - d.noise * 1.4 - d.noiseV * 1.1) * dt; d.noise += d.noiseV * dt;
 
-  // ── where to be ──
-  const look = clamp(9 + V * 0.3, 14, 46), sL = c.s + look;
-  const lx = track.line(sL, 200).x;
-  let tx = lx + d.off + d.dodge + d.noise;
-  if (track.flagsAt(sL) & TrackFlag.Gap) tx = lx * 0.6 + c.x * 0.4;
-  track.corridor(sL, tx, co);
-  const m = 2.1; tx = co[1] - co[0] > 2 * m ? clamp(tx, co[0] + m, co[1] - m) : (co[0] + co[1]) / 2;
-  let ex = tx - c.x;
+  // ── where to be: follow the racing line plus personal offsets ──
+  const lead = V * 0.13, sL = c.s + lead, off = d.off + d.dodge + d.noise;
+  let tx = track.line(sL, 200).x + off, slope = track.lineSlope(sL);
+  const airborne = (track.flagsAt(c.s + V * 0.3) & TrackFlag.Gap) !== 0;
+  track.corridor(c.s + V * 0.35, tx, co); let lo = co[0], hi = co[1]; track.corridor(sL, c.x, co); lo = Math.max(lo, co[0]); hi = Math.min(hi, co[1]);
+  const m = 2.2;
+  if (hi - lo > 2 * m) { const q = clamp(tx, lo + m, hi - m); if (q !== tx) slope *= 0.4; tx = q; } else tx = (lo + hi) / 2;
+  const phi = c.yaw - c.beta;
+  let ex = tx - (c.x + lead * Math.sin(phi));
   if (track.isTube(c.s) && track.isTube(sL)) { const w = track.widthAt(c.s); if (ex > w / 2) ex -= w; else if (ex < -w / 2) ex += w; }
-  const phi = c.yaw - c.beta, wantPhi = clamp(Math.atan2(ex, look * 0.8), -0.5, 0.5);
-  const kap = 0.5 * (track.kappaAt(c.s + V * 0.1) + track.kappaAt(c.s + V * 0.2));
-  // turn rate that follows the road plus the correction towards the target
-  const omega = kap * V * Math.cos(phi) / Math.max(0.4, 1 - kap * c.x) + (wantPhi - phi) * 4.2;
+  if (airborne) { ex *= 0.3; slope *= 0.3; }
+  const wantPhi = clamp(Math.atan(slope) + Math.atan(ex / Math.max(12, V * 0.55)), -0.55, 0.55);
+  // turn rate: curvature of the path ahead, plus steering the velocity onto the wanted direction
+  const omega = track.lineCurvature(sL) * V + (wantPhi - phi) * 4.6;
   const lat = lateralLimit(track, c), demand = (omega * V) / lat;
 
   // ── speed ──
@@ -80,8 +83,12 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
     const a = q * q * 3.2 + V * 0.04, lim = track.line(c.s + a, 999).speed / Math.sqrt(latScale(999)) * sq;
     vt = Math.min(vt, Math.sqrt(lim * lim + 2 * bd * a));
   }
-  if (Math.abs(demand) > 1.05 && Math.abs(ex) > 3) vt = Math.min(vt, V * 0.985);
+  // running wide: the bend at the real position needs less speed than the line did
+  const kHere = track.kappaAt(c.s + V * 0.1), kx = Math.abs(kHere) / Math.max(0.5, 1 - kHere * c.x);
+  if (kx > 1 / 260) vt = Math.min(vt, Math.sqrt((lat * (c.drift ? 1.25 : 0.97)) / kx) * lerp(0.96, 1, clamp01(1 - Math.abs(ex) / 5)));
+  if (Math.abs(demand) > 1.15 && Math.abs(ex) > 2.5) vt = Math.min(vt, V * 0.97);
   if (d.mistake > 0) { d.mistake -= dt; if (d.mistakeKind === 0) vt *= 1.22; }
+  vt = Math.min(vt, Math.max(20, d.follow));
   inp.throttle = V > vt * 1.015 ? 0 : 1;
   inp.brake = V > vt * 1.045 ? clamp01((V / vt - 1.03) * 9) : 0;
 
@@ -148,12 +155,14 @@ function decide(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars:
     d.nextMistake = rng.range(30, 90) / Math.max(0.1, d.who.mistakes * (d.skill < 0.9 ? 1.6 : 1));
   }
   // traffic
-  let dodge = 0, best = 1e9;
+  let dodge = 0, best = 1e9; d.follow = 999;
   const w = track.widthAt(c.s) * 0.5;
   for (const o of cars) {
     if (o === c || o.respawnTime > 0) continue;
     const gap = track.delta(c.s, o.s), side = o.x - c.x;
     if (gap > 0 && gap < 12 + Math.max(0, c.V - o.V) * 1.1) {
+      // tucked in behind somebody: match the speed instead of punting them (the aggressive ones wait longer)
+      if (Math.abs(side) < 2.1 && gap < 9 + (c.V - o.V) * 0.35) d.follow = Math.min(d.follow, o.V + lerp(0.5, 6, d.who.aggression) + (gap - 5) * 0.8);
       if (Math.abs(side) < 2.9 && gap < best) {
         best = gap;
         const left = o.x + w, right = w - o.x, inside = Math.sign(track.lineCurvature(c.s + V * 0.7)) || 1;
@@ -162,7 +171,7 @@ function decide(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars:
         dodge = slow ? o.x + prefer * 3.1 - (track.line(c.s + 20, 200).x + d.off) : 0;
       }
     } else if (Math.abs(gap) <= 5.5 && Math.abs(side) < 3) { // side by side: make room or lean on them
-      dodge -= Math.sign(side || 1) * lerp(1.9, -0.7, d.who.aggression) * (1 - Math.abs(side) / 3);
+      dodge -= Math.sign(side || 1) * lerp(3.4, 0.2, d.who.aggression) * (1 - Math.abs(side) / 3.2);
     }
   }
   // mines ahead

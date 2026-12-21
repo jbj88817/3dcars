@@ -48,7 +48,7 @@ export const def: TrackDef = {
   ],
   boosts: [
     { at: a('t1', -60), x: 5 }, { at: a('t1x', 35), x: -4 }, { at: a('jump.lip', -70), x: 0, w: 6 },
-    { at: a('split', 90), x: 8 }, { at: a('hairX', 60), x: 3 }, { at: a('loopIn', 10), x: 0, w: 7 }, { at: a('tubeC', -30), x: 8 }, { at: a('home', -30), x: 4 },
+    { at: a('split', 90), x: 8 }, { at: a('wallIn', -15), x: -3 }, { at: a('loopIn', 10), x: 0, w: 7 }, { at: a('tubeC', -30), x: 8 }, { at: a('home', -30), x: 4 },
   ],
   items: [
     { at: a('t1x', 10), count: 5 }, { at: a('jump.land', 95), count: 5 }, { at: a('wallOut', 20), count: 5 }, { at: a('tubeD', 40), count: 5 },

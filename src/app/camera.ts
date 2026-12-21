@@ -80,9 +80,9 @@ export class CameraRig {
     this.x = fresh ? v.x : this.x + (v.x - this.x) * damp(11, dt);
     this.hh = fresh ? v.h : this.hh + (v.h - this.hh) * damp(v.h > this.hh ? 7 : 10, dt);
     this.boostPull = fresh ? 0 : this.boostPull + (c.boostVis - this.boostPull) * damp(c.boostTime > 0 ? 5 : 2.2, dt);
-    const D = (far ? 10.2 : 6.7) + (far ? 1.8 : 1.35) * k * k + this.boostPull * 1.25 + (c.longG < -20 ? -0.4 : 0);
+    const D = (far ? 9.6 : 6.1) + (far ? 1.8 : 1.3) * k * k + this.boostPull * 1.25 + (c.longG < -20 ? -0.4 : 0);
     this.dist = fresh ? D : this.dist + (D - this.dist) * damp(4, dt);
-    const H = (far ? 4 : 2.55) - 0.25 * k + this.dip;
+    const H = (far ? 3.7 : 2.3) - 0.2 * k + this.dip;
     this.back = set.lookBack ? 1 : 0;
     const flip = this.back ? -1 : 1, dist = this.dist * (this.back ? 0.95 : 1);
     track.frameAt(v.s, f);

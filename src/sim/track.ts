@@ -37,6 +37,8 @@ export interface TrackRuntimeEx extends TrackRuntime {
   readonly lineV: Float64Array;
   /** Curvature (1/m, + = right) of the racing line in world terms. */
   lineCurvature(s: number): number;
+  /** Sideways slope of the racing line, dx/ds. */
+  lineSlope(s: number): number;
   /** Rate of roll about the tangent, rad/m. */
   twistAt(s: number): number;
   kappaAt(s: number): number;
@@ -411,8 +413,8 @@ export function createTrack(def: TrackDef): TrackRuntimeEx {
           for (let s = z.s0 - 20; s < z.s1 + 10; s += h * 0.5) { const i = Math.round(mod(s, L) / h) % n; lo[i] *= 0.6; hi[i] *= 0.6; }
         }
       }
-      // minimise Σ (k + k²x + x'')² + a·x'² − b·k·x : mostly minimum curvature, slightly shortest path
-      const ih2 = 1 / (h * h), A = 2e-6 / (h * h) * 16, B = 1.2e-4;
+      // minimise Σ (k + ½k²x + x'')² + a·x'² − b·k·x : curvature² per metre of path, plus a pull to the inside for the shorter way
+      const ih2 = 1 / (h * h), A = 2e-6 / (h * h) * 16, B = 1.1e-4;
       const iters = target === 32 ? 1200 : 400;
       for (let it = 0; it < iters; it++) {
         const rev = it & 1;
@@ -420,8 +422,8 @@ export function createTrack(def: TrackDef): TrackRuntimeEx {
           const i = rev ? n - 1 - q : q;
           const im = (i + n - 1) % n, ip = (i + 1) % n, imm = (i + n - 2) % n, ipp = (i + 2) % n;
           // residuals without x_i: each term is c_j·x_i + d_j
-          const c0 = k[i] * k[i] - 2 * ih2, d0 = k[i] + (x[im] + x[ip]) * ih2, d1 = k[im] + k[im] * k[im] * x[im] + (x[imm] - 2 * x[im]) * ih2, d2 = k[ip] + k[ip] * k[ip] * x[ip] + (x[ipp] - 2 * x[ip]) * ih2;
-          const num = -c0 * d0 - ih2 * d1 - ih2 * d2 + A * (x[im] + x[ip]) + B * k[i] * 0.02 + att[i] * attX[i];
+          const c0 = 0.5 * k[i] * k[i] - 2 * ih2, d0 = k[i] + (x[im] + x[ip]) * ih2, d1 = k[im] + 0.5 * k[im] * k[im] * x[im] + (x[imm] - 2 * x[im]) * ih2, d2 = k[ip] + 0.5 * k[ip] * k[ip] * x[ip] + (x[ipp] - 2 * x[ip]) * ih2;
+          const num = -c0 * d0 - ih2 * d1 - ih2 * d2 + A * (x[im] + x[ip]) + B * k[i] + att[i] * attX[i];
           const den = c0 * c0 + 2 * ih2 * ih2 + 2 * A + att[i] + 1e-9;
           let nx = num / den;
           nx = x[i] + 1.5 * (nx - x[i]);
@@ -587,7 +589,7 @@ export function createTrack(def: TrackDef): TrackRuntimeEx {
     rampHeight: (s, x) => rampAt(s, x, false),
     rampSlope: (s, x) => rampAt(s, x, true),
     wrap, delta, corridor,
-    lineCurvature: (s) => lerpAt(lineK, s),
+    lineCurvature: (s) => lerpAt(lineK, s), lineSlope: (s) => (lerpAt(lineX, s + 2) - lerpAt(lineX, s - 2)) / 4,
     twistAt: (s) => chan(s, O_TW), kappaAt: (s) => chan(s, O_K), pitchAt: (s) => chan(s, O_P),
     widthAt: (s) => chan(s, O_W), curlAt: (s) => chan(s, O_C),
     isTube: (s) => chan(s, O_C) * chan(s, O_W) > TAU * 0.985,

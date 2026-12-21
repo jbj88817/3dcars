@@ -32,7 +32,7 @@ export interface Car extends VehicleState {
   boostMul: number;
   /** Extra top speed share: rubber band for AI. */
   band: number;
-  driftHeld: boolean; hopT: number; driftArmed: boolean; driftTime: number; exitT: number;
+  driftHeld: boolean; hopT: number; /** last clear steer direction since the hop */ hopDir: number; driftArmed: boolean; driftTime: number; exitT: number;
   wallT: number; wallSide: number; scrapeEvt: number;
   invuln: number; spin: number; spinV: number;
   slipReady: number;
@@ -62,7 +62,7 @@ export function createCar(info: RacerInfo, spec: CarSpec, difficulty: Difficulty
     shieldTime: 0, stunTime: 0, empTime: 0, cometTime: 0, respawnTime: 0, item: null, itemCount: 0, itemRoll: 0, photons: 0,
     lap: 0, progress: 0, rank: 1, lapTimes: [], finished: false, finishTime: 0, wrongWay: false, threat: 0,
     V: 0, beta: 0, omega: 0, vh: 0, steerS: 0, boostMul: 1, band: 1,
-    driftHeld: false, hopT: 0, driftArmed: false, driftTime: 0, exitT: 0, wallT: 9, wallSide: 0, scrapeEvt: 0,
+    driftHeld: false, hopT: 0, hopDir: 0, driftArmed: false, driftTime: 0, exitT: 0, wallT: 9, wallSide: 0, scrapeEvt: 0,
     invuln: 0, spin: 0, spinV: 0, slipReady: 0, trickT: 0, trickDone: false, trickAngle: 0,
     safeS: 0, safeX: 0, fallT: 0, respawnStage: 0, rollV: 0, pitchV: 0, heaveV: 0, airPitch: 0, surfPitch: 0, latG: 0, longG: 0,
     startRev: 0, overheat: 0, stall: 0, maxLap: 0, lapStart: 0,
@@ -174,12 +174,13 @@ export function stepCar(w: World, c: Car, dt: number) {
   const press = inp.drift && !c.driftHeld && !stunned; c.driftHeld = inp.drift;
   c.hopT = dec(c.hopT);
   if (press && c.grounded && aV > 4 && w.live) {
-    c.hopT = (2 * FEEL.hopV) / FEEL.hopG + 0.01; c.vh = Math.max(c.vh, 0) + FEEL.hopV; c.grounded = false; c.airTime = 0; c.driftArmed = true;
+    c.hopT = (2 * FEEL.hopV) / FEEL.hopG + 0.01; c.vh = Math.max(c.vh, 0) + FEEL.hopV; c.grounded = false; c.airTime = 0; c.driftArmed = true; c.hopDir = 0;
     bus.emit('hop', { car: id });
   } else if (press && !c.grounded && c.hopT === 0 && c.airTime > 0.06 && c.trick === 0) startTrick(w, c, inp.steer, inp.brake);
   if (!inp.drift) c.driftArmed = false;
-  if (!c.drift && c.driftArmed && c.grounded && Math.abs(inp.steer) > 0.18 && V > FEEL.driftMinV && c.empTime === 0) {
-    c.drift = inp.steer > 0 ? 1 : -1; c.driftCharge = 0; c.driftTime = 0; bus.emit('driftStart', { car: id, dir: c.drift });
+  if (c.driftArmed && Math.abs(inp.steer) > 0.18) c.hopDir = Math.sign(inp.steer);
+  if (!c.drift && c.driftArmed && c.grounded && c.hopDir !== 0 && V > FEEL.driftMinV && c.empTime === 0) {
+    c.drift = c.hopDir > 0 ? 1 : -1; c.driftCharge = 0; c.driftTime = 0; bus.emit('driftStart', { car: id, dir: c.drift });
   }
   if (c.drift) {
     if (!inp.drift) endDrift(w, c, true);
@@ -195,7 +196,8 @@ export function stepCar(w: World, c: Car, dt: number) {
     const build = clamp01(c.driftTime / 0.22);
     latA = c.drift * latMax * FEEL.driftLat * p.drift * driftBend(into) * lerp(0.75, 1, build);
     const wPath = latA * invV + FEEL.bankPull * gR * invV;
-    const want = c.drift * (FEEL.driftAngle + FEEL.driftAngleSteer * into) * lerp(0.35, 1, build);
+    const flick = 1 + 0.28 * Math.exp(-c.driftTime * 4.5);  // the tail steps out first, then settles
+    const want = c.drift * (FEEL.driftAngle + FEEL.driftAngleSteer * into) * lerp(0.35, 1, build) * flick;
     c.beta += (want - c.beta) * damp(9 * p.response, dt);
     phi += (wPath - kx * sDot) * dt;
     c.omega = wPath;
@@ -238,13 +240,13 @@ export function stepCar(w: World, c: Car, dt: number) {
   // ── speed ──
   let acc = 0;
   const boosting = c.boostTime > 0, target = top * c.boostMul;
-  if (boosting && V < target) acc += FEEL.boostAccel * latScale(p.top) * (1 - Math.pow(Math.max(0, V) / target, 5)) * (onGround ? 1 : 0.6);
+  if (boosting && V < target) acc += FEEL.boostAccel * latScale(p.top) * (1 - Math.pow(Math.max(0, V) / target, 5)) * (onGround ? 1 : 0.6) * (1 - brake);
   if (onGround || boosting) {
     const lim = boosting ? target : top;
     if (V >= lim) acc -= (V - lim) * FEEL.overspeedDecay + 0.6;
     else if (!boosting) acc += throttle * p.accel * (c.stall > 0 ? 0.12 : 1) * (1 - Math.pow(Math.max(0, V) / top, 2.2)) * (V < 0 ? 2 : 1);
     if (throttle < 0.05 && !boosting) acc -= Math.sign(V) * Math.min(aV * 3, 3 + 0.16 * aV);
-    if (brake > 0) { if (V > 0.6) acc -= p.brake * brake * (boosting ? 0.5 : 1); else if (w.live && !stunned) { if (V > -12) acc -= 16 * brake; } }
+    if (brake > 0) { if (V > 0.6) acc -= p.brake * brake; else if (w.live && !stunned) { if (V > -12) acc -= 16 * brake; } }
     if (!w.live && aV < 1) { c.V = 0; acc = 0; }
     acc += clamp(gT, -5, 5);
   } else acc -= 0.012 * V;
@@ -340,8 +342,7 @@ function hitWall(w: World, c: Car, side: 1 | -1, limit: number, phi: number, dt:
   const out = Math.min(0.12, FEEL.wallBounce * sinA + 1.1 / Math.max(10, Math.abs(c.V)));
   const nphi = -side * out * (fresh ? 1 : 0.35);
   c.beta = clamp(c.yaw - nphi, -0.6, 0.6); c.yaw = nphi + c.beta;
-  c.omega *= 0.4;
-  if (fresh) { c.rollV += side * sinA * 5; }
+  if (fresh) { c.omega *= 0.4; c.rollV += side * sinA * 5; }
   if (fresh ? vn > 0.8 : c.scrapeEvt > 0.075) {
     c.scrapeEvt = 0;
     const pos = new THREE.Vector3(), nrm = new THREE.Vector3(), right = new THREE.Vector3();

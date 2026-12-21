@@ -52,7 +52,7 @@ export class TrackStage {
   }
 
   /** Everything that moves but is not simulated. Call after `race.interpolate`. */
-  updateVisuals(dt: number, time: number, focusCar: number, camera: THREE.PerspectiveCamera, fx: FrameFx | null) {
+  updateVisuals(dt: number, time: number, focusCar: number, camera: THREE.PerspectiveCamera, fx: FrameFx | null, hideNear = true) {
     const race = this.race; if (!race) return;
     this.frame++;
     const env = fx ? this.engine.updateReflections(race.cars[focusCar].pos) : null, look = this.lookBuf ?? this.env.look;
@@ -60,7 +60,8 @@ export class TrackStage {
       const v = this.visuals[i], c = race.cars[i];
       if ((this.frame + i) % 12 === 0) { const d = c.pos.distanceToSquared(camera.position); v.setLod(i === focusCar || d < 100 ? 0 : d < 70 * 70 ? 1 : 2); }
       if (env) v.setEnvMap(env, look.envIntensity);
-      v.group.visible = !(c.respawnTime > 0 && c.respawnStage === 1 && c.h < -8);
+      // a rival right in front of the lens would fill the screen: hide it
+      v.group.visible = !(c.respawnTime > 0 && c.respawnStage === 1 && c.h < -8) && (i === focusCar || !hideNear || c.pos.distanceToSquared(camera.position) > 9.5);
       v.update(c, dt, time);
     }
     if (this.ghostVisual && race.ghost) { const g = race.ghost, d = g.pos.distanceTo(race.cars[race.playerIndex].pos); this.ghostVisual.group.visible = g.visible && d > 1.2; ghostState.pos.copy(g.pos); ghostState.quat.copy(g.quat); this.ghostVisual.update(ghostState as never, dt, time); }

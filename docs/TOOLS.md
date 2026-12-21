@@ -12,7 +12,7 @@ Conventions fixed by `src/sim/track.ts`:
 - Node units are linear in metres between two nodes.
 - The curve is low-passed (σ 11 m), so it passes within a few cm of each node. Always place scenery with `track.toWorld`, not from raw nodes.
 - Good numbers at Pro (320 km/h, 89 m/s): flat-out sweeper R ≥ 130 m, drift corner R 60-110, hairpin R ≥ 42; twist < 3.7°/m; tubes w ≥ 44;
-  loops r ≥ 45; crests with R < 330 m lift the car. A lap of 5.5-7 km takes 65-80 s.
+  loops r ≥ 45; crests with R < 330 m lift the car. With boosts and drifting the average is about 95 m/s, so 70-85 s a lap means 6.5-8 km.
 
 ## Screenshots: `node tools/shot.mjs`
 Real game, headless Chrome with the GPU, own vite on a free port, HMR and file watching off. All options are at the top of the file. Examples:

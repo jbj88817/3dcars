@@ -154,7 +154,7 @@ export function lintTrack(def: TrackDef, track: TrackRuntimeEx = createTrack(def
   for (const b of F.boosts) {
     onRoad(b.s, b.x, b.w / 2, 'boost pad');
     let worst = Infinity, ws = 0; for (let d = 20; d < 150; d += 5) { const v = track.line(b.s + d, 999).speed; if (v < worst) { worst = v; ws = d; } }
-    if (worst < top * 0.62) add('info', b.s, `boost pad ${ws} m before a ${Math.round(worst * 3.6)} km/h corner`);
+    if (worst < top * 0.9) add(ws < 110 ? 'warn' : 'info', b.s, `boost pad ${ws} m before a ${Math.round(worst * 3.6)} km/h corner`);
   }
   for (const it of F.items) for (const x of it.xs) onRoad(it.s, x, 0.8, 'item gate');
   for (const p of F.photons) onRoad(p.s, p.x, 0.5, 'photon');
