@@ -96,7 +96,7 @@ export function paintMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
       float crG = 1.0 - crNoV;
       crBody = mix(crBody, uShift * (0.35 + 0.9 * dot(crBody, vec3(0.3, 0.6, 0.1)) / max(dot(uShift, vec3(0.3, 0.6, 0.1)), 0.05) * 0.6), uFin.w * smoothstep(0.12, 0.85, crG) * 0.85);
       crBody *= 1.0 - uCoat.w * pow(crG, 1.6);
-      vec4 crT = crTwill(vCrP, crN, 105.0);
+      vec4 crT = crTwill(vCrP, crN, 170.0);
       diffuseColor.rgb = mix(crBody, vec3(0.020, 0.021, 0.023) * crT.x + uBase * 0.03, crWeave);
       vec3 crFq = vCrP * 620.0; float crFpx = max(length(dFdx(crFq)), length(dFdy(crFq)));
       float crFlake = uFin.z * (1.0 - crWeave);
@@ -136,7 +136,7 @@ export function techMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
       vec3 crN = normalize(vCrN);
       diffuseColor.rgb = vCrCol.rgb * vCrCol.rgb;
       float crRough = vCrMat.r, crMetal = vCrMat.g; vec3 crTilt = vec3(0.0);
-      if (crPat == 1) { vec4 t = crTwill(vCrP, crN, 105.0); diffuseColor.rgb *= t.x; crTilt = t.yzw * 0.30; crCC = crRough < 0.45 ? 1.0 : 0.0; }
+      if (crPat == 1) { vec4 t = crTwill(vCrP, crN, 170.0); diffuseColor.rgb *= t.x; crTilt = t.yzw * 0.30; crCC = crRough < 0.45 ? 1.0 : 0.0; }
       else if (crPat == 2) { diffuseColor.rgb = uAccent; crCC = 0.8; }
       else if (crPat == 6) { diffuseColor.rgb = uInk; }
       else if (crPat == 7) { diffuseColor.rgb = uBase; crCC = 1.0; }

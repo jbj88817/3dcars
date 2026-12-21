@@ -30,48 +30,53 @@ export function flameMesh(nozzles: Nozzle[], u: FlameUniforms, seg = 20): THREE.
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aCtr', new THREE.Float32BufferAttribute(ctr, 4)); g.setIndex(idx);
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 3), 4);
   const m = new THREE.ShaderMaterial({
-    name: 'car-flame', uniforms: u, transparent: true, depthWrite: false, side: THREE.FrontSide,
+    name: 'car-flame', defines: { AG_ADDITIVE: '' }, uniforms: u, transparent: true, depthWrite: false, side: THREE.FrontSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     vertexShader: /* glsl */`
       attribute vec4 aCtr; uniform float uLen; varying vec3 vP; varying vec3 vE; varying float vR; varying float vK;
       #include <common>
+      #include <fog_pars_vertex>
       void main() {
         float R = aCtr.w, L = uLen; vR = R; vK = aCtr.x * 7.0 + aCtr.y * 3.0;
-        float w = mix(1.25, 1.7, smoothstep(0.0, 0.3, position.z)) * mix(1.0, 0.75, position.z);
+        float w = mix(1.3, 2.5, smoothstep(0.0, 0.25, position.z)) * mix(1.0, 0.62, position.z);
         vec3 q = vec3(position.xy * R * w, position.z * L - 0.03);
         vP = q; // nozzle frame: +z runs along the jet
         vE = (inverse(modelViewMatrix) * vec4(0.0, 0.0, 0.0, 1.0)).xyz - aCtr.xyz;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(q + aCtr.xyz, 1.0);
+        vec4 mvPosition = modelViewMatrix * vec4(q + aCtr.xyz, 1.0); gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
       }`,
     fragmentShader: /* glsl */`
       uniform float uTime, uThrust, uLen, uSeed, uGain; uniform vec3 uCore, uTint; varying vec3 vP; varying vec3 vE; varying float vR; varying float vK;
       #include <common>
+      #include <fog_pars_fragment>
       float h(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
       float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
       void main() {
         vec3 rd = normalize(vP - vE), p = vP; float R = vR, L = uLen;
-        const int N = 16; float span = min(L + 0.1, R * 3.6 / max(length(rd.xy), 0.08)), dt = span / float(N);
+        const int N = 18; float span = min(L + 0.1, R * 4.6 / max(length(rd.xy), 0.08)), dt = span / float(N);
         float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         p += rd * dt * j; vec3 sum = vec3(0.0);
         for (int i = 0; i < N; i++) {
           float z = p.z / L, r = length(p.xy) / R;
           if (z > 0.0 && z < 1.0) {
-            float ang = atan(p.y, p.x);
-            float tb = n2(vec2(ang * 1.6 + vK, p.z * 7.0 - uTime * 34.0 + uSeed)) - 0.5;
+            float ang = atan(p.y, p.x), zr = p.z / R; r /= mix(0.50, 1.0, uThrust);
+            float tb = n2(vec2(ang * 1.6 + vK, p.z * 6.0 - uTime * 34.0 + uSeed)) - 0.5, tb2 = n2(vec2(ang * 3.2 - vK, p.z * 13.0 - uTime * 52.0)) - 0.5;
             float fade = (1.0 - z); fade *= fade;
-            // shock diamonds: the core necks down and flares once per cell, weaker with distance
-            float cell = p.z / (R * 2.15), w = 0.5 + 0.5 * cos(6.2832 * cell);
-            float necks = mix(1.0, 0.55 + 0.45 * w, uThrust);
-            float rc = 0.50 * necks * (1.0 - 0.72 * z) + 0.02, ro = (0.86 + 0.20 * tb) * (1.0 - 0.55 * z) + 0.10 * z;
-            float core = exp(-(r * r) / (rc * rc)) * fade;
-            float dia = exp(-(r * r) / (rc * rc * 0.5)) * pow(w, 5.0) * exp(-cell * 0.32) * uThrust;
-            float sheath = exp(-pow(r / ro, 2.0) * 1.8) * fade * (0.8 + 0.9 * tb);
-            float rim = exp(-pow((r - 0.86) / 0.13, 2.0)) * exp(-p.z / (R * 0.7));
-            sum += (uCore * (core * 1.5 + dia * 3.2) + uTint * (sheath * 1.15 + core * 0.8 + rim * 0.9)) * dt;
+            // shock diamonds: the core necks down and flares once per cell; cells stretch and wash out downstream
+            float cell = pow(zr * 0.42, 0.86), w = 0.5 + 0.5 * cos(6.2832 * cell), wash = exp(-cell * 0.55) * uThrust;
+            float necks = mix(1.0, 0.50 + 0.55 * w, wash);
+            float rc = 0.52 * necks * (1.0 - 0.60 * z) + 0.03, ro = (0.92 + 0.34 * tb + 0.16 * tb2) * (1.0 + 0.22 * smoothstep(0.0, 3.0, zr)) * (1.0 - 0.62 * z);
+            float core = exp(-(r * r) / (rc * rc)) * mix(fade, sqrt(fade), 0.4);
+            float dia = exp(-(r * r) / (rc * rc * 0.42)) * pow(w, 4.0) * wash;
+            float sheath = exp(-pow(r / max(ro, 0.05), 2.4) * 1.5) * fade * (0.75 + 1.2 * tb + 0.5 * tb2);
+            float halo = exp(-r * r * 0.62) * fade * 0.16;
+            float rim = exp(-pow((r - 0.86) / 0.13, 2.0)) * exp(-zr * 1.4);
+            sum += (uCore * (core * 1.05 + dia * 3.4) + uTint * (max(sheath, 0.0) * 1.9 + core * 0.9 + halo + rim * 0.9)) * dt;
           }
           p += rd * dt;
         }
-        gl_FragColor = vec4(min(sum * (uGain / R) * 0.55, vec3(40.0)), 0.0);
+        gl_FragColor = vec4(min(sum * (uGain / R) * 0.5, vec3(40.0)), 0.0);
+        #include <fog_fragment>
       }`,
   });
   const mesh = new THREE.Mesh(g, m); mesh.name = 'car-flame'; mesh.renderOrder = 12; mesh.castShadow = mesh.receiveShadow = false;
@@ -99,7 +104,7 @@ export function poolMesh(u: PoolUniforms): THREE.Mesh {
     vertexShader: /* glsl */`
       uniform vec4 uSize; varying vec2 vP;
       void main() { vP = position.xz * vec2(7.0, 12.0) + vec2(0.0, -0.6); vec4 mv = modelViewMatrix * vec4(vP.x, 0.02, vP.y, 1.0);
-        mv.xyz *= 1.0 - 0.10 / max(length(mv.xyz), 1.0); gl_Position = projectionMatrix * mv; }`,
+        mv.xyz *= 1.0 - 0.20 / max(length(mv.xyz), 1.0); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: /* glsl */`
       uniform vec4 uSize, uAmt; uniform vec3 uGlowC, uTailC, uJetC, uHeadC; uniform vec4 uRotor[4]; uniform float uShade; varying vec2 vP;
       float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }

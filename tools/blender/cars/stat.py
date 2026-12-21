@@ -15,7 +15,7 @@ c=car.build(); w=c.whole()
 print('total',w.ntris)
 d=collections.Counter()
 for n,l,b in log: d[(l)]+=n
-src=open(sys.argv[1]+'.py').read().split('\n')
+src=open(car.__file__).read().split('\n')
 for l,n in d.most_common(16): print(n,l,src[l-1].strip()[:110])
 by=collections.Counter()
 for m,f in zip(w.mat,w.fs): by[TABLE[m]['name']]+=f-2

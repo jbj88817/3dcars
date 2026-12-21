@@ -9,7 +9,7 @@ import { carLibrary } from './index';
 
 const canvas = document.querySelector('canvas')!, ui = document.querySelector('#ui')!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
-renderer.toneMapping = THREE.AgXToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.05, 400);
 
 // ── environments ──
@@ -23,8 +23,15 @@ function envScene(kind: EnvName): THREE.Scene {
       fragmentShader: `uniform vec3 a,b,c,d,e; varying vec3 v; void main(){ vec3 n = normalize(v); float h = n.y; vec3 k = h > 0. ? mix(b, a, pow(h, .45)) : mix(b * .6, c, pow(min(1., -h * 4.), .5)); float s = max(0., dot(n, normalize(d))); k += e * (smoothstep(.9994, .9998, s) * 60. + pow(s, 60.) * .7 + pow(s, 8.) * .25); ${extra} gl_FragColor = vec4(k, 1.); }` })));
   };
   if (kind === 'studio') {
-    dome('#15171a', '#1d2024', '#0a0b0c');
-    box(3.2, 13, 0, 9, 0, '#ffffff', 5.5); box(1.0, 16, -9, 5.4, 0, '#eaf2ff', 5); box(1.0, 16, 9, 5.4, 0, '#fff2e4', 4.2); box(16, 1.4, 0, 4.6, 12, '#ffffff', 3); box(16, 1.2, 0, 4.2, -12, '#eef4ff', 2.4); box(30, 3, -14, 0.8, 0, '#8fa4c0', 0.35); box(30, 3, 14, 0.8, 0, '#c0a68f', 0.35);
+    dome('#0b0c0e', '#101215', '#050506');
+    // softboxes with feathered edges: a long overhead, two edge lights, a cool rim behind and a warm kicker
+    const soft = (w: number, h: number, x: number, y: number, z: number, c: string, k: number, roll = 0) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, uniforms: { c: { value: new THREE.Color(c).multiplyScalar(k) } },
+        vertexShader: 'varying vec2 v; void main(){ v = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'uniform vec3 c; varying vec2 v; void main(){ vec2 q = smoothstep(vec2(1.), vec2(.72), abs(v)); gl_FragColor = vec4(c * q.x * q.y, q.x * q.y); }' }));
+      m.position.set(x, y, z); m.lookAt(0, 0, 0); m.rotateZ(roll); s.add(m);
+    };
+    soft(3.4, 15, 0, 9, 0, '#ffffff', 8); soft(15, 1.5, -10, 4.0, 1, '#e6efff', 10); soft(15, 1.5, 10, 4.0, 1, '#fff0de', 9);
+    soft(12, 1.4, 0, 3.2, 13, '#ffffff', 5); soft(12, 1.6, 0, 4.2, -13, '#dfeaff', 6); soft(24, 2.2, -14, 0.7, 0, '#6f86a8', 0.8); soft(24, 2.2, 14, 0.7, 0, '#a88a6f', 0.8);
   } else if (kind === 'dusk') dome('#3c6ea6', '#f0b987', '#6b6157', new THREE.Vector3(-0.75, 0.28, -0.6), '#ffc27a');
   else if (kind === 'night') { dome('#05070c', '#141a26', '#060709'); const cols = ['#ff9a3c', '#3fe0c0', '#ff9a3c', '#e8ecff', '#ff4a3a', '#6fb0ff']; for (let i = 0; i < 22; i++) { const a = i * 2.39996, r = 18; box(1.2 + (i % 3), 2 + (i % 5) * 1.6, Math.cos(a) * r, 3 + (i % 4) * 2.4, Math.sin(a) * r, cols[i % cols.length], 3.5); } box(1.2, 30, 0, 11, 0, '#ffd9a8', 3); }
   else if (kind === 'space') dome('#020203', '#0a0908', '#241710', new THREE.Vector3(0.6, 0.5, 0.45), '#fff1d6');
@@ -39,8 +46,8 @@ const hemi = new THREE.HemisphereLight('#fff', '#333', 0.4); scene.add(sun, hemi
 const floorMat = new THREE.MeshStandardMaterial({ color: '#26282c', roughness: 0.42, metalness: 0 });
 const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 64).rotateX(-Math.PI / 2), floorMat); floor.receiveShadow = true; scene.add(floor);
 const LOOKS: Record<EnvName, { bg: string; floor: string; rough: number; sun: [string, number, number, number, number]; hemi: number; exp: number; env: number }> = {
-  studio: { bg: '#17191c', floor: '#25272b', rough: 0.4, sun: ['#ffffff', 1.1, 4, 9, 3], hemi: 0.25, exp: 1.05, env: 1 },
-  dusk: { bg: '#d8a988', floor: '#8c857a', rough: 0.8, sun: ['#ffcf96', 4.2, -7.5, 3.6, -6], hemi: 0.7, exp: 0.85, env: 0.9 },
+  studio: { bg: '#0c0d0f', floor: '#0b0c0d', rough: 0.34, sun: ['#ffffff', 1.0, 3, 9, 2], hemi: 0.05, exp: 0.95, env: 1 },
+  dusk: { bg: '#c9a184', floor: '#6d675e', rough: 0.85, sun: ['#ffcf96', 4.2, -7.5, 4.6, -6], hemi: 0.35, exp: 0.62, env: 0.8 },
   night: { bg: '#0b0e14', floor: '#15171b', rough: 0.22, sun: ['#ffc58a', 0.7, 2, 9, 2], hemi: 0.12, exp: 1.15, env: 1 },
   space: { bg: '#050506', floor: '#1b1a1c', rough: 0.35, sun: ['#fff0d2', 5, 6, 5, 4.5], hemi: 0.1, exp: 0.9, env: 1 },
   zebra: { bg: '#30343a', floor: '#30343a', rough: 0.9, sun: ['#fff', 0, 0, 5, 0], hemi: 0, exp: 1, env: 1 },
@@ -59,12 +66,12 @@ export interface Shot {
 const cars = new Map<string, { v: CarVisual; st: VehicleState }>();
 function get(slot: string, car: string, livery: string) {
   const key = slot + car, l = carLibrary.liveries.find((x) => x.id === livery) ?? carLibrary.liveries[0]; let e = cars.get(key);
-  if (!e) { e = { v: carLibrary.create(car, l, 'high'), st: fakeState(l) }; cars.set(key, e); scene.add(e.v.group); }
+  if (!e) { e = { v: carLibrary.create(car, l, 'high'), st: fakeState(l) }; cars.set(key, e); e.v.group.userData.pool = 1; scene.add(e.v.group); }
   if ((e as { l?: string }).l !== l.id) { e.v.setLivery(l); (e as { l?: string }).l = l.id; }
   return e;
 }
 const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
-const composer = new EffectComposer(renderer, target); const rp = new RenderPass(scene, camera), bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.35, 0.6, 1.0);
+const composer = new EffectComposer(renderer, target); const rp = new RenderPass(scene, camera), bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.22, 0.5, 1.6);
 composer.addPass(rp); composer.addPass(bloom); composer.addPass(new OutputPass());
 let W = 0, H = 0;
 function size(w: number, h: number) { if (w === W && h === H) return; W = w; H = h; renderer.setPixelRatio(1); renderer.setSize(w, h, false); canvas.style.width = `${w}px`; composer.setPixelRatio(1); composer.setSize(w, h); }
@@ -74,7 +81,7 @@ function place(o: Shot) {
   const env = o.env ?? 'studio', L = LOOKS[env], tex = getEnv(env);
   scene.background = new THREE.Color(o.black ? '#fff' : L.bg); scene.fog = o.black || env === 'zebra' ? null : new THREE.Fog(L.bg, 14, 42); scene.overrideMaterial = null;
   scene.environment = tex; scene.environmentIntensity = L.env; floor.visible = !o.black && env !== 'zebra'; floorMat.color.set(L.floor); floorMat.roughness = L.rough;
-  sun.color.set(L.sun[0]); sun.intensity = L.sun[1]; sun.position.set(L.sun[2], L.sun[3], L.sun[4]); hemi.intensity = L.hemi; renderer.toneMappingExposure = L.exp; bloom.strength = o.black ? 0 : o.bloom ?? 0.35;
+  sun.color.set(L.sun[0]); sun.intensity = L.sun[1]; sun.position.set(L.sun[2], L.sun[3], L.sun[4]); hemi.intensity = L.hemi; renderer.toneMappingExposure = L.exp; bloom.strength = o.black ? 0 : o.bloom ?? 0.22;
   for (const e of cars.values()) e.v.group.visible = false;
   const list = o.pose ?? [{ x: 0, z: 0, yaw: 0, car: o.car ?? 'aurelle', livery: o.livery ?? 'signal' }];
   list.forEach((p, i) => {

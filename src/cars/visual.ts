@@ -48,8 +48,9 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
     group.add(g); return g;
   });
 
-  const fu = flameUniforms(), flame = flameMesh(meta.nozzles as Nozzle[], fu, quality === 'low' ? 12 : 20); group.add(flame);
+  const fu = flameUniforms(), flame = flameMesh(meta.nozzles.map((n): Nozzle => ({ p: n.p3, r: n.r })), fu, quality === 'low' ? 12 : 20); group.add(flame);
   const pu = poolUniforms(), pool = poolMesh(pu); pu.uSize.value.set(meta.size[0] / 2, meta.size[2] / 2, 0, 0); group.add(pool);
+  const flameMat = flame.material, poolMat = pool.material;
 
   const rigs: WheelRig[] = meta.wheels.map((m, i) => ({ m, hub: bones[`hub_${m.tag}`], spin: bones[`spin_${m.tag}`], blades: bones[`blades_${m.tag}`], armA: bones[`armA_${m.tag}`], armB: bones[`armB_${m.tag}`], front: i < 2, rest: new THREE.Vector3(m.p[0], m.p[2], -m.p[1]), phase: i * 1.7 }));
   const armRest = rigs.map((r) => new THREE.Vector3(r.m.arm[0], r.m.arm[2], -r.m.arm[1]));
@@ -144,21 +145,24 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
     light(E.tail, tg, 3.4 + thrust * 2); light(E.tail2, tg, 1.1 + brake * 1.5);
     jet.copy(BRAKE).lerp(tg, (1 - brake) * 0.85); light(E.brake, jet, 0.35 + brake * 8.5);
     light(E.head, HEAD, 7); light(E.drl, HEAD, 3.6); light(E.ring, tg, 1.7 + g * 3.4 + thrust); light(E.accent, tg, 1.8 + thrust * 2.5);
-    light(E.tread, tc, 0.05 + tierHold * (tier > 0 ? 5.5 : 1.4) + g * 1.2); light(E.white, WHITE, 2);
+    light(E.tread, tc, 0.05 + tierHold * (tier > 0 ? 4.5 : 1.2) + g * 0.35); light(E.white, WHITE, 2);
     // flames take the colour of what lit them: drift tiers keep theirs, everything else burns in the livery glow
     const k = car.boostKind; if (k === 'drift1') jet.copy(TIER[1]).lerp(tg, 0.35); else if (k === 'drift2') jet.copy(TIER[2]); else if (k === 'drift3') jet.copy(TIER[3]); else jet.copy(tg);
     light(E.nozzle, jet, (0.35 + inp.throttle * 0.5 + thrust * 7) * (0.92 + 0.08 * Math.sin(time * 53)));
     light(E.hud, tg, 1.4);
 
-    const idle = car.grounded || boosting > 0 ? 0.16 + inp.throttle * 0.20 : 0.10, th = Math.max(idle, thrust);
-    flame.visible = lod < 2 || thrust > 0.05;
-    fu.uTime.value = time; fu.uThrust.value = clamp01(thrust * 1.15); fu.uLen.value = (0.22 + th * 0.30 + thrust * 1.75) * (0.95 + 0.05 * Math.sin(time * 41) + 0.04 * Math.sin(time * 97));
-    fu.uTint.value.copy(jet); fu.uCore.value.copy(jet).lerp(WHITE, 0.72); fu.uGain.value = (0.35 + th * 1.0 + thrust * 1.6) * lamp;
+    const idle = 0.10 + inp.throttle * 0.22, th = Math.max(idle, thrust);
+    flame.visible = flame.material === flameMat && (lod < 2 || thrust > 0.05);   // a swapped material means somebody draws this car as a ghost
+    fu.uTime.value = time; fu.uThrust.value = clamp01(thrust * 1.15); fu.uLen.value = (0.20 + th * 0.55 + thrust * 1.55) * (0.95 + 0.05 * Math.sin(time * 41) + 0.04 * Math.sin(time * 97));
+    fu.uTint.value.copy(jet); fu.uCore.value.copy(jet).lerp(WHITE, 0.72); fu.uGain.value = (0.05 + th * 0.9 + thrust * 1.3) * lamp;
 
     const h = Math.max(0, car.h - 0.02);
-    pool.visible = h < 2.4 && lod < 2; pool.position.y = -car.h; pu.uSize.value.w = h + lift;
+    // on track the road shader draws contact shadows and glow itself; ours is for the garage, the grid and the podium
+    const still = group.userData.pool ? 1 : 1 - clamp01((Math.abs(car.speed) - 6) / 10);
+    pu.uShade.value = still;
+    pool.visible = pool.material === poolMat && h < 2.4 && lod < 2; pool.position.y = -car.h; pu.uSize.value.w = h + lift;
     pu.uGlowC.value.copy(tier > 0 ? tc : tg); pu.uTailC.value.copy(BRAKE).lerp(tg, 1 - brake); pu.uJetC.value.copy(jet);
-    pu.uAmt.value.set((0.10 + 0.55 * tierHold + 0.5 * g) * lamp, (0.10 + brake * 0.9) * lamp, thrust * 1.1, 0);
+    pu.uAmt.value.set(((0.05 + 0.3 * tierHold) * still + 0.3 * tierHold + 0.5 * g) * lamp, (0.035 * still + brake * 0.6) * lamp, thrust * 0.6, 0);
 
     // ── anchors ──
     group.updateMatrixWorld();

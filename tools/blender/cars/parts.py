@@ -23,7 +23,7 @@ def plain(c, s, mat=0):
 # ───────────────────────── Wheel ─────────────────────────
 def tread(r, w, pitches=40, depth=.011, style='slick'):
     """Tread band as a height field whose grid lines follow the grooves. Groove floors glow with the drift tier."""
-    n = max(10, int(round(pitches * (1 if hi() else .55 if mid() else .3))))
+    n = max(10, int(round(pitches * (1 if hi() else .36 if mid() else .3))))
     hw = w / 2 - .018
     crown = lambda x: r - .006 * (x / hw) ** 2 - .010 * np.abs(x / hw) ** 6
     g = {'slick': .010, 'arrow': .014, 'block': .024}[style]
@@ -156,8 +156,9 @@ def wheel(r=.36, w=.34, ri=None, style='slick', pitches=44, rim='blade', dish=.0
         st = []
         ra = rb - .006
         prof = [(ra, -h * .75), (ra, h * .52), (ra - .012, h * .62), (ra - .036, h * .55), (ra - .046, h * .35), (ra - .046, -h * .75)]
-        c1 = _solid_arc(prof, 200, 292, segs(20, 5), M['accent'])
-        st.append(c1)
+        st.append(_solid_arc(prof, 205, 287, segs(20, 5), M['dark']))
+        if hi():   # maker's colour only as a thin inlay on the clamp
+            st.append(_solid_arc([(ra - .016, h * .50), (ra - .016, h * .632), (ra - .027, h * .612), (ra - .027, h * .50)], 222, 270, 12, M['accent']))
         c2 = _solid_arc([(ra, -h * .75), (ra, h * .1), (ra - .02, h * .16), (ra - .03, -h * .75)], 20, 160, segs(26, 5), M['dark'])
         st.append(c2)
         if hi():
@@ -420,8 +421,8 @@ def pod(pos, side, L=.16, w=.055, h=.04, stalk=None, mat=None):
     return m
 
 
-def diffuser(y0, y1, z0, z1, hw, fins=5, mat=None, fin_h=None, edge=None):
-    """Curved tunnel roof plus vertical fences. y0 front (low) → y1 back (high)."""
+def diffuser(y0, y1, z0, z1, hw, fins=5, mat=None, hw1=None, drop=.25):
+    """Curved tunnel roof plus vertical fences. y0 front (low) → y1 back (high). With hw1 it fans out behind the tyres."""
     mat = M['carbon'] if mat is None else mat
     t = np.linspace(0, 1, max(4, int(12 * max(K.Q, .3))))
     Y = y0 + (y1 - y0) * t
@@ -432,9 +433,13 @@ def diffuser(y0, y1, z0, z1, hw, fins=5, mat=None, fin_h=None, edge=None):
     xs = np.linspace(-hw, hw, fins + 2)[1:-1] if fins else []
     for x in xs:
         top = np.stack([Y, Z], -1)
-        bot = np.stack([Y[::-1] - .02 * t[::-1], (z0 - .035 + (z1 - z0) * .25 * t ** 2)[::-1]], -1)
+        bot = np.stack([Y[::-1] - .02 * t[::-1], (z0 - .035 + (z1 - z0) * drop * t ** 2)[::-1]], -1)
         out.append(airfoil_plate(np.vstack([top, bot]), 'x', .010, .004, mat).move(x * 1.0))
-    return join(out)
+    m = join(out)
+    if hw1:
+        q = np.clip((m.v[:, 1] - y0) / (y1 - y0), 0, 1)
+        m.v[:, 0] *= 1 + (hw1 / hw - 1) * np.clip((q - .28) / .72, 0, 1) ** 1.3
+    return m
 
 
 def honeycomb(poly_mesh):

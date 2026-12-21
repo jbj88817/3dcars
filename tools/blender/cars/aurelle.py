@@ -67,6 +67,10 @@ def build():
     bl = body_loft()
     b0 = bl.mesh(M["paint"], ang=13, length=.12)
     can0 = canopy_loft().mesh(M["glass"], ang=11, length=.13)
+    q = K.Q
+    K.set_quality(q * .45 if q > .5 else q * .7)
+    can1 = canopy_loft().mesh(M["glass"], ang=11, length=.13)   # coarse copy for the inside
+    K.set_quality(q)
     b = b0
     T = dict(arch=1, rear=2, intake=3, vent=4, side=5, cock=6, nose=7, louv=8)
 
@@ -79,7 +83,7 @@ def build():
     sym_cut = lambda b, k, **kw: cut(cut(b, k, **kw), k.mirrored(), **kw)
 
     # cockpit opening
-    ci = boolean(offset(can0, -.022), halfspace('y', -.44, 3), 'INTERSECT')
+    ci = boolean(offset(can1, -.022), halfspace('y', -.44, 3), 'INTERSECT')
     b = cut(b, ci, mat=M['interior'], tag=T['cock'])
 
     # tail: recessed fascia inside the body outline
@@ -89,18 +93,22 @@ def build():
     if (0.5 * np.sum(ring[:, 0] * np.roll(ring[:, 1], -1) - np.roll(ring[:, 0], -1) * ring[:, 1])) < 0:
         ring = ring[::-1]
     face = inset2d(ring, .020)
+    # the flank is cut away behind the tyre, so the rear rubber shows from the chase camera
+    vc = prism([(-1.70, -.1), (-1.80, .22), (-1.93, .385), (-2.10, .455), (-2.7, .495), (-2.7, -.1)], 'x', .650, 1.4, .05)
     if midq:
         b = cut(b, prism(face, 'y', -2.7, -2.30, .004), mat=M['gloss'], tag=T['rear'])
+        b = sym_cut(b, vc, mat=M['plastic'], tag=9)
     # haunch intakes: mouths that open where the fender rises out of the flank
     if midq:
-        duct = prism([(.655, .50), (.885, .47), (.905, .585), (.70, .665)], 'y', -.30, -1.02, .035, taper=.8)
-        b = sym_cut(b, duct, mat=M['gap'], tag=T['intake'])
+        duct = prism([(-.36, .515), (-.70, .425), (-.915, .405), (-.945, .455), (-.935, .625), (-.88, .655), (-.70, .615)], 'x', .55, 1.4, .025)
+        b, _ = pocket(b, duct, .10, M['gap'], T['intake'])
+        b, _ = pocket(b, duct.mirrored(), .10, M['gap'], T['intake'])
         # deck heat vents
         dv = prism([(.115, -.98), (.33, -1.06), (.315, -1.86), (.115, -1.92)], 'z', .3, 1.2, .03)
         b, _ = pocket(b, dv, .055, M['gap'], T['vent'], floor=M['e_nozzle'])
         b, _ = pocket(b, dv.mirrored(), .055, M['gap'], T['vent'], floor=M['e_nozzle'])
         # exits behind the front wheels
-        sv = prism([(1.0, .185), (1.0, .57), (.70, .455), (.80, .185)], 'x', .3, 1.3, .03)
+        sv = prism([(1.0, .185), (1.0, .57), (.70, .455), (.80, .185)], 'x', .78, 1.3, .03)
         b, _ = pocket(b, sv, .085, M['gap'], T['side'])
         b, _ = pocket(b, sv.mirrored(), .085, M['gap'], T['side'])
         # nose inlets in the channel between nose cone and fender
@@ -126,7 +134,7 @@ def build():
     if midq:
         for s, nm in ((1, 'flapR'), (-1, 'flapL')):
             k = fl if s > 0 else fl.mirrored()
-            b, pat = pocket(b, k, .022, M['gap'], 0)
+            b, pat = pocket(b, k, .022, M['carbonsat'], 0)
             kk = prism([(.659, -2.024), (.921, -2.024), (.911, -2.266), (.669, -2.266)], 'z', .5, 1.2, .022)
             pat = skin_patch(b0, kk if s > 0 else kk.mirrored())
             h = skin0.hit((.79 * s, -2.02, 3), (0, 0, -1))[0]
@@ -155,7 +163,7 @@ def build():
 
     # rolled edges on the cuts
     if hiq:
-        for tag, r, mat in ((T['arch'], .0075, M['paint']), (T['rear'], .0050, M['paint']), (T['intake'], .0065, M['accent']), (T['side'], .005, M['paint']), (T['vent'], .0045, M['carbon'])):
+        for tag, r, mat in ((T['arch'], .0075, M['paint']), (T['rear'], .0050, M['paint']), (T['intake'], .0055, M['paint']), (T['side'], .005, M['paint']), (T['vent'], .0045, M['carbon'])):
             for P, N in cut_loops(b, tag):
                 if len(P) < 8:
                     continue
@@ -244,10 +252,9 @@ def build():
             n = 8 if hiq else 4
             for i in range(n):
                 y = -1.07 - i * (.80 / n)
-                ps, nn = skin0.hit((.22 * s, y, 3), (0, 0, -1))
-                w = .205 - .012 * i / n
-                m = sweep([(s * (.118), y, skin0.hit((s * .118, y, 3), (0, 0, -1))[0][2] - .012), (s * .22, y - .012, ps[2] - .012), (s * .325, y - .036, skin0.hit((s * .325, y - .036, 3), (0, 0, -1))[0][2] - .012)],
-                          [(-.030, -.012), (-.026, -.015), (.030, .012), (.026, .015)], up=(0, 0, 1), mat=M['carbon'])
+                xs = np.linspace(.119, .322, 6)
+                P = np.array([skin0.hit((s * x, y - .036 * (x - .118) / .207, 3), (0, 0, -1))[0] for x in xs]) - [0, 0, .023]
+                m = sweep(P, [(-.030, -.010), (-.026, -.013), (.030, .010), (.026, .013)], up=(0, 0, 1), mat=M['carbon'])
                 c.add(m)
             # mirrors
             c.add(pod((.62 * s, .62, .80), s, .17, .06, .045, stalk=(.375 * s, .52, .70)))
@@ -255,7 +262,8 @@ def build():
         for s in (1, -1):
             c.add(box((.44 * s, 2.02, .17), (.20, .01, .09), .003, axis='y', mat=M['grille']))
             c.add(sweep([(.335 * s, 2.36, .166), (.545 * s, 2.29, .17)], ellipse(.03, .004, 8), up=(0, 0, 1), mat=M['carbon']))
-            c.add(box((.78 * s, -.80, .57), (.24, .01, .17), .003, axis='y', mat=M['grille']))
+            p0 = skin0.hit((3 * s, -.72, .52), (-s, 0, 0))[0]
+            c.add(sweep(catmull([(p0[0] - s * .012, -.50, .505), (p0[0] + s * .010, -.70, .52), (p0[0] + s * .045, -.925, .535)], 5), ellipse(.020, .005, 10, 3), up=(s, 0, 0), mat=M['accent']))
 
     # ── headlamp internals
     if midq:
@@ -277,10 +285,12 @@ def build():
     cz = np.interp(np.abs(top[:, 0]), [0, .5, .9, 1.0], [.50, .44, .56, .56])
     up = top[top[:, 1] > cz]
     up = up[np.argsort(up[:, 0])]
-    P = np.column_stack([up[:, 0], np.full(len(up), -2.418), up[:, 1]])
+    P = np.column_stack([up[:, 0], np.full(len(up), -2.440), up[:, 1]])
     N = np.tile([0, -1., 0], (len(P), 1))
     c.add(strip(P, N, .015, .008, M['e_tail'], housing=.010))
     back = prism(inset2d(ring, .024), 'y', -2.315, -2.335, .002, mat=M['grille'])
+    if midq:
+        back = boolean(boolean(back, vc, 'DIFFERENCE'), vc.mirrored(), 'DIFFERENCE')
     c.add(back)
     nz = []
     for i, s in enumerate((1, -1)):
@@ -297,14 +307,14 @@ def build():
                 x0, x1 = .625 + .010 * j, .905 - .006 * j
                 c.add(box((s * (x0 + x1) / 2, -2.385, z), (x1 - x0, .03, .020), .006, axis='y', mat=M['e_brake'] if j else M['e_brake']))
                 c.add(box((s * (x0 + x1) / 2, -2.372, z), (x1 - x0 + .022, .03, .040), .010, axis='y', mat=M['gloss']))
-            c.add(box((s * .77, -2.36, .43), (.26, .04, .09), .02, axis='y', mat=M['dark']))
+            c.add(box((s * .77, -2.36, .528), (.25, .04, .036), .012, axis='y', mat=M['dark']))
     if midq:
-        c.add(prism(ellipse(.300, .140, 28, 3.2) + [0, .468], 'y', -2.32, -2.425, .001, bevel=.008, mat=M['carbon']))
+        c.add(prism(ellipse(.300, .112, 28, 3.2) + [0, .462], 'y', -2.32, -2.425, .001, bevel=.008, mat=M['carbon']))
     c.add(diffuser(-1.62, -2.56, .088, .30, .60, 5 if hiq else 3, M['carbon']))
     c.add(box((0, -2.50, .245), (.05, .02, .10), .008, axis='y', mat=M['e_tail2']))
     for s in (1, -1):
         c.add(airfoil_plate([(-1.86, .085), (-1.98, .36), (-2.50, .40), (-2.60, .33), (-2.56, .13), (-2.40, .085)], 'x', .014, .03).move(.615 * s, 0, 0))
-        c.add(airfoil_plate([(-1.90, .10), (-1.98, .30), (-2.46, .40), (-2.53, .34), (-2.46, .16)], 'x', .012, .03).move(.93 * s, 0, 0))
+        c.add(airfoil_plate([(-2.06, .30), (-2.10, .47), (-2.44, .505), (-2.52, .44), (-2.47, .27), (-2.30, .235)], 'x', .012, .03).move(.90 * s, 0, 0))
 
     # ── rear wing
     ws = [(-.905, -2.115, .985, .27, 3, .11, .05), (-.5, -2.10, 1.000, .29, 5, .11, .05), (0, -2.08, 1.012, .31, 6, .11, .05), (.5, -2.10, 1.000, .29, 5, .11, .05), (.905, -2.115, .985, .27, 3, .11, .05)]
@@ -323,7 +333,7 @@ def build():
     c.meta.update(
         size=[2.04, 1.13, 5.1], nozzles=nz,
         tail=[[-.90, -2.47, .70], [.90, -2.47, .70]], head=[[-.86, 2.05, .45], [.86, 2.05, .45]],
-        wing=dict(axis='x', rest=0, brake=52, boost=-14), flap=dict(brake=38, drift=46),
+        wing=dict(axis='x', rest=0, brake=52, boost=-14), flap=dict(drift=36),
         gravLift=.10)
     return c
 

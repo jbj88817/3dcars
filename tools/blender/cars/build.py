@@ -16,7 +16,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '../../..'))
 TMP = os.path.join(ROOT, 'node_modules/.cache/afterglow-cars')
 OUT = os.path.join(ROOT, 'public/assets/cars')
 CARS = ['aurelle', 'hadrian', 'lancet', 'basalto']
-LODQ = {0: 1.0, 1: .42, 2: .16}
+LODQ = {0: 1.0, 1: .34, 2: .12}
 MOVING = ('hub', 'spin', 'blades', 'armA', 'armB', 'wing', 'flap', 'petal', 'head', 'brakeflap', 'cover')
 SEETHRU = {M['glass'], M['lens']}
 

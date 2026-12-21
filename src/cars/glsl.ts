@@ -49,7 +49,7 @@ vec4 crTwill(vec3 p, vec3 n, float scale) {
   float over = step(1.5, mod(c.x + c.y, 4.0));
   vec2 t = over > 0.5 ? vec2(f.x * 1.5, 0.0) : vec2(0.0, f.y * 1.5);
   float strand = over > 0.5 ? 1.0 - 1.6 * f.x * f.x : 1.0 - 1.6 * f.y * f.y;
-  float k = mix(0.55, 1.65, over) * strand;
+  float k = mix(0.72, 1.36, over) * strand;
   t = mat2(0.7071, 0.7071, -0.7071, 0.7071) * t;
   return vec4(mix(1.0, k, fade), (ax * t.x + ay * t.y) * fade);
 }

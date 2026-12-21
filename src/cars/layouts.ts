@@ -4,8 +4,23 @@ import type { DecalLayout } from './decals';
 export const layouts: Record<string, DecalLayout> = {
   aurelle: {
     top: [{ x: 0, z: -1.62, size: 0.30, dir: -1 }],
-    side: [{ z: 1.86, y: 0.86, size: 0.16 }, { z: -0.02, y: 0.345, size: 0.17 }],
-    topText: [{ x: 0.79, z: 1.72, size: 0.05, s: 0 }, { x: -0.79, z: 1.72, size: 0.05, s: 0 }],
-    sideText: [{ z: 1.90, y: 0.60, size: 0.075, s: 1 }, { z: 0.36, y: 0.40, size: 0.05, s: 2 }, { z: -0.45, y: 0.36, size: 0.05, s: 0 }],
+    // rear numbers sit on the wing endplates and, on the same line, on the dorsal fin
+    side: [{ z: 2.20, y: 0.915, size: 0.13 }, { z: -0.02, y: 0.345, size: 0.17 }],
+    sideText: [{ z: 2.12, y: 0.60, size: 0.055, s: 1 }, { z: 0.34, y: 0.375, size: 0.045, s: 2 }, { z: -0.42, y: 0.36, size: 0.045, s: 0 }],
+  },
+  hadrian: {
+    top: [{ x: 0, z: -1.72, size: 0.24, dir: -1 }],
+    side: [{ z: -0.12, y: 0.42, size: 0.21 }],
+    topText: [{ x: 0.80, z: 1.76, size: 0.040, s: 0 }, { x: -0.80, z: 1.76, size: 0.040, s: 0 }],
+    sideText: [{ z: -0.13, y: 0.245, size: 0.045, s: 1 }, { z: 1.98, y: 0.735, size: 0.055, s: 2 }],
+  },
+  lancet: {
+    top: [{ x: 0, z: -1.02, size: 0.17, dir: -1 }],
+    side: [{ z: -0.18, y: 0.485, size: 0.125 }],
+    sideText: [{ z: 0.22, y: 0.44, size: 0.042, s: 1 }, { z: 1.62, y: 0.55, size: 0.045, s: 2 }, { z: -0.92, y: 0.385, size: 0.042, s: 0 }],
+  },
+  basalto: {
+    side: [{ z: 0.02, y: 0.735, size: 0.22 }],
+    sideText: [{ z: -0.42, y: 0.51, size: 0.055, s: 0 }, { z: 0.32, y: 0.51, size: 0.055, s: 2 }, { z: 1.36, y: 1.045, size: 0.055, s: 1 }],
   },
 };

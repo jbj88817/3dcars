@@ -53,23 +53,27 @@ def build():
     c = Car('basalto')
     hiq, midq = hi(), mid()
     bl = body_loft()
-    b0 = bl.mesh(M['paint'], ang=13, length=.14)
-    cab0 = cab_loft().mesh(M['paint'], ang=13, length=.14)
+    b0 = bl.mesh(M['paint'], ang=14, length=.16)
+    cab0 = cab_loft().mesh(M['paint'], ang=15, length=.20)
+    q = K.Q
+    K.set_quality(q * .4 if q > .5 else q * .7)
+    cabin = cab_loft().mesh(M['paint'], ang=15, length=.20)      # coarse copy for the inside
+    K.set_quality(q)
     T = dict(arch=1, rear=2, front=3, dlo=8, cock=6, side=5, vent=4)
     b = b0
     skin0 = Skin(b0)
     two = lambda b, k, **kw: cut(cut(b, k, **kw), k.mirrored(), **kw)
     for y, r in ((FY, FR), (RY, RR)):
         b = two(b, prism(hexarch(y, r), 'x', .46, 1.4, .07), mat=M['gap'], tag=T['arch'])
-    b = cut(b, boolean(offset(cab0, -.035), halfspace('y', -1.0, 3), 'INTERSECT'), mat=M['interior'], tag=T['cock'])
+    b = cut(b, boolean(offset(cabin, -.035), halfspace('y', -1.0, 3), 'INTERSECT'), mat=M['interior'], tag=T['cock'])
     if midq:
         # face: one black visor with the lamps in it
-        fv = [(-.60, .70), (.60, .70), (.645, .765), (.60, .868), (-.60, .868), (-.645, .765)]
-        b = cut(b, prism(fv, 'y', 2.02, 2.8, .03), mat=M['gloss'], tag=T['front'])
+        fv = [(-.585, .672), (.585, .672), (.648, .775), (.600, .895), (-.600, .895), (-.648, .775)]
+        b = cut(b, prism(fv, 'y', 1.985, 2.8, .025), mat=M['gloss'], tag=T['front'])
         # tailgate recess and corner lamp bays
         b = cut(b, prism([(-.44, .60), (.44, .60), (.50, .74), (.50, 1.3), (-.50, 1.3), (-.50, .74)], 'y', -2.8, -2.005, .04), mat=M['plastic'], tag=T['rear'])
         lb = prism([(.575, .69), (.80, .69), (.80, .98), (.575, 1.01)], 'y', -2.8, -1.945, .02)
-        b = two(b, lb, mat=M['gloss'], tag=T['rear'])
+        b = two(b, lb, mat=M['gloss'], tag=10)
         # hood vents and intake slot
         hv = prism([(.10, 1.50), (.30, 1.46), (.325, 1.14), (.12, 1.16)], 'z', .7, 1.4, .02)
         for k in (hv, hv.mirrored()):
@@ -92,7 +96,7 @@ def build():
             b, _ = pocket(b, k, .03, M['gap'], T['side'])
     c.add(b)
     if hiq:
-        for tag, r, mat in ((T['rear'], .006, M['paint']), (T['front'], .006, M['paint']), (T['vent'], .005, M['plastic'])):
+        for tag, r, mat in ((T['rear'], .006, M['paint']), (T['front'], .008, M['plastic']), (T['vent'], .005, M['plastic'])):
             for P, N in cut_loops(b, tag):
                 if len(P) > 8:
                     P, N = resample(P, .035, True, N)
@@ -127,7 +131,7 @@ def build():
             c.add(fl.sym())
 
     # ── cab: painted shell, dark visor band, real glass
-    shell = cut(cab0, boolean(offset(cab0, -.028), halfspace('y', -1.02, 3), 'INTERSECT'), mat=M['interior'], tag=T['cock'])
+    shell = cut(cab0, boolean(offset(cabin, -.028), halfspace('y', -1.02, 3), 'INTERSECT'), mat=M['interior'], tag=T['cock'])
     ws = prism([(-.555, .92), (.555, .92), (.535, .36), (-.535, .36)], 'z', .6, 1.9, .05)
     dl = prism([(.735, 1.115), (.31, 1.462), (.18, 1.505), (-.26, 1.505), (-.30, 1.115)], 'x', .30, 1.2, .035)
     dl2 = prism([(-.37, 1.115), (-.37, 1.505), (-.86, 1.49), (-1.02, 1.30), (-1.02, 1.115)], 'x', .30, 1.2, .035)
@@ -194,18 +198,34 @@ def build():
     # ── face
     if midq:
         for s in (1, -1):
-            for i, x in enumerate((.285, .405, .525)):
-                c.add(box((x * s, 2.075 - .02 * i, .785), (.100, .05, .100), .012, axis='y', mat=M['chrome']))
-                c.add(box((x * s, 2.095 - .02 * i, .785), (.072, .03, .072), .014, axis='y', mat=M['e_head'] if i != 1 else M['e_drl']))
-            c.add(sweep([(.235 * s, 2.10, .845), (.585 * s, 2.045, .845)], ellipse(.006, .006, 8, 4), up=(0, 1, 0), mat=M['e_drl']))
-        c.add(box((0, 2.05, .785), (.40, .02, .13), .003, axis='y', mat=M['grille']))
+            # hex lamps: light frame, chrome bowl, projector. Same hexagon as the arches
+            for i, (x, R, yy) in enumerate(((.302, .094, 2.105), (.502, .094, 2.075))):
+                a = np.radians(np.arange(6) * 60)
+                hx = lambda r, y: np.stack([r * np.cos(a), np.full(6, y), r * np.sin(a)], -1)
+                p_ = np.array([x * s, yy, .782])
+                c.add(tube(dense2d(hx(R * .97, 0)[:, [0, 2]], .05, True, .012)[:, [0, 0, 1]] * [1, 0, 1] + p_, .0068, 8, True, M['e_drl']))
+                bw = ring_loft([hx(R * .86, .004), hx(R * .80, -.004), hx(R * .52, -.055), hx(R * .30, -.062)], closed=True, caps=False, mat=M['chrome'], smooth=20)
+                if (bw.face_normals()[:, 1]).sum() < 0: bw.flip()
+                c.add(bw.move(*p_))
+                c.add(ring_loft([hx(R * 1.12, -.070), hx(R * 1.12, -.010), hx(R * 1.06, .000), hx(R * .88, .000), hx(R * .85, -.010)], mat=M['plastic'], caps=False, smooth=20).move(*p_))
+                c.add(lathe([(0, .000), (.020, -.002), (.033, -.014), (.036, -.060)], segs(24, 8), 'y', M['e_head'], angle=50).move(*p_) if False else box(p_ + [0, -.045, 0], (.062, .05, .062), .020, axis='y', mat=M['e_head']))
+        for z in (.722, .762, .802, .842):   # slats between the lamps
+            c.add(box((0, 2.095, z), (.372, .040, .017), .006, axis='x', mat=M['plastic']))
+        c.add(box((0, 2.055, .782), (1.20, .02, .20), .003, axis='y', mat=M['grille']))
+        c.add(box((0, 2.118, .782), (.115, .016, .036), .010, axis='y', mat=M['accent']))
         # skid plate, bull bar, hooks
     sk = [(0, 2.34), (.40, 2.32), (.60, 2.18), (.66, 1.95), (0, 1.95)]
-    c.add(ring_loft([[(-.62, 2.02, .64), (.62, 2.02, .64), (.62, 2.02, .50), (-.62, 2.02, .50)], [(-.62, 2.26, .645), (.62, 2.26, .645), (.60, 2.24, .52), (-.60, 2.24, .52)], [(-.56, 2.31, .63), (.56, 2.31, .63), (.54, 2.29, .54), (-.54, 2.29, .54)]], mat=M['carbonsat'], smooth=20))
+    c.add(ring_loft([[(-.62, 2.02, .64), (.62, 2.02, .64), (.62, 2.02, .50), (-.62, 2.02, .50)], [(-.62, 2.26, .645), (.62, 2.26, .645), (.60, 2.24, .52), (-.60, 2.24, .52)], [(-.56, 2.31, .63), (.56, 2.31, .63), (.54, 2.29, .54), (-.54, 2.29, .54)]], mat=M['plastic'], smooth=20))
+    if midq:   # moulded ribs and vent slots in the bumper
+        for i in range(-4, 5):
+            if i in (-3, 3): continue
+            c.add(box((i * .118, 2.292, .583), (.030, .035, .062), .008, axis='y', mat=M['plastic']))
+        for s in (1, -1):
+            c.add(box((.545 * s, 2.262, .590), (.090, .05, .050), .012, axis='y', mat=M['e_drl']))
     c.add(ring_loft([[(-.52, 2.27, .555), (.52, 2.27, .555), (.52, 2.265, .53), (-.52, 2.265, .53)], [(-.44, 1.98, .345), (.44, 1.98, .345), (.44, 1.98, .325), (-.44, 1.98, .325)], [(-.40, 1.3, .335), (.40, 1.3, .335), (.40, 1.3, .315), (-.40, 1.3, .315)]], mat=M['steel'], smooth=20))
     if midq:
         for s in (1, -1):
-            c.add(tube(catmull([(.30 * s, 2.29, .60), (.30 * s, 2.40, .60), (.30 * s, 2.41, .565), (.30 * s, 2.30, .555)], 5), .012, 8, mat=M['accent']))
+            c.add(tube(catmull([(.30 * s, 2.29, .60), (.30 * s, 2.40, .60), (.30 * s, 2.41, .565), (.30 * s, 2.30, .555)], 5), .012, 8, mat=M['steel']))
             c.add(tube(catmull([(.56 * s, 2.24, .60), (.50 * s, 2.32, .74), (.36 * s, 2.33, .79), (0, 2.34, .80)], 6), .017, 10, mat=M['dark']))
             for i in range(4 if hiq else 2):
                 y = 1.42 - i * .075 * (1 if hiq else 2)
@@ -222,7 +242,11 @@ def build():
         c.add(box((0, RY, .49), (.44, .34, .20), .05, mat=M['dark']))
 
     # ── tail
-    c.add(ring_loft([[(-.66, -1.98, .66), (.66, -1.98, .66), (.66, -1.98, .50), (-.66, -1.98, .50)], [(-.66, -2.14, .655), (.66, -2.14, .655), (.64, -2.13, .53), (-.64, -2.13, .53)], [(-.60, -2.19, .64), (.60, -2.19, .64), (.58, -2.175, .545), (-.58, -2.175, .545)]], mat=M['carbonsat'], smooth=20))
+    c.add(ring_loft([[(-.66, -1.98, .66), (.66, -1.98, .66), (.66, -1.98, .50), (-.66, -1.98, .50)], [(-.66, -2.14, .655), (.66, -2.14, .655), (.64, -2.13, .53), (-.64, -2.13, .53)], [(-.60, -2.19, .64), (.60, -2.19, .64), (.58, -2.175, .545), (-.58, -2.175, .545)]], mat=M['plastic'], smooth=20))
+    if midq:
+        for i in range(-3, 4):
+            c.add(box((i * .085, -2.180, .592), (.024, .03, .066), .008, axis='y', mat=M['plastic']))
+        c.add(box((0, -2.186, .640), (.62, .018, .012), .004, axis='x', mat=M['accent']))
     c.add(ring_loft([[(-.50, -2.15, .55), (.50, -2.15, .55), (.50, -2.145, .53), (-.50, -2.145, .53)], [(-.44, -1.80, .37), (.44, -1.80, .37), (.44, -1.80, .35), (-.44, -1.80, .35)], [(-.44, -1.2, .35), (.44, -1.2, .35), (.44, -1.2, .33), (-.44, -1.2, .33)]], mat=M['steel'], smooth=20))
     nz = []
     for i, s in enumerate((1, -1)):
@@ -244,10 +268,10 @@ def build():
         # D-pillar light blade up to the roof
         c.add(sweep([(.735 * s, -1.945, 1.10), (.655 * s, -1.945, 1.30), (.585 * s, -1.930, 1.475)], ellipse(.012, .008, 8, 4), up=(0, -1, 0), mat=M['e_tail']))
         if midq:
-            c.add(tube(catmull([(.30 * s, -2.17, .60), (.30 * s, -2.28, .60), (.30 * s, -2.29, .565), (.30 * s, -2.18, .56)], 5), .012, 8, mat=M['accent']))
+            c.add(tube(catmull([(.30 * s, -2.17, .60), (.30 * s, -2.28, .60), (.30 * s, -2.29, .565), (.30 * s, -2.18, .56)], 5), .012, 8, mat=M['steel']))
     # spare rotor
     q = K.Q
-    K.set_quality(q * .62 if q > .5 else q)
+    K.set_quality(q * .62 if q > .5 else q * .8)
     sp = wheel(.385, .20, None, 'block', 26, 'block')
     K.set_quality(q)
     m = sp['spin'].rot('z', -90).move(0, -2.135, 1.045)
@@ -276,9 +300,9 @@ def build():
 
 
 def _hub():
-    m = lathe([(0, .02), (.05, .018), (.062, .0), (.062, -.09), (0, -.09)], segs(20, 8), 'x', M['accent'])
     from parts import _fixout, _star
-    m = _fixout(m)
+    m = _fixout(lathe([(0, .012), (.030, .012), (.034, .022), (.046, .022), (.058, .0), (.058, -.09), (0, -.09)], segs(24, 8), 'x', M['dark']))
+    m = join(m, _fixout(lathe([(0, .0135), (.028, .0135), (.029, .0), (0, .0)], segs(20, 8), 'x', M['accent'])))
     pl = prism(_star(.255, .075, 3), 'x', -.05, -.015, .02, mat=M['dark'], bevel=.004)
     return join(m, pl).rot('z', -90)
 

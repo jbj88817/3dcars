@@ -61,7 +61,7 @@ const DESIGNS: Record<string, Design> = {
   },
   midnight: {
     ink: '#e8483a', num: { color: 'accent', plate: 'none' }, print: 'accent', sponsors: ['MIDNIGHT OIL', 'LUMEN & SONS', 'PELAGIC'],
-    layers: [{ dir: [0, -0.35, 1], lo: 0.2, hi: 1.25, period: 0.034, color: 1, mode: 2 }, { dir: X, lo: 0.0, hi: 0.05, color: 2, ny: [0.18, 2] }],
+    layers: [{ dir: [0.55, 0, 1], lo: 0.42, hi: 1.6, period: 0.105, duty: 0.11, color: 1 }, { dir: X, lo: 0.0, hi: 0.05, color: 2, ny: [0.18, 2] }, { dir: [0, 1, 0.1], lo: -1, hi: 0.2, color: 1 }, { dir: [0, 1, 0.1], lo: 0.222, hi: 0.236, color: 2 }],
   },
   verdigris: {
     ink: '#17302a', num: { color: 'accent', plate: 'none' }, print: 'accent', sponsors: ['FERN & FORGE', 'SOLSTICE', 'NINE MILE'],

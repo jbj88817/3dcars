@@ -86,11 +86,11 @@ def build():
             c.add(sweep([(.335 * s, .56, .502), (.50 * s, .575, .508), (.672 * s, .56, .488)], ellipse(.035, .005, 10), up=(0, 0, 1), mat=M['carbon']))
         # pod gills on the falling shoulder: these face the chase camera
         for i in range(5 if hiq else 3):
-            y = -.30 - i * (.115 if hiq else .20)
-            w = .56 - .055 * i * (1 if hiq else 1.7)
-            gk = prism([(.375, y), (w, y - .045), (w - .008, y - .085), (.375, y - .045)], 'z', .2, 1.0, .010)
-            b, _ = pocket(b, gk, .045, M['gap'], T['vent'], floor=M['e_nozzle'])
-            b, _ = pocket(b, gk.mirrored(), .045, M['gap'], T['vent'], floor=M['e_nozzle'])
+            y = -.10 - i * (.082 if hiq else .15)
+            w = .625 - .022 * i * (1 if hiq else 1.8)
+            gk = prism([(.415, y), (w, y - .050), (w - .004, y - .086), (.415, y - .036)], 'z', .45, 1.0, .010)
+            b, _ = pocket(b, gk, .030, M['gap'], T['vent'])
+            b, _ = pocket(b, gk.mirrored(), .030, M['gap'], T['vent'])
         # tail end
         b = cut(b, prism(ellipse(.185, .118, 28, 2.6) + [0, .503], 'y', -2.6, -2.22, .002), mat=M['gap'], tag=T['rear'])
         def groove(b, pts, view, closed=False, r=.05, w=.0065, d=.010):
@@ -234,18 +234,6 @@ def build():
     ph = lambda x, y, z: (x, y, z)
     c.wheels(dict(x=FX, y=FY, r=FR, w=FW, inner=(.13, FY - .02, .335), style='slick', rim='mono', pitches=36, arm_r=.010, arm_dy=.19, arm_dz=.075, damper=.075, fold=dict(x=.06, y=.25, out=.16)),
              dict(x=RX, y=RY, r=RR, w=RW, inner=(.235, RY + .02, .40), style='slick', rim='mono', pitches=38, arm_r=.012, arm_dy=.21, arm_dz=.085, damper=.12, fold=dict(x=.10, y=.30, out=.20)))
-    # tyre deflectors: thin blades that shed wake over the open wheels
-    if midq:
-        for s in (1, -1):
-            for (x, y, r, w, a0, a1) in ((FX, FY, FR, FW, 62, 142), (RX, RY, RR, RW, 58, 128)):
-                th = np.radians(np.linspace(a0, a1, 14 if hiq else 7))
-                P = np.stack([np.full(len(th), x * s), y - (r + .030) * np.cos(th), r + (r + .030) * np.sin(th)], -1)
-                N = np.stack([np.zeros(len(th)), -np.cos(th), np.sin(th)], -1)
-                hw = w * .5 + .008
-                c.add(sweep(P, [(-hw, -.012), (-hw + .010, .003), (hw - .010, .003), (hw, -.012), (hw - .004, -.014), (hw - .014, -.004), (-hw + .014, -.004), (-hw + .004, -.014)], up=N, scale=np.stack([np.interp(np.linspace(0, 1, len(th)), [0, .15, .85, 1], [.86, 1, 1, .8]), np.ones(len(th))], -1), mat=M['paint'] if r == RR else M['carbon']))
-                q = np.array([x * s - s * (w * .5 + .002), y, r])
-                top = P[len(P) // 2] + np.array([-s * (hw - .01), 0, -.004])
-                c.add(arm(q + [-.02 * s, 0, .06], top, .008, 2.4, 8))
     c.meta.update(size=[2.02, 1.12, 5.15], nozzles=[dict(p=p.tolist(), r=R, bone='petal0')], tail=[[-.66, -2.35, 1.02], [.66, -2.35, 1.02]], head=[[-.15, 2.1, .34], [.15, 2.1, .34]],
                   wing=dict(brake=58, boost=-7), flap=dict(drift=20), gravLift=.10)
     return c

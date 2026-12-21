@@ -66,6 +66,10 @@ def build():
     bl = body_loft()
     b0 = bl.mesh(M['paint'], ang=13, length=.12)
     cab0 = cabin_loft().mesh(M['paint'], ang=12, length=.13)
+    q = K.Q
+    K.set_quality(q * .45 if q > .5 else q * .7)
+    cabin = cabin_loft().mesh(M['paint'], ang=12, length=.13)   # coarse copy for the inside
+    K.set_quality(q)
     b = b0
     T = dict(arch=1, rear=2, intake=3, vent=4, side=5, cock=6, nose=7, dlo=8, lou=9)
     skin0 = Skin(b0)
@@ -81,7 +85,7 @@ def build():
         b = two(b, vc, mat=M['plastic'], tag=T['rear'])
         b = cut(b, prism([(-1.9, .0), (-2.02, .505), (-2.7, .535), (-2.7, 0)], 'x', -.80, .80, .03), mat=M['plastic'], tag=T['rear'])
 
-    ci = boolean(offset(cab0, -.03), halfspace('y', -.86, 3), 'INTERSECT')
+    ci = boolean(offset(cabin, -.03), halfspace('y', -.86, 3), 'INTERSECT')
     b = cut(b, ci, mat=M['interior'], tag=T['cock'])
 
     # tail panel: one wide stadium that both burners sit in
@@ -131,7 +135,7 @@ def build():
         for s, nm in ((1, 'flapR'), (-1, 'flapL')):
             q = [(.70, -1.83), (.985, -1.83), (.955, -2.09), (.70, -2.11)]
             k = prism(q, 'z', .6, 1.3, .025)
-            b, _ = pocket(b, k if s > 0 else k.mirrored(), .022, M['gap'], 0)
+            b, _ = pocket(b, k if s > 0 else k.mirrored(), .022, M['carbonsat'], 0)
             kk = prism(inset2d(np.array(q)[::-1], .004), 'z', .6, 1.3, .022)
             pat = skin_patch(b0, kk if s > 0 else kk.mirrored())
             h = skin0.hit((.84 * s, -1.83, 3), (0, 0, -1))[0]
@@ -164,7 +168,7 @@ def build():
                 c.add(bead(P, N, r, mat=mat, n=6))
 
     # ── greenhouse: painted shell with real openings, flush glass
-    shell = cut(cab0, boolean(offset(cab0, -.024), halfspace('y', -.90, 3), 'INTERSECT'), mat=M['interior'], tag=T['cock'])
+    shell = cut(cab0, boolean(offset(cabin, -.024), halfspace('y', -.90, 3), 'INTERSECT'), mat=M['interior'], tag=T['cock'])
     ws = prism([(-.52, .92), (.52, .92), (.455, .22), (.37, .06), (-.37, .06), (-.455, .22)], 'z', .4, 1.5, .05)
     sideq = [(.60, .80), (.12, 1.018), (-.20, 1.072), (-.48, 1.07), (-.78, .995), (-.66, .84)]
     dl = prism(sideq, 'x', .30, 1.2, .035)
@@ -266,11 +270,14 @@ def build():
                 c.add(sweep([(.695 * s, -2.225, z), (.80 * s, -2.215, z), (.872 * s, -2.195, z)], ellipse(.0075, .010, 8, 3), up=(0, -1, 0), mat=M['e_tail'] if k == 1 else M['e_brake']))
     # valance and diffuser
     if midq:
-        c.add(box((0, -2.10, .45), (1.16, .16, .10), .03, axis='x', mat=M['carbon']))
-        c.add(box((0, -2.185, .455), (.09, .02, .035), .008, axis='y', mat=M['e_tail2']))
-    c.add(diffuser(-1.50, -2.42, .115, .40, .60, 6 if hiq else 3, M['carbon']))
-    for s in (1, -1):
-        c.add(airfoil_plate([(-1.70, .11), (-1.86, .46), (-2.30, .50), (-2.44, .44), (-2.40, .17), (-2.22, .11)], 'x', .016, .03).move(.615 * s, 0, 0))
+        c.add(box((0, -2.14, .49), (1.30, .20, .07), .025, axis='x', mat=M['carbon']))
+        c.add(box((0, -2.245, .492), (.09, .02, .030), .008, axis='y', mat=M['e_tail2']))
+    c.add(diffuser(-1.42, -2.36, .115, .455, .60, 7 if hiq else 3, M['carbon'], hw1=.80, drop=.36))
+    for s in (1, -1):   # end fences follow the fan and tuck up under the bumper
+        ep = airfoil_plate([(-1.72, .11), (-1.90, .42), (-2.02, .515), (-2.31, .535), (-2.42, .47), (-2.38, .27), (-2.20, .15)], 'x', .016, .03)
+        q = np.clip((ep.v[:, 1] + 1.42) / -.94, 0, 1)
+        ep.v[:, 0] += .615 + .205 * np.clip((q - .28) / .72, 0, 1) ** 1.3
+        c.add(ep if s > 0 else ep.mirrored())
 
     # ── active ducktail
     piv = np.array([0, -2.03, .965])
@@ -285,7 +292,7 @@ def build():
     c.wheels(dict(x=FX, y=FY, r=FR, w=FW, inner=(.40, FY, .36), style='arrow', rim='claw', pitches=34),
              dict(x=RX, y=RY, r=RR, w=RW, inner=(.36, RY, .40), style='arrow', rim='claw', pitches=36))
     c.meta.update(size=[2.17, 1.22, 4.7], nozzles=nz, tail=[[-.86, -2.24, .70], [.86, -2.24, .70]], head=[[-.7, 2.1, .52], [.7, 2.1, .52]],
-                  wing=dict(brake=48, boost=-4, rise=.10), flap=dict(drift=46), gravLift=.10)
+                  wing=dict(brake=48, boost=-4, rise=.10), flap=dict(drift=36), gravLift=.10)
     return c
 
 
