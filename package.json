@@ -6,7 +6,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "track": "node tools/track.mjs",
+    "shot": "node tools/shot.mjs",
+    "sim": "node tools/sim.mjs"
   },
   "author": "",
   "license": "ISC",

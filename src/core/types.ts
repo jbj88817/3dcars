@@ -33,7 +33,7 @@ export interface TrackZone { kind: ZoneKind; from: number; to: number; tag?: str
 export interface BoostPadDef { at: number; x: number; w?: number; len?: number }
 export interface ItemRowDef { at: number; count?: number; spread?: number; x?: number }
 export interface PhotonLineDef { from: number; to: number; count: number; x: number; x2?: number }
-/** Launches cars. `h` lip height in metres, `len` ramp length. Full width unless x/w are given. */
+/** Launches cars. `at` is the LIP (put a gap's `from` at the same value), the foot is `len` metres before it. `h` lip height in metres. Full width unless x/w are given. */
 export interface RampDef { at: number; len: number; h: number; x?: number; w?: number }
 /** Solid divider splitting the road into two lanes. */
 export interface IslandDef { from: number; to: number; x: number; w: number }
@@ -63,6 +63,19 @@ export interface TrackDef {
   music: string;
 }
 
+/** Everything on the track resolved to metres. Zones, islands: s1 > s0 always, so s1 may exceed `length` when the range wraps. */
+export interface TrackFeatures {
+  zones: { kind: ZoneKind; s0: number; s1: number; tag?: string }[];
+  /** `s` is the pad centre. */
+  boosts: { s: number; x: number; w: number; len: number }[];
+  /** s0 = foot (may be negative), s1 = lip. w is Infinity for full-width ramps. Surface height comes from `rampHeight`. */
+  ramps: { s0: number; s1: number; h: number; x: number; w: number }[];
+  /** Island noses are wedges: use `islandHalf` from sim/track.ts for the half width along the island. */
+  islands: { s0: number; s1: number; x: number; w: number }[];
+  items: { s: number; xs: number[] }[];
+  photons: { s: number; x: number }[];
+}
+
 export enum TrackFlag { Gap = 1, Grav = 2, NoRail = 4, Glass = 8, Tunnel = 16, Wet = 32 }
 
 export interface TrackFrame {
@@ -86,6 +99,8 @@ export interface TrackRuntime {
   readonly length: number;
   /** Start line position in metres. */
   readonly startS: number;
+  /** Boosts, ramps, islands, zones, items and photons in metres. */
+  readonly features: TrackFeatures;
   /** Node units → metres and back. */
   nodeToS(n: number): number;
   sToNode(s: number): number;
@@ -94,7 +109,7 @@ export interface TrackRuntime {
   frameAt(s: number, out: TrackFrame): TrackFrame;
   /** Track space → world. Optional outputs: surface normal and surface right at that lateral position. */
   toWorld(s: number, x: number, h: number, out: THREE.Vector3, normal?: THREE.Vector3, right?: THREE.Vector3): THREE.Vector3;
-  /** World → track space. Pass the last known s as a hint for a local search. */
+  /** World → track space. Pass the last known s as a hint for a local search. The returned object is reused: copy it to keep it. */
   project(p: THREE.Vector3, hintS?: number): { s: number; x: number; h: number };
   /** Racing line: lateral target and a sensible speed for a given top speed. */
   line(s: number, topSpeed: number): { x: number; speed: number };
