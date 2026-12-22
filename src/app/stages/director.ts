@@ -2,14 +2,15 @@
  * Television director for the race behind the title and the menus. It looks for the best story on the road (a jump, a slide, a fight, a boost),
  * picks a shot that suits it and the place, and cuts on the action: right after the car has whipped past, on landing, when a slide begins.
  * The subject stays right of the centre; the left third belongs to the word mark and the menu.
+ * At night the car gets two film lights from the effect-light pool, or it would be a black shape in front of the neon.
  *
- * Hook: `focusCar = director.update(dt, race, rig.state, fx)` instead of `rig.update(...)`; `director.release(camera)` when the show is over.
+ * Hook: `focusCar = director.update(dt, race, rig.state, fx)` instead of `rig.update(...)`; `director.light(race)` after the visuals (they fill the same pool); `director.release(camera)` when the show is over.
  */
 import * as THREE from 'three';
 import { TrackFlag, type CameraRigState, type FrameFx, type Quality, type RenderEngine, type TrackFrame } from '../../core/types';
 import { clamp, clamp01, createRng, damp, lerp, smoothstep } from '../../core/math';
 import type { Race } from '../../sim/race';
-import { shiftLens } from './common';
+import { fxLights, shiftLens } from './common';
 import type { TrackRuntimeEx } from '../../sim/track';
 import type { Car } from '../../sim/vehicle';
 
@@ -62,7 +63,7 @@ export class Director {
   /** Force one kind of shot (screenshots). */
   only: string | null = null;
   private live: Live | null = null; private rng; private recent: string[] = []; private side: 1 | -1 = 1; private up = new THREE.Vector3(0, 1, 0); private aim = new THREE.Vector3(); private aimV = new THREE.Vector3(); private t = 0; private f: TrackFrame; private gaps: { s0: number; s1: number }[];
-  private dist = 0; private lat = 0; private wasDrift: number[] = []; private shown = -1;
+  private dist = 0; private lat = 0; private lift = 0; private wasDrift: number[] = []; private shown = -1;
   constructor(private track: TrackRuntimeEx, private engine: RenderEngine, private quality: Quality, seed = 1) { this.rng = createRng(seed); this.f = track.makeFrame(); this.gaps = track.features.zones.filter((z) => z.kind === 'gap'); }
 
   /** Shift of the picture: subject at 64 % of the width and a little above the middle on wide windows (the word mark lies below), centred on tall ones. */
@@ -115,6 +116,21 @@ export class Director {
     return true;
   }
 
+  /** How much higher a low camera has to be so that no crest or bank hides the car (metres at the camera). */
+  private rise(s1: number, cam: THREE.Vector3, s0: number, car: THREE.Vector3): number {
+    const { track } = this, d = track.delta(s0, s1); let up = 0;
+    for (let i = 2; i <= 10; i++) { const u = i / 10, s = s0 + d * u; if (track.flagsAt(s) & TrackFlag.Gap) continue; track.frameAt(s, this.f); up = Math.max(up, (0.42 - d3.copy(car).lerp(cam, u).sub(this.f.pos).dot(this.f.u)) / u); }
+    return Math.min(up, 6);
+  }
+
+  /** Key and rim light on the hero car in the dark. Takes the two weakest slots of the pool, no shader variant and no new light. */
+  light(race: Race) {
+    const L = this.live, pool = fxLights(this.engine), dark = (this.engine as unknown as { darkness?: number }).darkness ?? 0; if (!L || dark < 0.05 || pool.length < 4) return;
+    const c = race.cars[L.story.car], sd = L.side, key = pool[pool.length - 2], rim = pool[pool.length - 1]; d3.set(0, 0, 1).applyQuaternion(c.quat); n.set(0, 1, 0).applyQuaternion(c.quat); r.crossVectors(d3, n); this.track.frameAt(c.view.s, this.f); const q = r.dot(this.f.r) < 0 ? -sd : sd, k = d3.dot(this.f.t) < 0 ? -1 : 1;
+    key.pos.copy(c.pos).addScaledVector(r, q * 3.0).addScaledVector(n, 4.4).addScaledVector(d3, k * 2.2); key.color.setRGB(0.86, 0.93, 1); key.radius = 10; key.intensity = 38 * dark;
+    rim.pos.copy(c.pos).addScaledVector(r, -q * 3.4).addScaledVector(n, 3.0).addScaledVector(d3, -k * 3.2); rim.color.setRGB(1, 0.72, 0.46); rim.radius = 9.5; rim.intensity = 30 * dark;
+  }
+
   /** Something worth cutting to happens right now. */
   private action(race: Race): boolean {
     let hit = false; for (let i = 0; i < race.cars.length; i++) { const c = race.cars[i]; if (c.drift && !this.wasDrift[i] && c.rank <= 5 && i !== this.shown) hit = true; this.wasDrift[i] = c.drift; if (c.rank <= 4) for (const z of this.gaps) { const g = this.track.delta(c.view.s, z.s0); if (g > c.V * 0.22 && g < c.V * 0.35) hit = true; } } return hit;
@@ -148,7 +164,9 @@ export class Director {
       this.lat = fresh ? v.x : this.lat + (v.x - this.lat) * damp(7, dt); const s = v.s - Math.cos(ang) * D; let x = this.lat + Math.sin(ang) * D, h = p.h + (def.id === 'fly' ? v.h : Math.max(0, v.h) * 0.75) + track.rampHeight(s, x) * (def.id === 'fly' ? 0 : 1);
       // the road is only so wide: near a barrier the camera rises over it instead of being pushed into the car
       if (!tube) { const half = track.widthAt(s) / 2, over = Math.abs(x) - (half - 0.7); if (over > 0) { if (def.id === 'fly') x = clamp(x, 0.8 - half, half - 0.8); else if (p.h > 6) x = clamp(x, -half - 2, half + 2); else { x = Math.sign(x) * (half - 0.7 + Math.min(1.1, over * 0.4)); h += smoothstep(0, 1.6, over) * 1.0; } } }
-      track.toWorld(s, x, h, a, n, r); if (fresh) { cam.position.copy(a); this.up.copy(n); } else cam.position.copy(a);
+      track.toWorld(s, x, h, a, n, r);
+      if (!tube && def.id !== 'fly' && p.h < 6) { const need = this.rise(s, a, v.s, b); this.lift = fresh ? need : this.lift + (need - this.lift) * damp(need > this.lift ? 12 : 1.6, dt); if (this.lift > 0.01) a.addScaledVector(n, this.lift); } else this.lift = 0;
+      if (fresh) { cam.position.copy(a); this.up.copy(n); } else cam.position.copy(a);
       this.up.lerp(n, fresh ? 1 : damp(9, dt)).normalize(); d3.copy(this.up); if (n.y > 0.75) d3.lerp(UP, 0.5).normalize(); cam.up.copy(d3);
       // look a little along the road so the car has room to drive into
       if (p.aim) { track.toWorld(v.s + p.aim, v.x, v.h + 0.6, r); b.lerp(r, 0.85); } cam.lookAt(b); cam.rotateZ(this.wob(1, 0.8, L.seed) * 0.014 - (c.latG / c.p.lat) * 0.03 * Math.cos(ang)); const k = smoothstep(0.7, 1.1, v.V / c.p.top) * 0.0014 + c.boostVis * 0.002; cam.rotateX(this.wob(2, 31, 0) * k); cam.rotateY(this.wob(3, 27, 0) * k); const near = clamp(D / Math.max(2, cam.position.distanceTo(c.pos)), 1, 1.55); fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad((p.fov + c.boostVis * 4) / 2)) * near)); // squeezed against a barrier: a wider lens keeps the whole car in the picture
