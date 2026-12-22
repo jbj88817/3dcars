@@ -35,8 +35,9 @@ S.track('piano', 'base', -21.5, duck=.2, sends={'cosmos': -9, 'plate': -13}, cha
 S.track('clap', 'drive', -19.6, sends={'plate': -12, 'room': -14}, chain=lambda x: eq(x, ('peak', 220, 2.5, 1), ('peak', 2000, 1.5, 1)))
 S.track('hats', 'drive', -27.5, sends={'room': -18}, chain=lambda x: eq(x, ('hp', 4500, 2)))
 S.track('ohat', 'drive', -25.0, duck=.4, chain=lambda x: eq(x, ('hp', 3800, 2)))
-S.track('saws', 'drive', -18.8, duck=.62, width=1.25, sends={'plate': -13, 'cosmos': -15}, chain=lambda x: eq(compress(x, -20, 2.5, .01, .1), ('hp', 170, 2), ('peak', 320, -2, 1), ('peak', 3500, 1.5, .8), ('hs', 9000, 2)))
-S.track('lead', 'drive', -15.8, duck=.25, width=1.1, sends={'plate': -12, 'dot': -11, 'cosmos': -14}, chain=lambda x: eq(compress(x, -20, 2.5, .008, .1), ('hp', 300, 2), ('peak', 800, -1.5, 1), ('peak', 3200, 2.5, .9), ('hs', 9000, 1.5)))
+S.track('saws', 'drive', -19.4, duck=.62, width=1.25, sends={'plate': -13, 'cosmos': -15}, chain=lambda x: eq(compress(x, -20, 2.5, .01, .1), ('hp', 170, 2), ('peak', 320, -2, 1), ('peak', 3500, 1.5, .8), ('hs', 9000, 2)))
+S.track('lead', 'drive', -14.9, duck=.25, width=1.1, sends={'plate': -12, 'dot': -11, 'cosmos': -14}, chain=lambda x: eq(compress(x, -20, 2.5, .008, .1), ('hp', 300, 2), ('peak', 800, -1.5, 1), ('peak', 3200, 2.5, .9), ('hs', 9000, 1.5)))
+S.track('riff', 'drive', -20.5, duck=.3, sends={'dot': -9, 'plate': -13, 'cosmos': -14}, chain=lambda x: svf(eq(x, ('hp', 280, 2), ('peak', 3000, 2, 1)), S.curve([(0, 900), (4, 1100), (12, 5000), (19.9, 9000), (68, 9000)]), .9))
 S.track('growl', 'drive', -19.5, duck=.55, mono_below=250, sends={'room': -14, 'plate': -18}, chain=lambda x: eq(x, ('hp', 90, 2), ('peak', 2000, 1.5, 1)))
 S.track('strings', 'drive', -22.5, duck=.45, width=1.2, sends={'cosmos': -8}, chain=lambda x: eq(x, ('hp', 260, 2), ('hs', 7000, 1)))
 S.track('snare', 'drive', -22.0, sends={'plate': -9})
@@ -139,8 +140,17 @@ hook1 = mel("""D5:3 G5:3 Bb5!:4 A5:4 G5:2 | G5:6 F5:2 D5:4 Bb4:4 | D5:3 F5:3 D6!
                D5:3 G5:3 Bb5!:4 A5:4 G5:2 | Bb5:6 D6:2 G5:8 | Eb6!:6 D6:2 C6:4 G5:4 | A5:6 F#5:2 A5:4 D6:4""")
 hook2 = mel("""D5:3 G5:3 Bb5!:4 A5:4 G5:2 | G5:6 Bb5:2 D6:4 Eb6:4 | D6:3 Bb5:3 F6!:4 D6:4 Bb5:2 | C6:6 A5:2 C6:4 F6:4 |
                G6!:6 F6:2 D6:4 Bb5:4 | Bb5:6 D6:2 G5:4 Bb5:4 | Eb6:6 D6:2 C6:4 G5:4 | A5:4 G5:4 F#5:4 A5:4""")
-hook3 = mel("""Bb5:3 D6:3 G6!:4 F6:4 D6:2 | C6:6 A5:2 C6:4 F6:4 | D6:3 G6:3 Bb6!:4 A6:4 G6:2 | F6:6 D6:2 Bb5:8 |
+hook3 = mel("""Bb5:3 D6:3 G6!:4 F6:4 D6:2 | C6:6 A5:2 C6:4 F5:4 | D5:3 G5:3 Bb5!:4 A5:4 G5:2 | F5:6 D5:2 Bb5:8 |
                Bb5:3 D6:3 G6!:4 F6:4 Eb6:2 | F6:6 C6:2 A5:4 C6:4 | Eb6:6 C6:2 G5:4 C6:4 | D6:4 G5:4 F#5:4 _:4""")
+# opening riff: the motif broken into syncopated plucks, a promise of the drop
+riff1 = mel("""D5:3 G5:3 Bb5:2 _:2 A5:3 G5:3 | _:4 F5:2 G5:2 D5:4 _:4 | D5:3 G5:3 Bb5:2 _:2 D6:3 Bb5:3 | _:4 A5:2 Bb5:2 G5:4 _:4 |
+               C5:3 Eb5:3 G5:2 _:2 F5:3 Eb5:3 | _:4 D5:2 Eb5:2 C5:4 _:4 | D5:3 G5:3 A5:2 _:2 C6:3 A5:3 | F#5:4 A5:4 D6:4 _:4""")
+riff2 = mel("""D5:3 G5:3 Bb5:2 _:2 A5:3 G5:3 | _:4 F5:2 G5:2 D5:4 _:4 | D5:3 G5:3 Bb5:2 _:2 D6:3 Bb5:3 | _:4 A5:2 Bb5:2 G5:4 _:4 |
+               C5:3 Eb5:3 Ab5:2 _:2 G5:3 Eb5:3 | _:4 C5:2 Eb5:2 G5:4 _:4 | D5:3 G5:3 A5:2 _:2 C6:3 A5:3 | F#5:4 A5:4 D6:4 _:4""")
+PR = lambda m, d, v, g, k: pluck(m, .2, v, 6500, .075, 12, k % 4, 'saw', 5, .3, r=.12, width=.9)
+S.line('riff', A, riff1, PR, .8, human=1.5, register='riff')
+S.line('riff', A2, riff2, PR, 1, human=1.5, register='riff')
+
 def SL(m, d, v, g, k):
     x = ssaw(m, d, v, 19, 7, 9500, .004, .14, k)
     y = st(soft_lead(m, d, v, None, shape='square', fc=5200, det=5, vib=10)) * .45
@@ -215,7 +225,7 @@ S.put('fx', BR, 0, boom(39, 3.2), gain=.9)
 S.put('fx', BR, 0, downer(3.4, 2), gain=.7)
 S.put('fx', D3, 0, boom(39, 2.2), gain=.9)
 S.put('fx', E, 0, boom(49, 1.6), gain=.7)
-S.master_eq = [('hp', 27, 2)]
+S.master_eq = [('hp', 27, 2), ('peak', 49, -3, 1.6)]
 
 if __name__ == '__main__':
     S.mix()

@@ -226,7 +226,7 @@ S.put_end('kfx', END, 0, rev_cym(S.bar, 1), gain=.8)
 S.put('fx', D, 0, downer(3.2, 3), gain=.8)
 S.put('fx', C1, 0, boom(49, 1.6), gain=.7)
 S.put('fx', C3, 0, boom(49, 1.6), gain=.7)
-S.master_eq = [('hp', 28, 2)]
+S.master_eq = [('hp', 28, 2), ('peak', 49, -2.2, 1.6)]
 
 if __name__ == '__main__':
     S.mix()

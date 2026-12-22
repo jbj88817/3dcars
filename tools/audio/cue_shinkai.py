@@ -38,7 +38,8 @@ S.track('koto2', 'drive', -22.5, width=1.25, sends={'dot': -9, 'alley': -10}, ch
 S.track('perc', 'drive', -26.5, sends={'room': -8, 'dot': -16})
 S.track('fx', 'drive', -24.0, sends={'alley': -9})
 
-S.track('neuro', 'peak', -19.0, duck=.4, mono_below=220, sends={'room': -17, 'plate': -20}, chain=lambda x: eq(compress(x, -18, 3, .004, .06), ('hp', 110, 2), ('peak', 420, -1.5, 1), ('peak', 2400, 1.5, 1)))
+S.track('neuro', 'drive', -19.2, duck=.4, mono_below=220, sends={'room': -17, 'plate': -20}, chain=lambda x: eq(compress(x, -18, 3, .004, .06), ('hp', 110, 2), ('peak', 420, -1.5, 1), ('peak', 2400, 1.5, 1)))
+S.track('neuro2', 'peak', -23.0, duck=.4, width=1.4, sends={'plate': -15, 'dot': -17}, chain=lambda x: eq(x, ('hp', 500, 2), ('peak', 3000, 2, 1)))
 S.track('lead', 'peak', -21.0, duck=.12, width=1.2, sends={'plate': -11, 'dot': -11}, chain=lambda x: chorus(eq(x, ('hp', 320, 2), ('peak', 2800, 2, 1)), phase=S.lfo(.75), mix=.45))
 S.track('stab', 'peak', -23.0, duck=.2, sends={'dot': -8, 'alley': -10}, chain=lambda x: eq(x, ('hp', 260, 2), ('peak', 2500, 2, 1)))
 S.track('snare2', 'peak', -25.0, sends={'plate': -9})
@@ -123,6 +124,8 @@ def play_riff(bars, riff, tr='neuro'):
             d = l * S.st * .92
             x = S.get(('n', m, l, sh, i % 3), lambda: neuro(m, d, .95, sh, i % 3, 172 / 60 * (4 if b % 2 else 3)))
             S.put(tr, b, s, x)
+            up = {'wow': 'yoi', 'yoi': 'wow', 'down': 'wow', 'trill': 'trill', 'stab': 'stab'}[sh]
+            S.put('neuro2', b, s, S.get(('n2', m, l, sh), lambda: neuro(m + 12, d, .9, up, 7, 172 / 60 * 6)), pan_=.3 if s % 2 else -.3)
             S.put('sub', b, s, S.get(('ns', m, l), lambda: sub(m - 12, d, .92, 1.4, None, r=.02)), .9)
             y = S.get(('nr', m, l), lambda: reese(m, d, .8, 18, 1500, mv(d, .2, .9), 4, 3.0, .004, .02))
             S.put('reese', b, s, y, .85)
@@ -161,6 +164,12 @@ def kt(m, d, v, g, k):
     long = d > .4
     return koto(m, max(.22, d), v, k % 4, vib=.13 if long else 0)
 S.line('koto', A, hookA, kt, human=2.5, register='kotoA')
+# a bass koto an octave below gives the line a body
+low = lambda h: [(s, l, m - 12, v * .8, None) for s, l, m, v, g in h if l >= 3]
+S.line('koto', A, low(hookA), kt, .42, human=4, late=5)
+S.line('koto', B, low(hookB), kt, .42, human=4, late=5)
+S.line('koto', K, low(hookK), kt, .5, human=5, late=5)
+S.line('koto', F, [n for n in low(hookB) if n[0] < 96], kt, .42, human=4, late=5)
 S.line('koto', B, hookB, kt, .95, human=2.5, register='kotoB')
 S.line('koto', K, hookK, kt, 1.1, human=4, register='kotoK')
 S.line('koto', F, [(s, l, m - (1 if 96 <= s < 112 and m % 12 == 7 else 0), v, g) for s, l, m, v, g in hookB if s < 7 * 16] + [(7 * 16 + s, l, m, v, g) for s, l, m, v, g in mel('C6:4 Bb5:4 G5:4 E5:4')], kt, 1, human=2.5)

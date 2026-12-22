@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 WORK, OUT = ROOT / 'shots/audio', ROOT / 'public/assets/audio'
 CUES = ['meridian', 'shinkai', 'perihelion', 'title', 'garage', 'results', 'podium']
-RATE = {'base': 74, 'drive': 72, 'peak': 56, 'full': 80, 'sfx': 88}
+RATE = {'base': 72, 'drive': 72, 'peak': 52, 'full': 78, 'sfx': 84}
 CLIMAX = {'meridian': 'C1', 'shinkai': 'neuro', 'perihelion': 'drop'}
 PC = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 
