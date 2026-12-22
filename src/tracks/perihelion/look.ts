@@ -15,4 +15,5 @@ export const look: Look = {
 export const road: RoadStyle = {
   kind: 'hardlight', base: '#78746f', line: '#f4efe4', edge: '#3a9dff', edgeEmissive: 2.6, kerbA: '#e2401f', kerbB: '#efe8da',
   roughness: 0.24, wetness: 0, rail: 'light', railColor: '#d9b26a',
+  boards: false, // its own gold signs stand in every bend (world.ts)
 };

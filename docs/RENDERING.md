@@ -148,6 +148,7 @@ URL options are listed at the top of `preview/main.ts`. All scripts are in `src/
 | `shot.mjs out.png "look=day&s=560"` | screenshot, `--batch file.json` for many |
 | `trackperf.mjs --tracks shinkai --parts 1` | whole-frame cost at the heaviest places of the real tracks; `--also shinkai:3670` adds places, `--screens garage,title,podium` measures the other scenes, `--params "mode=versus&demo=0"` split screen |
 | `race.mjs --tracks shinkai` | a real race with every item in use: late shaders, slow frames and whether another program was on the GPU just then; `--repeat 3` compares identical races step by step |
+| `signs.mjs --shots shots/render/signs` | do the red chevron boards point into the bend? Reads the pixels of every board; a track with its own signs sets `boards: false` in its `RoadStyle` |
 | `perf.mjs "look=night&s=640" 1920 1080` | frame time and what each part costs, in the preview |
 | `hitch.mjs` | shaders compiled after warmup, slow frames |
 | `alloc.mjs` | garbage per frame by file and function |

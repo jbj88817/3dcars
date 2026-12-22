@@ -317,16 +317,16 @@ export class Road implements RoadView {
       for (const e of [0, 1]) { base = pos.length / 3; const hw = islandHalf(is, 1e-3); for (const h of [0, H]) for (const sd of e ? [1, -1] : [-1, 1]) vert(e ? is.s1 : is.s0, is.x + sd * hw * 0.95, h, 0, 0, e ? 1 : -1, [sd * hw, h, hw, len], [2, 0, 1, 0]); grid(2, 2, base); }
     }
     // chevron boards on the outside of tight bends, from the braking zone to the apex
-    if (this.style.rail !== 'none') {
+    if (this.style.rail !== 'none' && this.style.boards !== false) {
       const STEP = 3.4, n = Math.floor(L / STEP); let cool = 0;
       for (let i = 0; i < n; i++) {
         const s = i * STEP; let k = 0; for (let j = 0; j <= 9; j++) { const q = T.frameAt(s + j * 4, fr).kappa; if (Math.abs(q) > Math.abs(k)) k = q; }
         T.frameAt(s, fr); const fl = fr.flags;
         if (Math.abs(k) < 0.0095 || fl & (TrackFlag.Gap | TrackFlag.NoRail | TrackFlag.Grav) || Math.abs(fr.curl) * fr.width > 0.6) { cool = 0; continue; }
         cool++; if (cool > 16) continue;
-        const sd = k > 0 ? -1 : 1, W = 2.7, H = 1.05, y0 = 1.42, base = pos.length / 3, dir = sd; // turning right: the board is on the left and points right
+        const sd = k > 0 ? -1 : 1, W = 2.7, H = 1.05, y0 = 1.42, base = pos.length / 3; // turning right: the board is on the left and points right. Seen from the road that is along the road on both sides; u runs along it on the left, against it on the right
         const lean = 0.10, hw = fr.width / 2 + 0.44;
-        for (const v of [0, 1]) for (const u of [0, 1]) vert(s + (sd > 0 ? 1 - u : u) * W - W / 2, sd * (hw + lean * v), y0 + v * H, -sd, 0.1, 0, [(u - 0.5) * W, (v - 0.5) * H, W, H], [3, dir > 0 ? -1 : 1, 0, 0]);
+        for (const v of [0, 1]) for (const u of [0, 1]) vert(s + (sd > 0 ? 1 - u : u) * W - W / 2, sd * (hw + lean * v), y0 + v * H, -sd, 0.1, 0, [(u - 0.5) * W, (v - 0.5) * H, W, H], [3, -sd, 0, 0]);
         idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
         const b2 = pos.length / 3; for (const v of [0, 1]) for (const u of [0, 1]) vert(s + (sd > 0 ? u : 1 - u) * W - W / 2, sd * (hw + lean * v + 0.06), y0 + v * H, sd, 0, 0, [(u - 0.5) * W, (v - 0.5) * H, W, H], [3, 1, 0, 1]);
         idx.push(b2, b2 + 1, b2 + 2, b2 + 1, b2 + 3, b2 + 2);

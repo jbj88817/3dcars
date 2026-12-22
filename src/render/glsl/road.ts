@@ -350,8 +350,8 @@ void main() {
     float pd = (0.5 - abs(fract(vUvm.x / 4.0) - 0.5)) * 4.0; s.albedo *= 1.0 - 0.7 * agLine(pd, 0.015, fwidth(vUvm.x));
     s.emissive = uEdge * uStyle.x * side * 1.2 + uKerbA * st * nose * 0.55 * (0.6 + 0.4 * sin(agTime.x * 9.0));
   } else { // chevron board
-    vec2 q = p / sz; float e = min(0.5 * sz.x - abs(p.x), 0.5 * sz.y - abs(p.y)); float dir = side;
-    float y = p.x * dir - abs(p.y) * 0.62, f = y / 0.95, d = abs(fract(f) - 0.5) * 0.95, c = clamp((0.21 - d) / max(fwidth(y), 1e-4) + 0.5, 0.0, 1.0);
+    vec2 q = p / sz; float e = min(0.5 * sz.x - abs(p.x), 0.5 * sz.y - abs(p.y)); float dir = side; // the tips point towards p.x * dir, the light runs the same way
+    float y = p.x * dir + abs(p.y) * 0.62, f = y / 0.95, d = abs(fract(f) - 0.5) * 0.95, c = clamp((0.21 - d) / max(fwidth(y), 1e-4) + 0.5, 0.0, 1.0);
     float led = 0.75 + 0.25 * smoothstep(0.3, 0.7, dist / 40.0), blink = 0.30 + 0.95 * pow(0.5 + 0.5 * sin(floor(f) * 1.1 - agTime.x * 11.0), 2.0);
     vec2 g = abs(fract(p / 0.055) - 0.5); float dots = mix(smoothstep(0.42, 0.25, length(g)), 0.6, smoothstep(0.02, 0.06, fwidth(p.x)));
     s.albedo = vec3(0.015); s.rough = 0.3; s.gloss = 0.0; s.emissive = uKerbA * c * dots * blink * 6.5 * led * step(0.07, e) + uKerbA * agLine(e - 0.03, 0.02, fwidth(e)) * 0.8;

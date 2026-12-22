@@ -246,7 +246,7 @@ void main() {
   if (iK.x <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 R = cross(iF.xyz, iU.xyz), l = position, ext = vec3(iC.w, iU.w, iF.w); vL = l; float kind = iP.w;
   if (kind > 0.5) { float tail = smoothstep(-0.2, 1.0, l.z); float n = agNoise(vec3(l.xy * 2.2, l.z * 1.6 - agTime.x * 7.0)); l *= 1.0 + (0.10 + 0.35 * tail) * n; l.z *= 1.0 + 0.9 * tail; }
-  else { float g = iK.w; l *= 1.0 + g * (0.35 + 0.9 * aIds.x); }
+  else { float g = 1.0 - (1.0 - iK.w) * (1.0 - iK.w); l *= 1.0 + g * (0.9 + 0.9 * aIds.x); l.y += g * 0.5; } // breaking: outwards at once, slowing down
   vN = normalize(R * l.x / ext.x + iU.xyz * l.y / ext.y - iF.xyz * l.z / ext.z);
   vec3 p = iP.xyz + R * l.x * ext.x + iU.xyz * l.y * ext.y - iF.xyz * l.z * ext.z;
   vHit = iH.w < 1.0 ? acos(clamp(dot(normalize(position), normalize(iH.xyz + 1e-4)), -1.0, 1.0)) : 9.0;
@@ -274,7 +274,10 @@ void main() {
   if (vK.w < 1.0) { float r = vK.w * 4.2; rip = exp(-agSq((vHit - r) * 2.6)) * (1.0 - vK.w) * 5.0 + exp(-vHit * 2.5) * exp(-vK.w * 5.0) * 9.0; }
   float cell = 0.03 + 0.10 * tw * step(0.72, id) + rip * (0.25 + 0.5 * id); vec3 col = vC.rgb;
   float i = fr * 0.95 + line * (0.12 + 0.85 * fr + rip * 1.2) + inner * 0.05 * fr + cell * 0.55 + scan * (0.6 + 2.0 * line);
-  i *= grow * near; if (burst > 0.0) i = (line * 1.6 + 0.4 + fr) * step(burst, id * 0.6 + 0.55) * (1.0 - burst) * 2.2 * near;
+  i *= grow * near; if (burst > 0.0) { // shards shrink to their middles; what lies between the lens and the car is almost clear
+    float cut = 0.04 + burst * 0.62, sh = clamp((e - cut) / fw + 0.5, 0.0, 1.0), rimS = sh * exp(-max(e - cut, 0.0) * 16.0);
+    i = (rimS * 0.95 + sh * 0.07) * step(burst, id * 0.5 + 0.5) * (1.0 - burst) * (1.0 - burst) * mix(1.0, 0.14, smoothstep(0.35, 0.8, nv)) * near;
+  }
   vec3 refl = agEnvRadiance(reflect(-V, N), 0.1) * (0.04 + 0.5 * fr) * grow * near * (1.0 - burst); vec3 c = (mix(col, vec3(1.0), clamp(rip * 0.25 + scan * 0.4, 0.0, 0.7)) * i * 1.7 * agSoft(0.15) + refl) * vC.a;
   gl_FragColor = vec4(c, clamp(0.02 + fr * 0.25 + rip * 0.05, 0.0, 0.5) * grow * near * (1.0 - burst));
 }
@@ -417,15 +420,27 @@ void main() {
   #include <skinnormal_vertex>
   #include <begin_vertex>
   #include <skinning_vertex>
-  vec4 w = modelMatrix * vec4(transformed, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * objectNormal); vY = transformed.y; gl_Position = projectionMatrix * viewMatrix * w;
+  vec4 w = modelMatrix * vec4(transformed, 1.0); vN = normalize(mat3(modelMatrix) * objectNormal); vY = transformed.y;
+  #ifdef OUTLINE
+    w.xyz += vN * max(0.012, 0.0021 * length(cameraPosition - w.xyz)); // about two pixels at any distance
+    w.xyz += normalize(w.xyz - cameraPosition) * 0.5; // further back at the same place on the screen: lines round the car, few inside it
+  #endif
+  vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
 }
 `;
+// Has to read on a pale road and on a black one: a dark see-through body inside a bright outline. Brightness counts on the screen, so it follows the exposure.
 export const HOLO_FRAG = /* glsl */`
 #include <ag_common>
 uniform vec3 uColor; uniform float uAmount; varying vec3 vN; varying vec3 vW; varying float vY;
 void main() {
-  vec3 V = normalize(cameraPosition - vW); float d = length(cameraPosition - vW), fr = pow(1.0 - abs(dot(normalize(vN), V)), 2.2), scan = 0.65 + 0.35 * sin(vY * 95.0 - agTime.x * 9.0), roll = pow(fract(vY * 0.5 - agTime.x * 0.6), 12.0);
-  float flick = 0.9 + 0.1 * sin(agTime.x * 47.0) * sin(agTime.x * 31.0); vec3 c = uColor * (0.10 + fr * 1.7 + roll * 0.6) * mix(1.0, scan, smoothstep(40.0, 5.0, d)) * flick * uAmount * smoothstep(1.5, 6.0, d);
-  gl_FragColor = vec4(agApplyFogAdd(c, vW), 0.35);
+  vec3 N = normalize(vN), V = normalize(cameraPosition - vW); float d = length(cameraPosition - vW), k = uAmount * smoothstep(1.5, 6.0, d), lum = 1.0 / max(agMisc.w, 0.05), flick = 0.93 + 0.07 * sin(agTime.x * 47.0) * sin(agTime.x * 31.0);
+  #ifdef OUTLINE
+    vec3 c = mix(uColor, vec3(1.0), 0.35) * 1.4 * flick; float a = 1.0;
+  #else
+    float fr = pow(1.0 - abs(dot(N, V)), 2.2), scan = mix(1.0, 0.65 + 0.35 * sin(vY * 95.0 - agTime.x * 9.0), smoothstep(40.0, 5.0, d)), roll = pow(fract(vY * 0.5 - agTime.x * 0.6), 12.0);
+    float a = mix(0.55, 0.9, clamp(fr * 1.5, 0.0, 1.0));
+    vec3 c = (vec3(0.010, 0.045, 0.110) * a + uColor * uColor * (0.07 * (0.5 + 0.5 * N.y) + fr * 0.75 + roll * 0.2) * scan) * flick;
+  #endif
+  gl_FragColor = vec4(agApplyFogAdd(c * lum, vW) * k, a * k);
 }
 `;

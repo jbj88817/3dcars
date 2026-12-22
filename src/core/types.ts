@@ -364,6 +364,8 @@ export interface RoadStyle {
   wetness: number;
   rail: 'glass' | 'barrier' | 'light' | 'none';
   railColor: string;
+  /** Red chevron boards on the outside of tight bends (default true). `false` when the track puts up its own signs. */
+  boards?: boolean;
 }
 
 export interface EnvContext {

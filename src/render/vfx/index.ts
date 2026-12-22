@@ -234,7 +234,7 @@ export class Vfx implements VfxSystem {
     if (dt > 0 && !ghost && f.dist < 170) this.emit(i, c, f, tier, drifting, over);
     // ── shield, comet ──
     const on = c.shieldTime > 0; if (on) { if (!f.shieldOn) { f.shieldOn = true; f.shield = 0; f.burst = 0; } f.shield = Math.min(1, f.shield + dt * 2.2); } else if (f.shieldOn) { f.shieldOn = false; if (f.burst === 0) f.burst = 0.001; }
-    if (f.burst > 0) { f.burst += dt * 1.9; if (f.burst >= 1) { f.burst = 0; f.shield = 0; } } f.hitAge += dt * 1.4;
+    if (f.burst > 0) { f.burst += dt * 3.2; if (f.burst >= 1) { f.burst = 0; f.shield = 0; } } f.hitAge += dt * 1.4;
     if (on || f.burst > 0) { const blink = on && c.shieldTime < 1.4 ? 0.55 + 0.45 * Math.sin(t * 26) : 1; this.shell(f, c, 0, 0.42 * blink, 0.80 * blink, 1.0 * blink, f.shield, f.burst, 1.42, 0.98, 2.85, 0.5); if (on) this.light(c.pos, f.up, 0.8, 0.35, 0.7, 1.0, 5, 8); }
     f.comet += ((c.cometTime > 0.15 ? 1 : 0) - f.comet) * (1 - Math.exp(-dt / 0.12)); if (f.comet > 0.02) { this.shell(f, c, 1, 1, 0.5, 0.15, f.comet, 0, 1.45, 1.05, 2.9, 0.45); this.light(c.pos, f.up, 1.2, 1.0, 0.45, 0.12, 11 * f.comet, 16); }
     // ── persistent lights ──
@@ -357,17 +357,20 @@ export function createHologramMaterial(color: THREE.ColorRepresentation = '#8fd0
 
 /**
  * Turns a whole car into a hologram (ghost car). A depth-only copy of every mesh is drawn first, so exactly one layer of light
- * shows however complex the model is, and motion blur knows where the car is. Also pass the object to `engine.setMovers`, or it
- * is blurred like the road behind it. Returns the materials to dispose.
+ * shows however complex the model is, and motion blur knows where the car is. A blown-up copy of the back faces then leaves an
+ * outline round the whole car. Also pass the object to `engine.setMovers`, or it is blurred like the road behind it. Returns the
+ * materials to dispose; all share one `uAmount`.
  */
 export function makeHologram(root: THREE.Object3D, color: THREE.ColorRepresentation = '#8fd0ff', amount = 1): THREE.Material[] {
   const holo = createHologramMaterial(color, amount), depth = new THREE.ShaderMaterial({ name: 'hologram-depth', transparent: true, colorWrite: false, depthWrite: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2, vertexShader: G.HOLO_VERT, fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }' }) /* same vertex shader: equal depths */, list: THREE.Mesh[] = [];
+  const line = new THREE.ShaderMaterial({ ...PREMULT, name: 'hologram-line', side: THREE.BackSide, depthWrite: true, defines: { OUTLINE: 1 }, vertexShader: G.HOLO_VERT, fragmentShader: G.HOLO_FRAG, uniforms: holo.uniforms });
   root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) list.push(m); });
   for (const m of list) {
     const mat = Array.isArray(m.material) ? m.material[0] : m.material; m.castShadow = m.receiveShadow = false;
     if (mat.blending !== THREE.NormalBlending && mat.transparent) { m.layers.mask = 0; continue; } // flames and light pools: a ghost has none (hidden by layer, cars toggle `visible`)
     const pre = m.clone(false) as THREE.Mesh; pre.material = depth; pre.renderOrder = 4; pre.name = `${m.name}-depth`; m.parent!.add(pre);
+    const rim = m.clone(false) as THREE.Mesh; rim.material = line; rim.renderOrder = 4.5; rim.name = `${m.name}-line`; m.parent!.add(rim);
     m.material = holo; m.renderOrder = 5;
   }
-  return [holo, depth];
+  return [holo, depth, line];
 }
