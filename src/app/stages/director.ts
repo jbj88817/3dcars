@@ -37,7 +37,7 @@ interface ShotDef {
 const open = (q: Story, k: number) => (q.closed ? 0 : k);
 const SHOTS: ShotDef[] = [
   // beside the landing, the cars fly in overhead
-  { id: 'jump', fixed: true, score: (q) => (q.gap < q.V * 0.6 && q.gap > q.V * 0.08 && !q.grav ? 5 : 0), dur: [1.4, 5.5], hold: 0.45, span: 12, aperture: 0.10 },
+  { id: 'jump', fixed: true, score: (q) => (q.gap < q.V * 0.36 && q.gap > q.V * 0.08 && !q.grav ? 5 : 0), dur: [1.4, 5.5], hold: 0.45, span: 12, aperture: 0.10 },
   // wing to wing through the air
   { id: 'fly', score: (q) => (q.gap < q.V * 0.35 && q.gap > 3 ? 5 : 0), dur: [1.2, 3.2], path: (u) => ({ a: lerp(2.35, 1.35, smoothstep(0, 1, u)), d: lerp(12, 10.5, u), h: lerp(0.9, 1.6, u), fov: 44 }), aperture: 0.03 },
   // long lens on the edge of the road, a second car stacked behind
@@ -55,6 +55,13 @@ const SHOTS: ShotDef[] = [
   { id: 'drone', score: (q) => open(q, 1.1), dur: [3.4, 5.4], path: (u) => ({ a: Math.PI - 0.32 + 0.1 * u, d: lerp(38, 24, u), h: lerp(9, 13, u), fov: 34, aim: -7 }), aperture: 0.03 },
   { id: 'orbit', score: (q) => (q.grav ? 2.6 : 0.6), dur: [3, 4.8], path: (u) => ({ a: lerp(2.9, 0.7, smoothstep(0, 1, u)), d: 8.2, h: lerp(1.0, 2.4, u), fov: 44 }), aperture: 0.04 },
 ];
+/** The twelve pictures worth waiting for: kind of shot and the stretch of road (metres) where a cut to it pays. Chosen by eye from the reels of the finished circuits. */
+const PICKS: Record<string, [shot: string, from: number, to: number][]> = {
+  meridian: [['front', 1660, 1800], ['track', 3040, 3200], ['track', 4760, 4920]], // the pack under the skyway, the glass tunnel in the sea, palms against the sun
+  boreal: [['slide', 1680, 1800], ['flank', 2440, 2580], ['flank', 4980, 5090]], // ice cave, out through the rings, boost along the kerb
+  shinkai: [['track', 1880, 1960], ['front', 3640, 3780], ['front', 5380, 5500]], // rain under the towers, lantern street, the green arcade
+  perihelion: [['orbit', 1540, 1680], ['flank', 3300, 3440], ['front', 3780, 3910]], // up the wall, past the gas giant, the pack on the rings
+};
 const UP = new THREE.Vector3(0, 1, 0), a = new THREE.Vector3(), b = new THREE.Vector3(), n = new THREE.Vector3(), r = new THREE.Vector3(), d3 = new THREE.Vector3();
 
 export class Director {
@@ -63,8 +70,8 @@ export class Director {
   /** Force one kind of shot (screenshots). */
   only: string | null = null;
   private live: Live | null = null; private rng; private recent: string[] = []; private side: 1 | -1 = 1; private up = new THREE.Vector3(0, 1, 0); private aim = new THREE.Vector3(); private aimV = new THREE.Vector3(); private t = 0; private f: TrackFrame; private gaps: { s0: number; s1: number }[];
-  private dist = 0; private lat = 0; private lift = 0; private wasDrift: number[] = []; private shown = -1;
-  constructor(private track: TrackRuntimeEx, private engine: RenderEngine, private quality: Quality, seed = 1) { this.rng = createRng(seed); this.f = track.makeFrame(); this.gaps = track.features.zones.filter((z) => z.kind === 'gap'); }
+  private picks: (typeof PICKS)[string]; private block = 0; private lat = 0; private lift = 0; private wasDrift: number[] = []; private shown = -1;
+  constructor(private track: TrackRuntimeEx, private engine: RenderEngine, private quality: Quality, seed = 1) { this.rng = createRng(seed); this.f = track.makeFrame(); this.gaps = track.features.zones.filter((z) => z.kind === 'gap'); this.picks = PICKS[track.def.id] ?? []; }
 
   /** Shift of the picture: subject at 64 % of the width and a little above the middle on wide windows (the word mark lies below), centred on tall ones. */
   private lens(cam: THREE.PerspectiveCamera, fov: number) { const k = smoothstep(0.9, 1.6, cam.aspect); cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * Math.max(1, 1.45 / cam.aspect))); shiftLens(cam, -0.135 * k, 0.065); }
@@ -83,7 +90,7 @@ export class Director {
     const { rng, track } = this, take: { q: Story; def: ShotDef; k: number }[] = [];
     for (const i of race.order) {
       const c = race.cars[i]; if (c.respawnTime > 0 || c.stunTime > 0 || c.view.V < 25) continue; const q = this.read(i, race);
-      for (const def of SHOTS) { if (this.only && def.id !== this.only) continue; let k = def.score(q); if (k <= 0) continue; const age = this.recent.indexOf(def.id); if (age >= 0) k *= 0.12 + 0.17 * age; if (i === this.shown) k *= def.fixed ? 0.8 : 0.45; k *= 1.15 - 0.06 * c.rank; take.push({ q, def, k: k * rng.range(0.6, 1.4) }); }
+      for (const def of SHOTS) { if (this.only && def.id !== this.only) continue; let k = def.score(q); if (k <= 0) continue; const age = this.recent.indexOf(def.id); if (age >= 0) k *= 0.12 + 0.17 * age; if (i === this.shown) k *= def.fixed ? 0.8 : 0.45; k *= 1.15 - 0.06 * c.rank; for (const p of this.picks) if (p[0] === def.id && c.view.s > p[1] && c.view.s < p[2]) k = Math.max(k, def.score(q)) * 3; take.push({ q, def, k: k * rng.range(0.6, 1.4) }); }
     }
     take.sort((x, y) => y.k - x.k); if (rng() < 0.32) this.side = this.side > 0 ? -1 : 1; // mostly the same side of the road from cut to cut, so the race keeps its direction on screen
     for (const { q, def } of take) {
@@ -97,7 +104,7 @@ export class Director {
         }
         if (!ok) continue;
       }
-      this.live = L; this.shown = q.car; this.recent.unshift(def.id); this.recent.length = Math.min(5, this.recent.length); q.c.pos && this.aim.copy(q.c.pos); this.aimV.set(0, 0, 0); this.dist = 0; this.lat = v.x; (this.engine as unknown as { snapLook?: () => void }).snapLook?.(); return;
+      this.live = L; this.shown = q.car; this.recent.unshift(def.id); this.recent.length = Math.min(5, this.recent.length); q.c.pos && this.aim.copy(q.c.pos); this.aimV.set(0, 0, 0); this.lat = v.x; (this.engine as unknown as { snapLook?: () => void }).snapLook?.(); return;
     }
     if (!this.live && take.length) { const { q } = take[0], def = SHOTS.find((s) => s.id === 'track')!; this.live = { def, story: q, t: 0, dur: 3, side: 1, s: 0, x: 0, h: 0, blind: 0, passed: -1, seed: 0 }; this.shown = q.car; this.aim.copy(q.c.pos); } else if (this.live) { this.live.t = 0; this.live.dur = 1.2; }
   }
@@ -143,7 +150,9 @@ export class Director {
       const past = track.delta(L.s, v.s); if (past > 0 && L.passed < 0) L.passed = L.t; if (L.passed >= 0 && L.t > L.passed + L.def.hold!) done = true; if (L.t > L.def.dur[1] + 1.5) done = true;
       if (dt > 0 && L.def.id !== 'jump') { L.blind = this.clear(L.s, L.x, L.h, v.s, v.x) ? 0 : L.blind + dt; if (L.blind > 0.4 && L.passed < 0) done = true; }
     } else if (L.t > L.dur || (act && L.t > L.def.dur[0]) || (L.def.id === 'fly' && track.delta(L.story.land + 14, v.s) > 0)) done = true;
-    if (done) { this.cut(race); L = this.live!; c = L.story.c; v = c.view; }
+    // a rival between the lens and the subject: fine as a flash in the foreground, but the picture must not stay hidden
+    if (!L.def.fixed) { const cam = state.camera.position; d3.copy(c.pos).sub(cam); const D = d3.length(); d3.divideScalar(Math.max(D, 0.1)); let near = 0; for (const o of race.cars) if (o !== c) { a.copy(o.pos).sub(cam); const f = a.dot(d3); if (f > -1 && f < D - 2) near = Math.max(near, smoothstep(2.6, 1.0, a.addScaledVector(d3, -f).length()) * smoothstep(8, 4, f)); } this.block = near > 0.5 ? this.block + dt : 0; if (this.block > 0.55 && L.t > 1.1) done = true; }
+    if (done) { this.block = 0; this.cut(race); L = this.live!; c = L.story.c; v = c.view; }
     this.pose(L, dt, c, state.camera); state.focus.copy(c.pos).addScaledVector(n.set(0, 1, 0).applyQuaternion(c.quat), 0.5); state.speedFx = L.def.fixed ? 0 : clamp01(smoothstep(0.55, 1.1, v.V / c.p.top) * 0.35 + c.boostVis * 0.15);
     const cam = state.camera; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); fx.dof.enabled = this.quality !== 'low'; fx.dof.focusDistance = cam.position.distanceTo(state.focus); fx.dof.aperture = L.def.aperture; return L.story.car;
   }
