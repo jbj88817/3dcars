@@ -388,9 +388,9 @@ if __name__ == '__main__':
         cav = np.hypot(X - CC[0], Zz - CC[1]) < RC + 22
         near = (np.abs(f[..., 7]) < 26) | (f[..., 1] < 66) | ((f[..., 1] < 112) & (f[..., 2] > s_cave0 - 190) & (f[..., 2] < s_cave0 + 30)) | (f[..., 10] < 14) | (f[..., 9] < 14)
         return (m & near) | cav | (f[..., 10] < 3) | (f[..., 9] < 5) | ((f[..., 1] < 62 + 46 * ((f[..., 2] > s_cave0 - 170) & (f[..., 2] < s_cave0 + 20))) & (f[..., 2] > s_can0 - 30) & (f[..., 2] < s_cave0 + 20) & (f[..., 7] < 6))
-    if only in ('', 'glacier'): run('glacier', (-690, 420, -16, 214, -2130, -872), h, .85, .16, keep_g)
+    if only in ('', 'glacier'): run('glacier', (-690, 420, -16, 214, -2130, -872), h, .85, .24, keep_g)
     def keep_p(m, x0, z0, h):
         nz, nx = m.shape; x = x0 + np.arange(nx) * h; z = z0 + np.arange(nz) * h; f = FI[np.clip(((z - GZ0) / 2).round().astype(int), 0, INNER_N - 1)][:, np.clip(((x - GX0) / 2).round().astype(int), 0, INNER_N - 1)]
         return (f[..., 1] < 30) & (f[..., 2] > s_pipe0 - 40) & (f[..., 2] < s_pipe1 + 40)
     LPS = lamps(T); open(os.path.join(ROOT, 'src/tracks/boreal/lamps.ts'), 'w').write('/** Flood lamps, written by tools/blender/boreal/ice.py (their light is baked into the ice): x, y, z, strength, reach. */\nexport const LAMPS: readonly (readonly number[])[] = ' + json.dumps([[round(float(v), 2) for v in l] for l in LPS]) + ';\n')
-    if only in ('', 'pipe'): run('pipe', (840, 1470, 66, 118, -500, -336), h * .7, .85, .07, keep_p)
+    if only in ('', 'pipe'): run('pipe', (840, 1470, 66, 118, -500, -336), h * .7, .85, .10, keep_p)

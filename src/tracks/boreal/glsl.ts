@@ -61,24 +61,25 @@ IceOut iceShade(vec3 P, vec3 Ng, vec3 V, vec4 d, vec4 j, float lit, float dist) 
   vec4 p1 = texture(uIceN, uv * 0.93 + r * 0.045 + 0.13), p2 = texture(uIceN, uv.yx * 0.61 + r.yx * 0.085 + 0.53), q1 = texture(uIceB, uv * vec2(0.45, 0.8) + r * 0.07 + 0.3);
   // annual layers: long level bands, warped, some clear and dark, some full of air
   float yy = P.y + (nz.r - 0.5) * 7.0 + (b1.r - 0.5) * 1.4, band = texture(agNoiseTex, vec2(0.37, yy * 0.021)).r * 0.6 + texture(agNoiseTex, vec2(0.81, yy * 0.083)).g * 0.4;
-  float milk = smoothstep(0.40, 0.72, band + (q1.r - 0.5) * 0.35 + (q1.g - 0.5) * 0.25); milk = mix(milk, smoothstep(0.30, 0.78, fl.b * 0.80 + fm.b * 0.25), fall * 0.85);
+  float milk = smoothstep(0.40, 0.72, band + (q1.r - 0.5) * 0.20 + (q1.g - 0.5) * 0.15); milk = mix(milk, smoothstep(0.30, 0.78, fl.b * 0.80 + fm.b * 0.25), fall * 0.85);
   float back = pow(max(dot(-V, agSunDir.xyz), 0.0), 3.0); vec3 sk = agSky.rgb + AG_PI * agEnvIrradiance(vec3(0, 1, 0)) * 0.8; sk = mix(vec3(agLuma(sk)), sk, 0.45) * vec3(0.86, 1.02, 1.04);
   float edge = smoothstep(0.06, 0.50, conv), hollow = smoothstep(0.02, -0.45, conv), thin = clamp(1.0 - d.y + edge * 0.45 - hollow * 0.25 + (nz.g - 0.5) * 0.5, 0.0, 1.0 - 0.35 * fall);
   vec3 sunI = agLuma(agSunColor.rgb) * vec3(0.66, 0.84, 1.06);   // light inside the ice has lost its warmth
   float path = mix(8.6, 0.9, thin) * (1.18 - 0.55 * milk) * (0.80 + 0.22 / (0.35 + NoV));
-  vec3 arrive = sk * (0.30 + 0.75 * d.x + 1.5 * d.z * (1.0 - 0.55 * fall)) + sunI * d.z * (1.0 - 0.6 * fall) * (0.30 + 1.3 * back) * (0.35 + 0.65 * lit);
+  vec3 arrive = sk * (0.42 + 0.75 * d.x + 1.5 * d.z * (1.0 - 0.55 * fall)) + sunI * d.z * (1.0 - 0.6 * fall) * (0.30 + 1.3 * back) * (0.35 + 0.65 * lit);
   // the cathedral: daylight from its two openings, the glow of the camp on the floor
   float cv = 1.0 - smoothstep(118.0, 135.0, length((P - vec3(-250.3, 88.0, -1941.7)) * vec3(1.0, 1.1, 1.0))); vec3 camp = vec3(0.0);
   if (cv > 0.0) {
     vec3 a = vec3(-228.0, 96.0, -1935.0) - P, b = vec3(-290.0, 98.0, -1970.0) - P, f = vec3(-256.0, 70.0, -1944.0) - P; float la = dot(a, a), lb = dot(b, b), lf = dot(f, f);
     arrive += vec3(0.62, 0.92, 1.10) * cv * (2.6 * (0.45 + 0.55 * max(dot(Ng, a) / sqrt(la), 0.0)) / (1.0 + la / 2300.0) + 1.3 * (0.45 + 0.55 * max(dot(Ng, b) / sqrt(lb), 0.0)) / (1.0 + lb / 1200.0)) * (0.35 + 0.8 * thin); camp = LAMP * cv * 1.5 * (0.25 + 0.75 * max(dot(N, f) / sqrt(lf), 0.0)) / (1.0 + lf / 700.0);
   }
-  vec3 body = iceAbsorb(path) * arrive * (0.30 + 0.42 * milk + 0.18 * thin + 0.42 * fall * (0.4 + 0.6 * milk));
+  float facet = 0.78 + 0.62 * max(dot(Ng, normalize(vec3(agSunDir.x, 1.1, agSunDir.z))), 0.0) + 0.16 * max(Ng.y, 0.0); facet = mix(facet, 1.0, 0.45 * cv + 0.5 * fall);
+  vec3 body = facet * iceAbsorb(path) * arrive * (0.30 + 0.42 * milk + 0.18 * thin + 0.42 * fall * (0.4 + 0.6 * milk));
   // fracture planes flash where they face the light
   float cr = mix(0.25, 1.0, mid); vec3 fr = (p1.b * 0.30 * iceAbsorb(1.3) + p2.b * 0.20 * iceAbsorb(3.0)) * arrive * 0.6 * cr; fr += smoothstep(0.72, 0.98, p1.r) * smoothstep(0.35, 0.9, p1.g) * iceAbsorb(1.6) * arrive * 0.20;
-  fr += q1.b * iceAbsorb(2.0) * arrive * 0.30 * cr + b1.b * arrive * 0.20 * cr;
+  fr += q1.b * iceAbsorb(2.0) * arrive * 0.24 * cr + b1.b * arrive * 0.15 * cr; fr *= facet;
   // frosted skin: ledges, worn edges, drifts of rime
-  float rime = nz.r * 0.55 + b1.r * 0.45, frost = clamp(0.05 + 0.75 * smoothstep(0.10, 0.75, N.y + (rime - 0.5) * 0.9) + 0.70 * edge * smoothstep(0.30, 0.62, rime) + 0.25 * milk * smoothstep(0.35, 0.65, rime) + 0.20 * n1.b * mid + 0.22 * fall * smoothstep(0.35, 0.75, fl.b * 0.6 + fm.b * 0.4) + lit * 0.30 * smoothstep(0.30, 0.62, rime + (nz.g - 0.5) * 0.5), 0.0, 0.92);
+  float rime = nz.r * 0.55 + b1.r * 0.45, frost = clamp(0.04 + 0.80 * smoothstep(0.12, 0.62, mix(N.y, Ng.y, 0.6) + (rime - 0.5) * 0.55) + 0.70 * edge * smoothstep(0.30, 0.62, rime) + 0.25 * milk * smoothstep(0.35, 0.65, rime) + 0.20 * n1.b * mid + 0.22 * fall * smoothstep(0.35, 0.75, fl.b * 0.6 + fm.b * 0.4) + lit * 0.30 * smoothstep(0.30, 0.62, rime + (nz.g - 0.5) * 0.5), 0.0, 0.92);
   float nl = max((dot(N, agSunDir.xyz) + 0.25) / 1.25, 0.0);
   vec3 amb = (agAmbient(N) + AG_PI * agEnvIrradiance(N) * 0.8) * (0.10 + 0.90 * d.x), dif = vec3(0.70, 0.80, 0.88) / AG_PI * (agSunColor.rgb * nl * lit + amb + agFxDiffuse(P, N, 0.5));
   // sun that enters the lit skin: pale, its warmth survives only near the surface

@@ -4,8 +4,8 @@ import { assetUrl } from '../../app/loader';
 import type { EnvContext } from '../../core/types';
 import type { Land } from './land';
 
-export interface Sites { names: string[]; d: number[]; cable: number[][]; fires: number[][]; vents: number[][]; glow: number[][]; drift: number[][]; chimneys: number[][] }
-const STRIDE = 14, CELL = 420;
+export interface Sites { iceNames: string[]; ice: number[]; names: string[]; d: number[]; cable: number[][]; fires: number[][]; vents: number[][]; glow: number[][]; drift: number[][]; chimneys: number[][] }
+const STRIDE = 14, CELL = 420, DRONE_S = [60, 760, 3300, 4300, 7480] as const;
 
 const VERT = /* glsl */`
 #include <common>
@@ -101,7 +101,7 @@ export class Batch extends THREE.BatchedMesh {
 export interface Props { group: THREE.Group; sites: Sites; geo: Map<string, THREE.BufferGeometry>; mat: THREE.ShaderMaterial; update(dt: number, t: number): void; dispose(): void }
 
 export async function buildProps(ctx: EnvContext, land: Land, signs: THREE.Texture): Promise<Props> {
-  const [glb, sites] = await Promise.all([ctx.loadModel('boreal/kit.glb'), fetch(assetUrl('boreal/sites.json')).then((r) => r.json() as Promise<Sites>)]), S = ctx.shared, group = new THREE.Group(); group.name = 'borealProps';
+  const [glb, sites, serac] = await Promise.all([ctx.loadModel('boreal/kit.glb'), fetch(assetUrl('boreal/sites.json')).then((r) => r.json() as Promise<Sites>), ctx.loadModel('boreal/serac.glb')]), S = ctx.shared, group = new THREE.Group(); group.name = 'borealProps';
   const geo = new Map<string, THREE.BufferGeometry>(); glb.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const g = m.geometry; if (!(g.index!.array instanceof Uint32Array)) g.setIndex(new THREE.BufferAttribute(new Uint32Array(g.index!.array), 1)); g.computeBoundingSphere(); geo.set(m.name, g); });
   const mat = new THREE.ShaderMaterial({ name: 'borealKit', vertexShader: VERT, fragmentShader: FRAG, uniforms: { agShadow0: S.agShadow0, agShadow1: S.agShadow1, agShadow2: S.agShadow2, agEnv: S.agEnv, agEnvLod: S.agEnvLod, agNoiseTex: S.agNoiseTex, uSigns: { value: signs }, uCave: { value: new THREE.Vector4(-250.3, 88, -1941.7, 118) } } });
   const low = ctx.quality === 'low', d = sites.d, n = d.length / STRIDE, cells = new Map<string, number[]>(), rotors: number[] = [], batches: Batch[] = [];
@@ -111,6 +111,11 @@ export async function buildProps(ctx: EnvContext, land: Land, signs: THREE.Textu
     const used = [...new Set(list.map((i) => geo.get(sites.names[d[i * STRIDE]])!))], b = new Batch(list.length, used, mat); b.name = 'kit'; for (const i of list) { const o = i * STRIDE; b.put(geo.get(sites.names[d[o]])!, matrix(i, M), d[o + 11], d[o + 12], !/^(crowd|lamp|pole|sledcamp|flood|crates|fence)/.test(sites.names[d[o]])); }
     b.seal(); b.castShadow = true; if (low) b.tiny = 0.005; group.add(b); batches.push(b);
   }
+  // ── free-standing ice: same material as the glacier ──
+  { const ig = new Map<string, THREE.BufferGeometry>(); serac.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const g = m.geometry; if (!(g.index!.array instanceof Uint32Array)) g.setIndex(new THREE.BufferAttribute(new Uint32Array(g.index!.array), 1)); g.computeBoundingSphere(); ig.set(m.name, g); });
+    const e = sites.ice, k = e.length / 9, b = new Batch(k, [...ig.values()], land.looseMat); b.name = 'seracs'; b.tiny = low ? 0.012 : 0.006;
+    for (let i = 0; i < k; i++) { const o = i * 9; b.put(ig.get(sites.iceNames[e[o]])!, M.compose(_p.set(e[o + 1], e[o + 2], e[o + 3]), _q.set(e[o + 4], e[o + 5], e[o + 6], e[o + 7]), _s.setScalar(e[o + 8])), 0, 0); }
+    b.seal(); b.castShadow = true; group.add(b); batches.push(b); }
   // ── things that move: rotors, cable cars, drones, the airship ──
   const cab = low ? 5 : 9, drones = low ? 2 : 5, mv = new Batch(rotors.length + cab + drones + 1, ['rotor', 'cabin', 'drone', 'airship'].map((k) => geo.get(k)!), mat), base = rotors.map((i) => matrix(i, new THREE.Matrix4())); mv.name = 'kitMovers';
   const ri = base.map((m, i) => mv.put(geo.get('rotor')!, m, 0, i * 0.13)), ci = Array.from({ length: cab }, (_, i) => mv.put(geo.get('cabin')!, M.identity(), 0, i * 0.17)), di = Array.from({ length: drones }, (_, i) => mv.put(geo.get('drone')!, M.identity(), 0, i * 0.23)), ship = mv.put(geo.get('airship')!, M.identity(), 0, 0.5);
@@ -120,12 +125,12 @@ export async function buildProps(ctx: EnvContext, land: Land, signs: THREE.Textu
   const dx = C[C.length - 1][0] - C[0][0], dz = C[C.length - 1][2] - C[0][2], dl = Math.hypot(dx, dz), nx = -dz / dl, nz = dx / dl, rope = geo.get('rodunit')!, SEG = 10, cb = new Batch((C.length - 1) * SEG * 2, [rope], mat), up = new THREE.Vector3(0, 1, 0), a = new THREE.Vector3(), b = new THREE.Vector3(), z = new THREE.Vector3(), x = new THREE.Vector3(), y = new THREE.Vector3();
   for (let k = 0; k < C.length - 1; k++) for (let j = 0; j < SEG; j++) for (const sd of [-1, 1]) { line(k, j / SEG, a); line(k, (j + 1) / SEG, b); a.x += nx * 3.2 * sd; a.z += nz * 3.2 * sd; b.x += nx * 3.2 * sd; b.z += nz * 3.2 * sd; z.subVectors(b, a); const l = z.length(); z.divideScalar(l); x.crossVectors(up, z).normalize(); y.crossVectors(z, x); M.makeBasis(x.multiplyScalar(0.055), y.multiplyScalar(0.055), z.multiplyScalar(l)); M.setPosition(a); cb.put(rope, M, 0, 0); }
   cb.name = 'cables'; cb.tiny = 0; cb.seal(); group.add(cb); batches.push(cb);
-  const T = ctx.track, spin = new THREE.Matrix4(), f = T.makeFrame ? T.makeFrame() : null; void f; void land;
+  const T = ctx.track, spin = new THREE.Matrix4();
   const update = (_dt: number, t: number) => {
     for (let i = 0; i < ri.length; i++) mv.move(ri[i], M.multiplyMatrices(base[i], spin.makeRotationZ(-t * (0.85 + (i % 5) * 0.07) - i)));
     const K = C.length - 1;
     for (let i = 0; i < cab; i++) { let u = (i / cab + t * 0.0052) % 1; const back = u >= 0.5; u = back ? (1 - u) * 2 : u * 2; const q = Math.min(u * K, K - 1e-4), k = Math.floor(q), sd = back ? 1 : -1; line(k, q - k, a); _q.setFromAxisAngle(up, Math.atan2(dx, dz) + (back ? Math.PI : 0)); M.compose(_p.set(a.x + nx * 3.2 * sd, a.y - 0.1, a.z + nz * 3.2 * sd), _q, _s.set(1, 1, 1)); mv.move(ci[i], M); }
-    for (let i = 0; i < drones; i++) { const s = T.wrap(T.startS + [60, 760, 3300, 4300, 7480][i] + Math.sin(t * 0.21 + i * 2) * 55), h = 15 + 3 * Math.sin(t * 0.7 + i), xx = Math.sin(t * 0.33 + i * 1.7) * 13; T.toWorld(s, xx, 0, a); T.toWorld(s + 4, xx, 0, b); M.lookAt(b, a, up); M.setPosition(a.x, a.y + h, a.z); mv.move(di[i], M); }
+    for (let i = 0; i < drones; i++) { const s = T.wrap(T.startS + DRONE_S[i] + Math.sin(t * 0.21 + i * 2) * 55), h = 15 + 3 * Math.sin(t * 0.7 + i), xx = Math.sin(t * 0.33 + i * 1.7) * 13; T.toWorld(s, xx, 0, a); T.toWorld(s + 4, xx, 0, b); M.lookAt(b, a, up); M.setPosition(a.x, a.y + h, a.z); mv.move(di[i], M); }
     { const w = t * 0.012 + 0.6; a.set(590 + Math.cos(w) * 330, 236 + Math.sin(t * 0.16) * 4, -1080 + Math.sin(w) * 380); _q.setFromAxisAngle(up, Math.atan2(-Math.sin(w) * 330, Math.cos(w) * 380)); M.compose(a, _q, _s.set(1.15, 1.15, 1.15)); mv.move(ship, M); }
   };
   update(0, 0);

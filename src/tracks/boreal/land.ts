@@ -21,6 +21,9 @@ void main() {
   p = modelMatrix * p; vP = p.xyz;
   #ifdef USE_ICE
     vN = normal; vI = _ice; vJ = _ice2;
+    #ifdef LOOSE
+      vN = mat3(batchingMatrix) * normal;
+    #endif
   #else
     vN = vec3(0.0, 1.0, 0.0);
   #endif
@@ -42,7 +45,7 @@ function unpack(r: THREE.WebGLRenderer, src: THREE.Texture, size: number): THREE
   const old = r.getRenderTarget(); r.setRenderTarget(rt); r.render(s, new THREE.OrthographicCamera()); r.setRenderTarget(old); g.dispose(); m.dispose(); src.dispose(); (src.image as ImageBitmap).close?.(); return rt;
 }
 
-export interface Land { group: THREE.Group; uniforms: Record<string, THREE.IUniform>; iceMat: THREE.ShaderMaterial; dispose(): void }
+export interface Land { group: THREE.Group; uniforms: Record<string, THREE.IUniform>; iceMat: THREE.ShaderMaterial; looseMat: THREE.ShaderMaterial; dispose(): void }
 
 function batch(meshes: THREE.Mesh[], mat: THREE.Material, name: string): THREE.BatchedMesh {
   let v = 0, i = 0; for (const m of meshes) { v += m.geometry.attributes.position.count; i += m.geometry.index!.count; }
@@ -66,31 +69,40 @@ export async function buildLand(ctx: EnvContext): Promise<Land> {
       vec3 c = snowLight(vP, N, Ng, V, lit, m.a, shade, dist);
       // rock breaks through where the slope sheds its snow
       vec4 r1 = texture(agNoiseTex, vP.xz / 310.0), r2 = texture(agNoiseTex, vec2(vP.x + vP.z, vP.y * 2.6) / 74.0), r3 = texture(agNoiseTex, vec2(vP.x - vP.z, vP.y * 1.5) / 21.0);
-      float st = 1.0 - Ng.y, nf = smoothstep(2600.0, 500.0, dist), rk = smoothstep(0.375 - 0.02 * (1.0 - nf), 0.475 + 0.09 * (1.0 - nf), st + (m.a - 0.62) * 0.22 + (r2.r - 0.5) * 0.13 * nf + (r1.g - 0.5) * 0.16 + (r3.g - 0.5) * 0.07 * nf) * smoothstep(70.0, 160.0, vP.y + r1.r * 60.0);
+      float st = 1.0 - Ng.y, nf = smoothstep(2600.0, 500.0, dist), rk = smoothstep(0.392 - 0.005 * (1.0 - nf), 0.480 + 0.075 * (1.0 - nf), st + (m.a - 0.62) * 0.22 + (r2.r - 0.5) * 0.13 * nf + (r1.g - 0.5) * 0.16 + (r3.g - 0.5) * 0.07 * nf) * smoothstep(70.0, 160.0, vP.y + r1.r * 60.0);
       if (rk > 0.003) {
-        vec3 rn = normalize(Ng + vec3(r3.r - 0.5, 0.0, r2.g - 0.5) * 1.1); vec3 alb = mix(vec3(0.050, 0.062, 0.090), vec3(0.130, 0.135, 0.158), r2.b * 0.6 + r3.b * 0.4) * (0.7 + 0.6 * r3.r);
+        vec3 rn = normalize(Ng + vec3(r3.r - 0.5, 0.0, r2.g - 0.5) * 1.1); vec3 alb = mix(vec3(0.036, 0.046, 0.074), vec3(0.108, 0.108, 0.128), r2.b * 0.6 + r3.b * 0.4) * (0.7 + 0.6 * r3.r);
         vec3 rc = alb / AG_PI * (agSunColor.rgb * max(dot(rn, agSunDir.xyz), 0.0) * lit + (agAmbient(rn) + AG_PI * agEnvIrradiance(rn)) * m.a); c = mix(c, rc, rk * 0.94);
       }
       gl_FragColor = vec4(c, 0.0);
     }` });
-  const iceMat = new THREE.ShaderMaterial({ name: 'borealIce', uniforms, defines: { USE_ICE: '' }, vertexShader: VERT, fragmentShader: HEAD + ICE + /* glsl */`
+  const iceFrag = HEAD + ICE + /* glsl */`
     varying vec4 vI; varying vec4 vJ;
     void main() {
       vec3 V = cameraPosition - vP; float dist = length(V); V /= dist; vec3 Ng = normalize(vN); vec4 d = vI;
-      float lit = min(d.w * 1.2, agSunShadow(vP, Ng)); vec4 nz = texture(agNoiseTex, vP.xz / 17.0);
-      float top = smoothstep(0.56, 0.74, vJ.x * 2.0 - 1.0 + (nz.r - 0.5) * 0.24) * smoothstep(0.10, 0.34, d.x + (nz.g - 0.5) * 0.2) * smoothstep(118.0, 136.0, length((vP - vec3(-250.3, 88.0, -1941.7)) * vec3(1.0, 1.1, 1.0)));
+      #ifdef LOOSE
+        float lit = min(smoothstep(0.2, 0.7, landMap(vP).b), agSunShadow(vP, Ng));
+      #else
+        float lit = min(d.w * 1.2, agSunShadow(vP, Ng));
+      #endif
+      vec4 nz = texture(agNoiseTex, vP.xz / 17.0);
+      #ifdef LOOSE
+        float drift = vJ.w; vec4 j = vec4(vJ.xyz, 0.0); vec2 dq = vP.xz + vP.y * vec2(0.9, 0.7); d.y = max(d.y, 0.30); d.z *= 0.55; float top = max(smoothstep(0.34, 0.58, vJ.x * 2.0 - 1.0 + (nz.r - 0.5) * 0.24) * smoothstep(0.08, 0.26, d.x), smoothstep(0.42, 0.60, drift + (texture(agNoiseTex, dq / 17.0).g - 0.5) * 0.5 + (texture(agNoiseTex, dq / 5.0).r - 0.5) * 0.3)); d.x = max(d.x, drift * 0.85); vec3 Ns_ = normalize(mix(Ng, vec3(0.0, 1.0, 0.0), 0.75 * drift));
+      #else
+      vec4 j = vJ; vec3 Ns_ = Ng; float top = smoothstep(0.56, 0.74, vJ.x * 2.0 - 1.0 + (nz.r - 0.5) * 0.24) * smoothstep(0.10, 0.34, d.x + (nz.g - 0.5) * 0.2) * smoothstep(118.0, 136.0, length((vP - vec3(-250.3, 88.0, -1941.7)) * vec3(1.0, 1.1, 1.0)));
+      #endif
       vec3 c = vec3(0.0); float gloss = 0.0;
-      if (top < 0.99) { IceOut o = iceShade(vP, Ng, V, d, vJ, lit, dist); c = o.c; gloss = o.gloss; }
-      if (top > 0.01) { float shade; vec3 N = snowDetail(vP, Ng, dist, shade); vec3 s = snowLight(vP, N, Ng, V, lit, 0.12 + 0.88 * d.x, shade, dist) + LAMP * vJ.z * 1.7; s += iceAbsorb(1.6) * d.z * agSky.rgb * 0.10; c = mix(c, s, top); gloss *= 1.0 - top; }
+      if (top < 0.99) { IceOut o = iceShade(vP, Ng, V, d, j, lit, dist); c = o.c; gloss = o.gloss; }
+      if (top > 0.01) { float shade; vec3 N = snowDetail(vP, Ns_, dist, shade); vec3 s = snowLight(vP, N, Ns_, V, lit, 0.12 + 0.88 * d.x, shade, dist) + LAMP * vJ.z * 1.7; s += iceAbsorb(1.6) * d.z * agSky.rgb * 0.10; c = mix(c, s, top); gloss *= 1.0 - top; }
       gl_FragColor = vec4(c, gloss);
-    }` });
+    }`, iceMat = new THREE.ShaderMaterial({ name: 'borealIce', uniforms, defines: { USE_ICE: '' }, vertexShader: VERT, fragmentShader: iceFrag }), looseMat = new THREE.ShaderMaterial({ name: 'borealSerac', uniforms, defines: { USE_ICE: '', LOOSE: '' }, vertexShader: VERT, fragmentShader: iceFrag });
   const tm: THREE.Mesh[] = [], im: THREE.Mesh[] = []; terrain.updateMatrixWorld(true);
   terrain.traverse((o) => { if ((o as THREE.Mesh).isMesh) tm.push(o as THREE.Mesh); }); ice.traverse((o) => { if ((o as THREE.Mesh).isMesh) im.push(o as THREE.Mesh); });
   const land = batch(tm, landMat, 'land'), iceB_ = batch(im, iceMat, 'ice'); iceB_.castShadow = true; group.add(land, iceB_);
   // hills shade the road through a lowered copy that only exists for the shadow maps: no self-shadowing at this low sun
   const near = tm.filter((m) => !m.name.startsWith('out')), sm = new THREE.MeshBasicMaterial(), sh = batch(near.filter((m) => m.name.startsWith('in')), sm, 'landShadow'); sh.position.y = -1.6; sh.castShadow = true; sh.layers.set(3); group.add(sh);
   group.add(makeWater(ctx, uniforms), makeFloor(uniforms));
-  return { group, uniforms, iceMat, dispose() { [land, iceB_, sh].forEach((b) => b.dispose()); landMat.dispose(); iceMat.dispose(); sm.dispose(); inRT.dispose(); outRT.dispose(); snow.dispose(); iceN.dispose(); iceB.dispose(); } };
+  return { group, uniforms, iceMat, looseMat, dispose() { looseMat.dispose(); [land, iceB_, sh].forEach((b) => b.dispose()); landMat.dispose(); iceMat.dispose(); sm.dispose(); inRT.dispose(); outRT.dispose(); snow.dispose(); iceN.dispose(); iceB.dispose(); } };
 }
 
 /** Proglacial lake and river: still black water between plates of young ice. */
