@@ -556,6 +556,8 @@ export interface AppApi {
     capture(): Promise<void>;
   };
   unlocked(kind: 'car' | 'livery', id: string): boolean;
+  /** Where the rear bumper of a car is in its player's picture, 0..1 from the top left. False while it is out of view. */
+  carOnScreen?(car: number, out: { x: number; y: number }): boolean;
   /** `versus`: what each of the two players holds right now ("Keyboard", "First gamepad", "W A S D, …"). */
   seats?(): [string, string];
 }

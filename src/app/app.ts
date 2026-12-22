@@ -317,6 +317,12 @@ export class App implements AppApi {
   }
   private endDuo() { const d = this.duo; if (!d) return; this.duo = null; this.input.split = false; d.dispose(this.quality); this.resize(); }
   seats() { return this.input.seats(); }
+  private rear = new THREE.Vector3();
+  carOnScreen(car: number, out: { x: number; y: number }) {
+    const c = this.race?.cars[car], cam = this.duo && car === 1 ? this.duo.rig.state.camera : this.stage?.rig?.state.camera; if (!c || !cam) return false;
+    const v = this.rear.set(0, 0, 2.3).applyQuaternion(c.quat).add(c.pos).project(cam); if (!(Math.abs(v.z) < 1)) return false;
+    out.x = v.x * 0.5 + 0.5; out.y = 0.5 - v.y * 0.5; return true;
+  }
   /** Split only while both are racing; menus over the race keep it, photo mode and the results take the whole screen. */
   private splitView(on: boolean) { const d = this.duo; if (d && d.active !== on) { d.show(on, this.quality); this.resize(); } }
   private applyCamParam() {
