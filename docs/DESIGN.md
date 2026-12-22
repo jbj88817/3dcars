@@ -47,7 +47,7 @@ Cross-section curvature `curl` (1/m): at lateral `x`, `P = C + R*sin(curl*x)/cur
   and **Photo mode** from pause (free camera, FOV, focus, exposure, filters, hide HUD, save PNG). Attract mode behind the title (AI race).
 - Progression: stars and medals unlock paint finishes and cars; everything saved in localStorage.
 
-## Tracks: three looks that could not be confused in a thumbnail
+## Tracks: four looks that could not be confused in a thumbnail
 Avoid the generic purple-and-cyan synthwave look everywhere.
 1. **MERIDIAN BAY** golden hour, tropical sea city. Ivory ribbed architecture, sail towers of glass, hanging gardens, turquoise water with sun glitter,
    a huge low sun, sculpted clouds, airships, yachts. Set-pieces: harbour jump, helix round a tower, a glass tunnel under the sea with whales and coral.
@@ -57,6 +57,8 @@ Avoid the generic purple-and-cyan synthwave look everywhere.
    Palette: ink blue, sodium orange, jade, one crimson accent.
 3. **PERIHELION** orbital circuit around a white-gold star, a banded crimson gas giant with rings filling half the sky. Loop, corkscrew, tube, hard-light
    hexagon road, solar sails, spinning docking ring, asteroid run. Palette: black, white-gold, ember red, thin electric blue.
+4. **BOREAL RIFT** polar dawn in a glacier canyon. Walls of translucent blue ice with light inside them, rose and peach sky with a pale aurora, an ice cave with light shafts, a frozen waterfall,
+   a geothermal station with warm lamps and steam, blown snow. Palette: ice blue, chalk white, rose dawn, small warm lamps.
 Each track module exports layout + environment + look (light, fog, grade, weather) + road style.
 
 ## Rendering direction
