@@ -126,7 +126,7 @@ export class App implements AppApi {
     b.on('hit', (e) => {
       if (me(e.car)) {
         this.stage!.rig.kick(e.blocked ? 0.35 : 0.9); In.pattern(e.blocked ? RUMBLE.blocked : RUMBLE.hit);
-        if (!e.blocked) { this.fx.glitch = e.item === 'emp' ? 1 : 0.55; this.flash(e.item === 'emp' ? '#9fd8ff' : '#ffd9a0', 0.35); if (e.item !== 'emp') this.warp(0.12, 0.09, 0.34); }
+        if (!e.blocked) { this.fx.glitch = e.item === 'emp' ? 1 : 0.55; this.flash(e.item === 'emp' ? '#9fd8ff' : '#ffd9a0', 0.15); if (e.item !== 'emp') this.warp(0.2, 0.05, 0.22); }
       } else if (me(e.by) && !e.blocked && e.item === 'missile') { In.pattern(RUMBLE.scored); this.warp(0.5, 0.04, 0.16); }
     });
     b.on('boost', (e) => {
@@ -433,7 +433,7 @@ export class App implements AppApi {
     stage.updateVisuals(dt, this.time, this.focusCar, rig.state.camera, this.fx, false); this.view.hide(stage.visuals); this.ghostCar?.update(dt, this.time, rig.state.camera);
     // frame effects
     const fx = this.fx, st = this.save.settings; fx.speedFx = rig.state.speedFx; fx.boost += ((race.mode === 'attract' ? 0 : me.boostVis) - fx.boost) * damp(10, dt);
-    fx.flash *= Math.exp(-dt * 7); fx.glitch = Math.max(me.empTime > 0 && race.mode !== 'attract' ? 0.35 * (st.reduceFlash ? 0.3 : 1) : 0, fx.glitch * Math.exp(-dt * 3.5)); fx.focus = rig.state.focus;
+    fx.flash *= Math.exp(-real * 9); fx.glitch = Math.max(me.empTime > 0 && race.mode !== 'attract' ? 0.35 * (st.reduceFlash ? 0.3 : 1) : 0, fx.glitch * Math.exp(-real * 3.5)); fx.focus = rig.state.focus;
     if (this.fadeT > 0) this.fadeT -= dt;
     if (race.mode !== 'attract' && this.screen === 'race') {
       const v = me.V / me.p.top; this.audio.setIntensity(race.phase === 'intro' ? 0.2 : clamp01(0.25 + v * 0.35 + (me.lap >= race.laps ? 0.25 : 0) + (me.rank <= 3 ? 0.1 : 0) + me.boostVis * 0.1));

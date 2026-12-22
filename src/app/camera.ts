@@ -123,7 +123,12 @@ export class CameraRig {
     b.copy(c.pos).addScaledVector(n.set(0, 1, 0).applyQuaternion(c.trick ? cam.quaternion : c.quat), c.spec.size[1] * 0.5).sub(cam.position).applyQuaternion(q.copy(cam.quaternion).invert());
     const z = Math.max(0.5, -b.z), y = b.y / z / th, x = b.x / z / tw, mid = (hi + lo) / 2, half = (hi - lo) / 2;
     const ty = mid + half * Math.tanh((y - mid) / half), tx = side * Math.tanh(x / side);
-    cam.rotateX(Math.atan(y * th) - Math.atan(ty * th)); cam.rotateY(Math.atan(tx * tw) - Math.atan(x * tw));
+    let up1 = Math.atan(y * th) - Math.atan(ty * th);
+    // tight loops bring tall cars close: the bottom of the near end keeps clear of the lower edge too
+    b.set(0, 0, (this.back ? -0.5 : 0.5) * c.spec.size[2]).applyQuaternion(c.quat).add(c.pos).sub(cam.position).applyQuaternion(q);
+    const low = Math.abs(n.set(1, 0, 0).applyQuaternion(c.quat).applyQuaternion(q).y) * c.spec.size[0] * 0.5; // the lower corner when car and camera roll differently
+    const e1 = Math.atan(-0.93 * th) - (Math.atan((b.y - low) / Math.max(0.5, -b.z)) - up1); up1 -= 0.5 * (e1 + Math.sqrt(e1 * e1 + 4e-5));
+    cam.rotateX(up1); cam.rotateY(Math.atan(tx * tw) - Math.atan(x * tw));
   }
 
   private shake(c: Car, k: number, amount: number, scale: number) {

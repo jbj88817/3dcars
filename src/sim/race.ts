@@ -273,6 +273,9 @@ export function createRace(o: RaceOptions): Race {
   function poseMissile(m: Missile) { poseAt(track, m.s, m.x, m.h, m.back ? Math.PI : 0, 0, m.pos, m.quat); }
   function boom(m: { pos: THREE.Vector3; up?: THREE.Vector3 }, s: number, x: number, h: number, item: ItemId) { const up = V(), pos = V(); track.toWorld(s, x, h, pos, up); bus.emit('explode', { pos, up, item }); void m; }
 
+  /** The blast sits at the nose: the car comes out of the fire, and the camera behind it does not have to drive through the brightest part. */
+  function blast(c: Car, item: ItemId) { const s = track.wrap(c.s + 3 + c.V * 0.06); boom(c, s, c.x, item === 'mine' ? c.h + 0.3 : c.h + 0.8, item); }
+
   /** A weapon reached a car: shield, invulnerability or spin-out. Returns true if it was consumed. */
   function strike(c: Car, by: number, item: ItemId): boolean {
     if (c.respawnTime > 0) return false;
@@ -309,7 +312,7 @@ export function createRace(o: RaceOptions): Race {
       for (let i = 0; i < n; i++) {
         const c = cars[i]; if (i === m.owner && m.life > 6.2) continue;
         let dx = Math.abs(c.x - m.x); if (tube && dx > w) dx = 2 * w - dx;
-        if (Math.abs(track.delta(m.s, c.s)) < 2.9 && dx < 1.6 && Math.abs(c.h + 0.6 - m.h) < 2.2 && strike(c, m.owner, 'missile')) { m.alive = false; boom(m, m.s, m.x, m.h, 'missile'); break; }
+        if (Math.abs(track.delta(m.s, c.s)) < 2.9 && dx < 1.6 && Math.abs(c.h + 0.6 - m.h) < 2.2 && strike(c, m.owner, 'missile')) { m.alive = false; blast(c, 'missile'); break; }
       }
       if (m.alive) for (let q2 = 0; q2 < mines.length; q2++) { const mi = mines[q2]; if (mi.alive && Math.abs(track.delta(m.s, mi.s)) < 2.6 && Math.abs(mi.x - m.x) < 1.8) { m.alive = false; mi.alive = false; boom(m, m.s, m.x, m.h, 'missile'); break; } }
     }
@@ -317,7 +320,7 @@ export function createRace(o: RaceOptions): Race {
       const m = mines[k]; if (!m.alive) continue; m.age += dt; if (m.age > 0.7) m.armed = true; if (m.age > 45) { m.alive = false; continue; }
       for (let i = 0; i < n; i++) {
         const c = cars[i]; if (!m.armed && i === m.owner) continue;
-        if (Math.abs(track.delta(m.s, c.s)) < 2.8 && Math.abs(c.x - m.x) < 1.75 && c.h < 1.6 && strike(c, m.owner, 'mine')) { m.alive = false; boom(m, m.s, m.x, 0.4, 'mine'); break; }
+        if (Math.abs(track.delta(m.s, c.s)) < 2.8 && Math.abs(c.x - m.x) < 1.75 && c.h < 1.6 && strike(c, m.owner, 'mine')) { m.alive = false; blast(c, 'mine'); break; }
       }
     }
     for (let k = 0; k < emps.length; k++) {

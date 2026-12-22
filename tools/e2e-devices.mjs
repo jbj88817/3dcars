@@ -67,7 +67,7 @@ await step('blur, settings, photo', async () => {
   for (const q of ['low', 'medium', 'ultra', 'high']) { await p.evaluate((v) => window.__ag.app.setSetting('quality', v), q); await p.waitForTimeout(700); } ok(true, 'all four quality levels switched in a running race');
   await p.evaluate(() => { window.__ag.app.setSetting('music', 0.25); window.__ag.app.setSetting('fov', 88); }); await p.waitForTimeout(900);
   await p.evaluate(() => window.__ag.app.go('photo')); await p.waitForTimeout(700); await pic(p, 'photo-plain'); await p.evaluate(() => window.__ag.app.photo.set({ filter: 'noir', aperture: 0.8 })); await p.waitForTimeout(400); await pic(p, 'photo-noir');
-  const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.evaluate(() => window.__ag.app.photo.capture())]); ok(/^afterglow-proving-.*\.png$/.test(dl.suggestedFilename()), `picture saved as ${dl.suggestedFilename()}`); if (shots) await dl.saveAs(join(out, 'capture.png'));
+  const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.evaluate(() => window.__ag.app.photo.capture())]); ok(/^afterglow-[a-z]+-\d{8}-\d{6}\.png$/.test(dl.suggestedFilename()), `picture saved as ${dl.suggestedFilename()}`); if (shots) await dl.saveAs(join(out, 'capture.png'));
   clean(s.errors, 'photo'); await p.goto(url('&player')); await s.ready(); const set = await p.evaluate(() => window.__ag.app.save.settings); ok(set.music === 0.25 && set.fov === 88 && set.quality === 'high', 'settings survive a reload'); await s.ctx.close();
 });
 
