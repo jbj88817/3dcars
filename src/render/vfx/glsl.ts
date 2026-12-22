@@ -183,7 +183,7 @@ void main() {
 /** Light burned into the road: white-hot groove, then the tier colour, then embers and a dark scorch. */
 export const TRAIL_FRAG = /* glsl */`
 #include <ag_common>
-uniform float uLife; uniform sampler2D agNoiseTex;
+uniform float uLife; uniform float uGain; uniform sampler2D agNoiseTex;
 varying vec4 vQ; varying vec4 vC; varying float vW; varying vec4 vFog;
 void main() {
   float x = vQ.x / vW, a = vQ.z / uLife, t = vQ.z; if (a > 1.0) discard;
@@ -191,11 +191,11 @@ void main() {
   float fx = fwidth(x), body = clamp((1.0 - abs(x)) / max(fx, 0.12) + 0.4, 0.0, 1.0), groove = 0.55 + 0.45 * smoothstep(0.35, 0.8, abs(x)) + 0.35 * smoothstep(0.55, 0.0, abs(x));
   float heat = exp(-t * 16.0), warm = exp(-t * 3.0), fade = exp(-t * 0.95) * (1.0 - a), ember = smoothstep(0.25 + 0.6 * a, 0.75 + 0.5 * a, n.b * 0.7 + n2 * 0.55);
   vec3 tint = vC.rgb, hot = mix(tint, vec3(1.0, 0.95, 0.88), 0.62 * heat * smoothstep(0.3, 0.8, vQ.w));
-  float core = body * groove * mix(ember, 1.0, warm);
-  vec3 c = hot * core * (1.6 * heat + 1.4 * warm + 1.9 * fade + 0.05) + tint * exp(-x * x * 0.15) * (0.30 * warm + 0.20 * fade) * (1.0 - body * 0.6);
-  float edge = smoothstep(1.0, 0.6, abs(vQ.x) / (vW * HALO)); c *= vQ.w * edge * (1.0 - a);
+  float lit = smoothstep(0.25, 0.7, vQ.w), core = body * groove * mix(ember, 1.0, warm * lit);
+  vec3 c = hot * core * (1.6 * heat + mix(0.45, 1.0, lit) * warm + mix(0.05, 1.35, lit) * fade) + tint * exp(-x * x * 0.15) * (0.30 * warm + 0.20 * fade) * (1.0 - body * 0.6);
+  float edge = smoothstep(1.0, 0.6, abs(vQ.x) / (vW * HALO)); c *= vQ.w * edge * (1.0 - a) * uGain;
   // the groove itself is dark: on a bright road the colour stays pure instead of adding up to white
-  float scorch = (body * (0.62 + 0.25 * n.r) + 0.10 * exp(-x * x * 0.3)) * (1.0 - a) * min(1.0, vQ.w * 1.2);
+  float scorch = (body * (0.62 + 0.25 * n.r) + 0.10 * exp(-x * x * 0.3)) * (1.0 - a) * mix(0.30 + 0.25 * n2, 1.0, lit) * min(1.0, vQ.w * 2.5);
   gl_FragColor = vec4(c * vFog.a + vFog.rgb * scorch, clamp(max(scorch, agLuma(c) * 0.2), 0.0, 0.85));
 }
 `;
@@ -288,7 +288,7 @@ export const BEAM_FRAG = /* glsl */`
 varying vec2 vQ; varying vec3 vC; varying float vS; varying vec3 vW;
 void main() {
   float x = vQ.x, y = vQ.y, n = agNoise(vW * 0.55 + vec3(agTime.x * 0.4, -agTime.x * 0.7, 0.0)); float prof = exp(-x * x * 3.6) * (1.0 - x * x) + 0.8 * exp(-x * x * 40.0) * (1.0 - y);
-  float i = prof * pow(1.0 - y, 1.3 * vS) * smoothstep(0.0, 0.015, y) * (0.65 + 0.6 * n) * agSoft(1.0) * smoothstep(0.4, 3.0, length(cameraPosition - vW)); vec3 c = vC * i; gl_FragColor = vec4(c, clamp(agLuma(c), 0.0, 1.0) * 0.25);
+  float i = prof * (vS < 0.5 ? 0.35 + 0.65 * y : pow(1.0 - y, 1.3 * vS)) * smoothstep(1.0, 0.94, y) * smoothstep(0.0, 0.015, y) * (0.65 + 0.6 * n) * agSoft(1.0) * smoothstep(0.4, 3.0, length(cameraPosition - vW)); vec3 c = vC * i; gl_FragColor = vec4(c, clamp(agLuma(c), 0.0, 1.0) * 0.25);
 }
 `;
 
@@ -328,7 +328,7 @@ void main() {
   else if (k == 1) { w0 = 0.012 + 0.016 * aR.y; c = amb * 1.6 + bg * 0.3; a = 0.85; D *= 0.7; }
   else if (k == 2) { w0 = 0.010 + 0.02 * aR.y; c = amb * 1.0 + agFogC.rgb * 0.4 * pow(max(dot(-V, agSunDir.xyz), 0.0), 4.0) + bg * 0.15; a = 0.35; }
   else if (k == 3) { w0 = 0.006 + 0.012 * aR.y; c = vec3(4.5, 1.3, 0.22) * (0.4 + 0.9 * fract(aR.x * 7.0 + agTime.x * 0.7)); a = 1.0; }
-  else { float rad = length(cross(p - cameraPosition, uFwd)); w0 = 0.006 + 0.010 * aR.y; c = amb * 0.8 + bg * 0.5 + vec3(0.02); a = uW.z * smoothstep(2.0, 5.0, rad) * step(aR.w, uW.z * 0.8 + 0.2) * 0.30; float m = 5.0; if (dl > m) { D *= m / dl; dl = m; } }
+  else { float rad = length(cross(p - cameraPosition, uFwd)); w0 = 0.006 + 0.010 * aR.y; c = amb * 0.8 + bg * 0.5 + vec3(0.02); a = uW.z * smoothstep(2.0, 5.0, rad) * step(aR.w, uW.z * 0.8 + 0.2) * 0.11; float m = 3.4; if (dl > m) { D *= m / dl; dl = m; } }
   dl = length(D); float w = max(w0, px * 0.75); a *= edge * (k == 1 || k == 3 ? min(1.0, w0 * w0 / (w * w) * 2.0) : min(1.0, w0 / w)); if (a < 0.002) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   if (k == 1 || k == 2 || k == 3) a *= mix(1.0, 0.35, clamp(dl / (w * 30.0), 0.0, 1.0));
   vec3 dir = dl > 1e-4 ? D / dl : vec3(0.0, 1.0, 0.0), side = normalize(cross(dir, V) + 1e-6);

@@ -107,7 +107,7 @@ export class Engine implements RenderEngine {
   private depthU: Record<string, THREE.IUniform>;
   private histI = 0; private histValid = false; private sunI = 0;
   private camera!: THREE.PerspectiveCamera; private fx!: FrameFx; private dt = 1 / 60;
-  private baseProj = new THREE.Matrix4(); private vp = new THREE.Matrix4(); private prevVP = new THREE.Matrix4(); private prevCam = new THREE.Vector3(1e9, 0, 0); private prevFwd = new THREE.Vector3();
+  private ssrI = 0; private baseProj = new THREE.Matrix4(); private vp = new THREE.Matrix4(); private prevVP = new THREE.Matrix4(); private prevCam = new THREE.Vector3(1e9, 0, 0); private prevFwd = new THREE.Vector3();
   private jx = 0; private jy = 0;
   private gpuAvg = 0; private dtAvg = 16.6; private slow = 0; private fast = 0;
   private lastCalls = 0; private lastTris = 0;
@@ -199,7 +199,7 @@ export class Engine implements RenderEngine {
     this.rtHdr = makeRT(w, h, { depthBuffer: true }); this.rtHdr.depthTexture = depth();
     this.rtG = makeRT(hw, hh, { type: THREE.FloatType, minFilter: N, magFilter: N });
     if (t.ao || t.shafts) this.rtAO = [0, 1].map(() => makeRT(hw, hh, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat }));
-    if (t.ssr) this.rtSSR = [0, 1, 2].map(() => makeRT(hw, hh));
+    if (t.ssr) this.rtSSR = [0, 1, 2, 3, 4].map(() => makeRT(hw, hh)); // rays, blur, result, 2 x history
     this.rtVel = makeRT(w, h, { minFilter: N, magFilter: N });
     this.rtHist = [0, 1].map(() => makeRT(w, h));
     this.rtTile = [0, 1].map(() => makeRT(Math.ceil(w / 16), Math.ceil(h / 16)));
@@ -230,6 +230,7 @@ export class Engine implements RenderEngine {
     f('ao', G.AO, { ...D, tG: tex(), uAO: { value: new THREE.Vector2() }, uShaft: { value: 0 }, agShadow1: S.agShadow1, agShadow2: S.agShadow2 }, { AO_ON: t.ao ? 1 : 0, AO_SLICES: t.ao?.[0] ?? 1, AO_STEPS: t.ao?.[1] ?? 1, SHAFTS_ON: t.shafts ? 1 : 0 });
     f('aoBlur', G.AO_BLUR, { ...D, tG: tex(), tAO: tex() });
     f('ssr', G.SSR, { ...D, tG: tex(), tColor: tex(), uClamp: { value: 10 }, agEnv: S.agEnv, agEnvLod: S.agEnvLod, tRipple: S.agRipple }, { SSR_STEPS: t.ssr?.[0] ?? 1 });
+    f('ssrTemporal', G.SSR_TEMPORAL, { ...D, tG: tex(), tSSR: tex(), tHist: tex(), uPrevVP: { value: this.prevVP }, uJit: v4(), uReset: { value: 1 } });
     f('ssrBlur', G.SSR_BLUR, { ...D, tG: tex(), tSSR: tex(), uAxis: { value: 0 } }, { SSR_TAPS: t.ssr?.[1] ?? 1 });
     f('composite', G.COMPOSITE, { ...D, tColor: tex(), tDepth: tex(), tG: tex(), tAO: tex(), tSSR: tex(), uK: v4() }, { SSR_ON: t.ssr ? 1 : 0 }, { depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth });
     f('velocity', G.VELOCITY, { ...D, tDepth: tex(), uPrevVP: { value: this.prevVP }, uJit: v4(), uMovN: { value: 0 }, uMovInv: mats4(), uMovPrev: mats4(), uMovExt: vecs4(), uMovC: vecs4() });
@@ -290,7 +291,7 @@ export class Engine implements RenderEngine {
     for (const m of this.movers) this.noReflect.delete(m.object);
     this.movers.length = 0;
     for (const { object, size } of list.slice(0, AG_CARS)) {
-      this.movers.push({ object, half: new THREE.Vector3(size[0] * 0.5 + 0.12, size[1] * 0.5 + 0.12, size[2] * 0.5 + 0.2), centerY: size[1] * 0.5 + 0.16, inv: new THREE.Matrix4(), cur: new THREE.Matrix4(), prev: new THREE.Matrix4(), fresh: true });
+      this.movers.push({ object, half: new THREE.Vector3(size[0] * 0.5 + 0.12, size[1] * 0.5 + 0.27, size[2] * 0.5 + 0.2), centerY: size[1] * 0.5 + 0.31, /* generous on top: roof gear and raised wings */ inv: new THREE.Matrix4(), cur: new THREE.Matrix4(), prev: new THREE.Matrix4(), fresh: true });
       this.noReflect.add(object);
     }
   }
@@ -464,7 +465,13 @@ export class Engine implements RenderEngine {
       const u = m.ssr.uniforms; u.tG.value = this.rtG.texture; u.tColor.value = col; u.uClamp.value = 14 / Math.max(0.05, v[LK.exposure]);
       P.draw(m.ssr, this.rtSSR[0]);
       const b = m.ssrBlur.uniforms; b.tG.value = this.rtG.texture;
-      b.tSSR.value = this.rtSSR[0].texture; b.uAxis.value = 1; P.draw(m.ssrBlur, this.rtSSR[1]);
+      let rays = this.rtSSR[0];
+      if (t.taa && !this.skip.has('ssrT')) {
+        const h = m.ssrTemporal.uniforms, dst = this.rtSSR[3 + this.ssrI]; this.ssrI ^= 1;
+        h.tG.value = this.rtG.texture; h.tSSR.value = rays.texture; h.tHist.value = this.rtSSR[3 + this.ssrI].texture; h.uPrevVP.value = this.prevVP; (h.uJit.value as THREE.Vector4).set(this.jx / this.rw, this.jy / this.rh, 0, 0); h.uReset.value = this.histValid ? 0 : 1;
+        P.draw(m.ssrTemporal, dst); rays = dst;
+      }
+      b.tSSR.value = rays.texture; b.uAxis.value = 1; P.draw(m.ssrBlur, this.rtSSR[1]);
       b.tSSR.value = this.rtSSR[1].texture; b.uAxis.value = 0; P.draw(m.ssrBlur, this.rtSSR[2]);
     }
     this.timer.section('composite');
@@ -575,7 +582,7 @@ export class Engine implements RenderEngine {
 
   async capture(): Promise<Blob> {
     // draw the last frame again so the drawing buffer is valid without preserveDrawingBuffer
-    this.run(() => { this.m.present.uniforms.tSrc.value = this.rtLdr.texture; this.passes.draw(this.m.present, null); });
+    this.run(() => { if (this.debug) return this.drawDebug(); this.m.present.uniforms.tSrc.value = this.rtLdr.texture; this.passes.draw(this.m.present, null); });
     return new Promise((res, rej) => this.canvas.toBlob((b) => (b ? res(b) : rej(new Error('capture failed'))), 'image/png'));
   }
 

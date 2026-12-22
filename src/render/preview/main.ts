@@ -15,6 +15,7 @@ import { FALLBACK_LIVERIES, FALLBACK_SPECS } from '../../sim/fallbackSpecs';
 import { createTrack } from '../../sim/track';
 import { STEP } from '../../sim/tuning';
 import { def as proving } from '../../tracks/proving/layout';
+import { carLibrary as lib } from '../../cars';
 import { createRoad, createVfx, Engine } from '../index';
 import { makeEnvironment, makeSky, PRESETS, StandInCar } from './world';
 
@@ -26,18 +27,24 @@ if (q.has('wet')) preset.road.wetness = num('wet', 0);
 if (q.has('rain')) preset.look.weather = { kind: 'rain', intensity: num('rain', 1) };
 if (q.has('weather')) preset.look.weather = { kind: q.get('weather') as 'snow', intensity: num('wi', 0.8) };
 if (q.has('exp')) preset.look.exposure = num('exp', 1);
+if (q.has('grain')) preset.look.grain = num('grain', 0);
 
 const canvas = document.getElementById('c') as HTMLCanvasElement, info = document.getElementById('info')!;
 const engine = new Engine(canvas, (q.get('q') ?? 'high') as Quality);
 const size = () => engine.resize(innerWidth, innerHeight, num('dpr', 1)); size(); addEventListener('resize', size);
 engine.debug = q.get('debug') ?? ''; engine.dynamicScale = q.has('dyn');
 const track = createTrack(proving), bus = createBus();
+// real cars when their assets load, stand-ins otherwise (or with &standin)
+let real = false; if (!q.has('standin')) try { await lib.load(); real = true; } catch (e) { console.warn('real cars:', e); }
+const specs = real ? lib.specs : FALLBACK_SPECS, liveries = real ? lib.liveries : FALLBACK_LIVERIES;
+const livery = (i: number) => (i === 0 && liveries.find((l) => l.id === q.get('livery'))) || liveries[(real ? i * 3 + 1 : i) % liveries.length];
 const race = createRace({
   track, mode: 'single', difficulty: (q.get('class') ?? 'pro') as 'pro', laps: 3, seed: num('seed', 5), bus, demo: true,
-  entries: Array.from({ length: 8 }, (_, i) => ({ spec: FALLBACK_SPECS[i % FALLBACK_SPECS.length], livery: FALLBACK_LIVERIES[i % FALLBACK_LIVERIES.length], racer: i ? ROSTER[i - 1] : null, isPlayer: i === 0, name: i ? ROSTER[i - 1].name : 'You', code: 'AAA' })),
+  entries: Array.from({ length: 8 }, (_, i) => ({ spec: specs[(i + num('car', 0)) % specs.length], livery: livery(i), racer: i ? ROSTER[i - 1] : null, isPlayer: i === 0, name: i ? ROSTER[i - 1].name : 'You', code: 'AAA' })),
 });
 for (let i = 0; i < 8; i++) race.setAuto(i, true);
-const cars: CarVisual[] = race.cars.map((c) => new StandInCar(c.info.livery));
+let cars: CarVisual[] = race.cars.map((c) => new StandInCar(c.info.livery));
+if (real) cars = race.cars.map((c, i) => { const v = lib.create(c.spec.id, c.info.livery, (q.get('q') ?? 'high') as Quality); v.setLod(i ? 1 : 0); return v; });
 const env = makeEnvironment(preset, track, engine), sky = makeSky(preset);
 engine.scene.add(env); cars.forEach((c) => engine.scene.add(c.group));
 engine.setSky(sky); engine.setLook(preset.look);
@@ -46,7 +53,7 @@ const vfx = createVfx(engine); engine.scene.add(vfx.group); vfx.bind(race, cars,
 
 const rig = new CameraRig(track), fx: FrameFx = { speedFx: 0, boost: 0, flash: 0, flashColor: '#ffffff', fade: 0, glitch: 0, focus: null, dof: { enabled: q.has('dof'), focusDistance: num('focus', 8), aperture: num('dof', 0.5) }, motionBlur: num('mb', 1), exposureBias: num('ev', 0), filter: q.get('filter') };
 const cam2 = new THREE.PerspectiveCamera(num('fov', 50), 1, 0.1, 9000);
-let time = 0, acc = 0;
+let time = 0, acc = 0, tick = 0;
 const mode = q.get('cam') ?? 'chase', scripted = (q.get('fx') ?? '').split(',').filter(Boolean);
 
 function place() {
@@ -58,6 +65,12 @@ function place() {
 function pose(dt: number) {
   const c = race.cars[num('who', 0)];
   if (mode === 'chase' || mode === 'far' || mode === 'hood' || mode === 'top') { rig.mode = mode; rig.update(dt, race, c.info.id, { fov: num('fov', 62), shake: num('shake', 0.6), lookBack: q.has('back') }); return rig.state.camera; }
+  // AA test cameras: a frozen world, and a camera whose path depends only on the frame count (pan = px per frame, dolly = m per frame)
+  if (mode === 'pan' || mode === 'dolly') {
+    const k = tick++, s0 = c.s - 12 + (mode === 'dolly' ? k * num('step', 1.4) : 0), f = track.frameAt(s0, track.makeFrame()), up = new THREE.Vector3(), e = new THREE.Vector3(); track.toWorld(s0, 1.5, 0, e, up); e.addScaledVector(up, 2.2);
+    cam2.fov = num('fov', 50); cam2.aspect = innerWidth / innerHeight; const px = (2 * Math.tan(cam2.fov * Math.PI / 360)) / 1080 * num('step', 0.31) * (mode === 'pan' ? k : 0);
+    cam2.position.copy(e); cam2.up.copy(up); cam2.lookAt(e.clone().addScaledVector(f.t, 100).addScaledVector(f.r, 100 * px).addScaledVector(up, 42 * px)); cam2.updateProjectionMatrix(); return cam2;
+  }
   const F = track.frameAt(c.s, track.makeFrame()), P = c.pos, n = new THREE.Vector3(), o = new THREE.Vector3(); track.toWorld(c.s, c.x, 0, o, n);
   const at = (f: number, r: number, u: number) => P.clone().addScaledVector(F.t, f).addScaledVector(F.r, r).addScaledVector(n, u);
   const k: Record<string, [THREE.Vector3, THREE.Vector3]> = {
@@ -90,7 +103,7 @@ const once: Record<string, () => void> = {
 };
 let fired = false, cpu = 0, frames = 0;
 function frame(dt: number) {
-  const t0 = performance.now(); time += dt; acc += dt;
+  const t0 = performance.now(); if (!q.has('freeze')) time += dt; acc += dt;
   if (scripted.some((n) => n.startsWith('drift'))) { race.cars[0].drift = 0; race.cars[0].driftCharge = 0; }
   if (!q.has('hold')) while (acc >= STEP) { race.step(); acc -= STEP; }
   race.interpolate(acc / STEP);
@@ -98,7 +111,7 @@ function frame(dt: number) {
   if (!fired && frames++ >= num('wait', 20)) { fired = true; for (const n of scripted) once[n]?.(); }
   const p = race.cars[0]; cars.forEach((c, i) => c.update(race.cars[i], dt, time));
   const cam = pose(dt); fx.speedFx = mode === 'chase' || mode === 'far' || mode === 'hood' ? rig.state.speedFx : num('sfx', 0); fx.boost = p.boostVis; fx.glitch = p.empTime > 0 ? 0.7 : 0; fx.focus = rig.state.focus;
-  engine.updateReflections(p.pos);
+  { const env = engine.updateReflections(p.pos); for (const c of cars) c.setEnvMap(env, preset.look.envIntensity); }
   road.update(dt, time, race); vfx.update(dt, time, cam); engine.render(cam, fx, dt, time);
   cpu += (performance.now() - t0 - cpu) * 0.05;
 }

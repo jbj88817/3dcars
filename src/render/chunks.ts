@@ -32,7 +32,7 @@ export function installChunks() {
   #if defined( AG_GLOSS )
     diffuseColor.a = AG_GLOSS;
   #elif defined( AG_SSR ) && defined( STANDARD )
-    diffuseColor.a = 1.0 - smoothstep( 0.02, max( agMisc.y, 0.05 ), material.roughness );
+    diffuseColor.a = agRoughToGloss( material.roughness ) * step( material.roughness, max( agMisc.y, 0.05 ) );
   #else
     diffuseColor.a = 0.0;
   #endif

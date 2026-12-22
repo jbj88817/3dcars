@@ -50,7 +50,7 @@ export class Vfx implements VfxSystem {
     this.glow = new Pool(420, board, mat(G.GLOW_VERT, G.GLOW_FRAG, { ...cv, ...soft }), 36, 'fx-glow');
     this.debris = new Pool(Math.round(640 * k), new THREE.BoxGeometry(1, 1, 1), mat(G.DEBRIS_VERT, G.DEBRIS_FRAG, { ...cv, ...env }, { transparent: false, blending: THREE.NoBlending, depthWrite: true }), 0, 'fx-debris');
     this.distort = new Pool(48, board, mat(G.DISTORT_VERT, G.DISTORT_FRAG, { ...cv, ...soft }, { blending: THREE.CustomBlending, blendDst: THREE.OneFactor, depthTest: false }), 0, 'fx-distort');
-    this.trails = new Ribbons(16, q === 'low' ? 120 : 250, q === 'low' ? 1.8 : 3.8, mat(G.RIBBON_VERT, G.TRAIL_FRAG, { uLife: { value: 1 }, agNoiseTex: S.agNoiseTex }, { defines: { FACING: 0, HALO: '7.0' } }), 12, 'fx-trails');
+    this.trails = new Ribbons(16, q === 'low' ? 120 : 250, q === 'low' ? 1.8 : 3.8, mat(G.RIBBON_VERT, G.TRAIL_FRAG, { uLife: { value: 1 }, uGain: { value: 1 }, agNoiseTex: S.agNoiseTex }, { defines: { FACING: 0, HALO: '7.0' } }), 12, 'fx-trails');
     this.tails = new Ribbons(28, 30, 0.34, mat(G.RIBBON_VERT, G.TAIL_FRAG, { uLife: { value: 1 } }, { defines: { FACING: 1, HALO: '1.0' } }), 34, 'fx-tails');
     this.arcs = new Dyn(96, ['a0', 'a1', 'a2'], stripGeometry(14), mat(G.ARC_VERT, G.ARC_FRAG), 38, 'fx-arcs');
     this.shells = new Dyn(16, ['iP', 'iF', 'iU', 'iC', 'iK', 'iH'], shellGeometry(q === 'low' ? 4 : 6), mat(G.SHELL_VERT, G.SHELL_FRAG, { ...soft, ...env }), 44, 'fx-shells');
@@ -177,6 +177,8 @@ export class Vfx implements VfxSystem {
     this.dt = dt; this.t = time; const cp = _cam.setFromMatrixPosition(camera.matrixWorld);
     if (dt > 0) { _a.copy(cp).sub(this.camPrev).multiplyScalar(1 / Math.max(dt, 1e-3)); if (_a.lengthSq() < 260 * 260) this.uCamVel.value.lerp(_a, 1 - Math.exp(-dt / 0.05)); else this.uCamVel.value.set(0, 0, 0); this.camPrev.copy(cp); }
     this.camFwd.set(0, 0, -1).transformDirection(camera.matrixWorld); this.cand.n = 0;
+    // night exposure and bloom carry far less light further, so the burn is turned down to keep its hue
+    (this.trails.mesh.material as THREE.ShaderMaterial).uniforms.uGain.value = 1 - 0.45 * this.engine.darkness;
     this.trails.begin(time); this.tails.begin(time); this.arcs.begin(); this.shells.begin(); this.beams.begin(); this.missiles.begin(); this.mines.begin(); this.drones.begin();
     for (let i = 0; i < race.cars.length; i++) this.car(i, race.cars[i], cp);
     this.weapons(race, cp); this.stage(race, cp); this.air(race, cp); this.lights(cp);
@@ -196,11 +198,11 @@ export class Vfx implements VfxSystem {
     if (i < AG_CARS) {
       const b = eng.block, o = i * 4; if (!over && f.high > 6 || !vis) b.set(F.carPos + o, 0, 0, 0, 100); else b.set(F.carPos + o, f.road.x, f.road.y, f.road.z, Math.min(f.high, 30));
       _a.copy(f.fwd).addScaledVector(f.nrm, -f.fwd.dot(f.nrm)).normalize(); const sz = (c as unknown as { spec?: { size: number[] } }).spec?.size; b.set(F.carFwd + o, _a.x, _a.y, _a.z, (sz ? sz[2] : 4.5) * 0.5); b.set(F.carUp + o, f.nrm.x, f.nrm.y, f.nrm.z, (sz ? sz[0] : 2) * 0.5);
-      const k = (0.03 + 0.75 * night) * (c.empTime > 0 ? 0.15 : 1), bk = boost * 1.1, dk = drifting && tier > 0 ? 0.7 + 1.3 * f.tierFlash : 0; b.set(F.carGlow + o, G_.r * k + bc[0] * bk + tc[0] * dk, G_.g * k + bc[1] * bk + tc[1] * dk, G_.b * k + bc[2] * bk + tc[2] * dk, night * 4.5 * (c.empTime > 0 ? 0.1 : 1));
+      const k = (0.02 + 0.32 * night) * (c.empTime > 0 ? 0.15 : 1), bk = boost * 1.1, dk = drifting && tier > 0 ? 0.7 + 1.3 * f.tierFlash : 0; b.set(F.carGlow + o, G_.r * k + bc[0] * bk + tc[0] * dk, G_.g * k + bc[1] * bk + tc[1] * dk, G_.b * k + bc[2] * bk + tc[2] * dk, night * 4.5 * (c.empTime > 0 ? 0.1 : 1));
     }
     const wl = v.anchors.wheels, ghost = !vis;
     // ── light burned into the road ──
-    const want = ghost || !over ? 0 : drifting ? (tier === 0 ? 0.08 + 0.20 * clamp01(c.driftCharge) : 0.72 + 0.14 * tier) : c.grounded && Math.abs(c.slip) > 5 ? 0.12 : 0; f.trail += (want - f.trail) * (1 - Math.exp(-dt / (want > f.trail ? 0.03 : 0.06))); if (f.trail < 0.01) f.trail = 0;
+    const want = ghost || !over ? 0 : drifting ? (tier === 0 ? 0.08 + 0.20 * clamp01(c.driftCharge) : 0.72 + 0.14 * tier) : c.grounded && Math.abs(c.slip) > 7 ? 0.10 : 0; f.trail += (want - f.trail) * (1 - Math.exp(-dt / (want > f.trail ? 0.03 : 0.06))); if (f.trail < 0.01) f.trail = 0;
     _a.copy(c.vel); _a.addScaledVector(f.nrm, -_a.dot(f.nrm)); if (_a.lengthSq() < 4) _a.copy(f.fwd); _a.normalize(); _b.crossVectors(_a, f.nrm); const tw = 0.115 + 0.012 * tier;
     // project each wheel onto the surface itself: banked, curved and ramped roads would swallow a flat ribbon
     if (f.trail > 0) { const fr = this.frame!; T.frameAt(c.s, fr); T.toWorld(c.s, c.x, rh, _c, undefined, _r); for (let k = 0; k < 2; k++) { const w = wl[2 + k]; _v.copy(w).sub(f.road); const s1 = c.s + _v.dot(fr.t), x1 = c.x + _v.dot(_r); T.toWorld(s1, x1, T.rampHeight(s1, x1) + 0.015, _c); this.trails.set(i * 2 + k, t, _c.x, _c.y, _c.z, _b.x * tw, _b.y * tw, _b.z * tw, tc[0], tc[1], tc[2], c.grounded ? f.trail : 0); } }
@@ -223,7 +225,7 @@ export class Vfx implements VfxSystem {
     if (c.empTime > 0 && f.near > 0) { for (let k = 0; k < 5; k++) { const a = Math.floor(t * 18 + k * 3.3), r = (n: number) => { const x = Math.sin((a + n * 7.7 + i * 3.1) * 127.1) * 43758.5; return (x - Math.floor(x)) * 2 - 1; }; this.local(c, r(1) * 0.95, 0.35 + 0.6 * Math.abs(r(2)), r(3) * 2.1, _a); this.local(c, r(4) * 0.95, 0.3 + 0.75 * Math.abs(r(5)), r(6) * 2.1, _b); this.arc(_a, _b, 0.012, ELEC, 9, k + a); } this.light(c.pos, f.up, 0.9, 0.3, 0.55, 1.0, 9 * rnd(), 7); }
     // ── recovery drone ──
     const rec = c.respawnTime > 0 && (c as unknown as { respawnStage?: number }).respawnStage !== 1; f.beam += ((rec ? 1 : 0) - f.beam) * (1 - Math.exp(-dt / (rec ? 0.08 : 0.35)));
-    if (f.beam > 0.03) { const h = 3.4 + (1 - f.beam) * 9; _c.copy(c.pos).addScaledVector(f.up, h); _m.compose(_c, c.quat, _one); this.drones.add(_m, G_.r * 4 + 1.5, G_.g * 4 + 1.5, G_.b * 4 + 1.5); this.beam(_c.x - f.up.x * 0.2, _c.y - f.up.y * 0.2, _c.z - f.up.z * 0.2, -f.up.x * (h + 0.3), -f.up.y * (h + 0.3), -f.up.z * (h + 0.3), 0.18, 2.1, 0.55 * f.beam, 0.78 * f.beam, 0.95 * f.beam, 0.5); this.light(c.pos, f.up, 2.4, 0.7, 0.88, 1.0, 12 * f.beam, 8); }
+    if (f.beam > 0.03) { const h = 3.4 + (1 - f.beam) * 9; _c.copy(c.pos).addScaledVector(f.up, h); _m.compose(_c, c.quat, _one); this.drones.add(_m, G_.r * 4 + 1.5, G_.g * 4 + 1.5, G_.b * 4 + 1.5); this.beam(_c.x - f.up.x * 0.2, _c.y - f.up.y * 0.2, _c.z - f.up.z * 0.2, -f.up.x * (h + 0.3), -f.up.y * (h + 0.3), -f.up.z * (h + 0.3), 0.18, 2.1, 0.55 * f.beam, 0.78 * f.beam, 0.95 * f.beam, 0.4); this.light(c.pos, f.up, 2.4, 0.7, 0.88, 1.0, 12 * f.beam, 8); }
     if (f.wasRespawn > 0 && c.respawnTime <= 0) { this.ground(f.road, f.nrm, 2, [0.6, 0.85, 1.0], 2.5, 0.6, 5, 0.5); }
     f.wasRespawn = c.respawnTime;
   }

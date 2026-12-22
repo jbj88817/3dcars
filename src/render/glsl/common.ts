@@ -107,6 +107,8 @@ vec3 agAmbient(vec3 n) { return mix(agGround.rgb, agSky.rgb, 0.5 + 0.5 * n.y); }
 
 // ── mirror convention ── the alpha channel of opaque materials is "gloss" 0..1. Both the material's own cubemap
 // reflection and the screen-space reflection pass use this weight, so one can replace the other without a seam.
+// Alpha and roughness must be exact inverses: SSR takes the cubemap reflection back out at the decoded roughness.
+float agRoughToGloss(float rough) { float k = clamp((0.5 - rough) / 0.47, 0.0, 1.0); return k * k; }
 float agGlossToRough(float gloss) { return mix(0.5, 0.03, sqrt(clamp(gloss, 0.0, 1.0))); }
 float agMirror(float gloss, float NoV) {
   float g = clamp(gloss, 0.0, 1.0), f = pow(1.0 - clamp(NoV, 0.0, 1.0), 5.0);

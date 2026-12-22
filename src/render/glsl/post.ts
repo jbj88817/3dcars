@@ -175,7 +175,7 @@ void main() {
     if (rz > sz + 0.004 * sz && rz - sz < thick) { hit = 1.0; tHit = t; break; }
     prevT = t;
   }
-  vec2 huv; float hz;
+  vec2 huv = u0; float hz = 0.0;
   if (hit > 0.5) {
     float a = prevT, b = tHit;
     for (int i = 0; i < 5; i++) { float m = 0.5 * (a + b); vec2 uv = u0 + du * m; if (1.0 / mix(k0, k1, m) > sceneZ(uv)) b = m; else a = m; }
@@ -186,14 +186,38 @@ void main() {
     huv = (vec2(uP.x * R.x + uP.z * R.z, uP.y * R.y + uP.w * R.z) / -R.z) * 0.5 + 0.5; hz = AG_FAR;
     vec2 q = abs(huv - 0.5) * 2.0; if (max(q.x, q.y) < 1.0 && sceneZ(huv) > AG_FAR * 0.9) hit = 1.0;
   }
-  vec3 env = agEnvRadiance(mat3(uCamW) * reflect(-V, N), rough);
   if (hit <= 0.0) return;
+  vec3 env = min(agEnvRadiance(mat3(uCamW) * reflect(-V, N), rough), vec3(uClamp)); // same clamp as the hit: only the difference counts
   vec2 e = abs(huv - 0.5) * 2.0;
   float conf = hit * (1.0 - smoothstep(0.82, 1.0, e.x)) * (1.0 - smoothstep(0.80, 1.0, e.y)) * smoothstep(0.35, 0.05, R.z);
   vec3 col = min(textureLod(tColor, huv, 0.0).rgb, vec3(uClamp));
   float len = hz >= AG_FAR ? 200.0 : length(viewPos(huv, hz) - P);
   if (hz < AG_FAR) { vec4 f = agFog(cameraPosition + mat3(uCamW) * viewPos(huv, hz)); col = mix(col, col * f.a + f.rgb, 0.6); }
   gl_FragColor = vec4((col - env) * conf, rough * len / (len + g.x));
+}
+`;
+
+/**
+ * Accumulates the noisy rays before they are blurred, otherwise wet roads boil. A reflection moves on screen like its mirror
+ * image, not like the road under it, so smooth surfaces look up last frame at the virtual image behind the surface.
+ */
+export const SSR_TEMPORAL = DEPTH + /* glsl */`
+#include <ag_common>
+uniform sampler2D tG; uniform sampler2D tSSR; uniform sampler2D tHist; uniform mat4 uPrevVP; uniform vec4 uJit; uniform float uReset;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(tG, 0) - 1; vec4 g = texelFetch(tG, p, 0);
+  if (g.w < 0.02) { gl_FragColor = vec4(0.0); return; }
+  vec4 c = texelFetch(tSSR, p, 0), m1 = vec4(0.0), m2 = vec4(0.0); float foot = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec4 s = texelFetch(tSSR, clamp(p + ivec2(x, 2 * y), ivec2(0), m), 0); m1 += s; m2 += s * s; foot = max(foot, s.a); }
+  m1 /= 9.0; vec4 sg = sqrt(max(m2 / 9.0 - m1 * m1, vec4(0.0)));
+  float rough = agGlossToRough(g.w > 1.0 ? g.w - 1.0 : g.w), q = clamp(foot / rough, 0.0, 0.97), len = g.x * q / (1.0 - q);
+  vec3 vp = viewPos(vUv, g.x); float k = 1.0 + min(len, 400.0) / length(vp) * smoothstep(0.40, 0.15, rough);
+  vec4 h4 = uPrevVP * vec4(cameraPosition + mat3(uCamW) * vp * k, 1.0); vec2 prev = h4.xy / max(h4.w, 1e-4) * 0.5 + 0.5 + uJit.xy;
+  if (uReset > 0.5 || h4.w <= 0.0 || any(lessThan(prev, vec2(0.0))) || any(greaterThan(prev, vec2(1.0)))) { gl_FragColor = c; return; }
+  float px = length((vUv - prev) * vec2(m + 1));
+  vec4 h = clamp(textureLod(tHist, prev, 0.0), m1 - sg * 3.0 - 0.01, m1 + sg * 3.0 + 0.01);
+  if (!(h.r > -1e4) || !(h.a >= 0.0)) h = c;
+  gl_FragColor = mix(h, c, mix(0.08, 0.30, clamp(px * 0.02, 0.0, 1.0)));
 }
 `;
 

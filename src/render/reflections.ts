@@ -70,7 +70,7 @@ export class ReflectionProbe {
   private next = 0;
   private filled = 0;
   constructor(private r: THREE.WebGLRenderer, readonly size: number, samples: number, reversed: boolean) {
-    this.rt = makeRT(size, size, { depthBuffer: true });
+    this.rt = makeRT(size, size, { depthBuffer: true, samples: size >= 256 ? 4 : 0 }); // thin light bars break into dots otherwise
     this.rt.depthTexture = new THREE.DepthTexture(size, size, THREE.FloatType);
     this.src = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false });
     this.out = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false });
