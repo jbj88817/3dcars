@@ -16,7 +16,7 @@ import { Dyn, Pool, PREMULT, Props, quad, Ribbons } from './pools';
 type RGB = readonly [number, number, number];
 /** Drift tiers: ember, ice-white, amber, magenta-hot. */
 export const TIER: readonly RGB[] = [[0.9, 0.34, 0.10], [0.55, 0.80, 1.0], [1.0, 0.44, 0.05], [1.0, 0.045, 0.30]];
-const FIRE: RGB = [1.0, 0.42, 0.10], ELEC: RGB = [0.28, 0.55, 1.0], AMBER: RGB = [1.0, 0.52, 0.10], ALARM: RGB = [1.0, 0.10, 0.05];
+const FIRE: RGB = [1.0, 0.42, 0.10], ELEC: RGB = [0.28, 0.55, 1.0], AMBER: RGB = [1.0, 0.52, 0.10], HOT: RGB = [1.0, 0.36, 0.06], MISSILE: RGB = [1.0, 0.20, 0.06], ALARM: RGB = [1.0, 0.10, 0.05];
 const TAU = Math.PI * 2, clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x), rnd = Math.random, rs = () => Math.random() * 2 - 1;
 
 class CarFx {
@@ -110,7 +110,7 @@ export class Vfx implements VfxSystem {
   // ───────── events ─────────
   private onDriftStart(i: number) { const f = this.fx[i], c = this.race!.cars[i]; if (f.dist > 160) return; for (const k of [2, 3] as const) this.sparkBurst(this.rear(i, k), c.vel, 0.7, 5, 4, FIRE, 1, 0.35, f.nrm); }
   private onTier(i: number, tier: 1 | 2 | 3) {
-    const f = this.fx[i], c = this.race!.cars[i], col = TIER[tier]; f.tierFlash = 1; if (f.dist > 220) return; const n = i === this.race!.playerIndex ? 26 + tier * 10 : 12;
+    const f = this.fx[i], c = this.race!.cars[i], col = TIER[tier]; f.tierFlash = 1; if (f.dist > 220) return; const n = c.info.isPlayer ? 26 + tier * 10 : 12;
     for (const k of [2, 3] as const) { const w = this.rear(i, k); this.sparkBurst(w, c.vel, 0.82, n, 6 + tier * 2, col, 0, 0.55, f.nrm, 0.016); this.glow.put(w.x + f.nrm.x * 0.2, w.y + f.nrm.y * 0.2, w.z + f.nrm.z * 0.2, this.t, c.vel.x, c.vel.y, c.vel.z, 0.20, col[0] * 5, col[1] * 5, col[2] * 5, 0.30, 0.7 + tier * 0.2, 1.6, 0.01, 0, 0, 1, 0, 4); this.glow.put(w.x, w.y, w.z, this.t, c.vel.x, c.vel.y, c.vel.z, 0.34, col[0] * 2.4, col[1] * 2.4, col[2] * 2.4, 0.3, 1.5 + tier * 0.4, 1.4, 0.01, 0, f.nrm.x, f.nrm.y, f.nrm.z, 2); }
     this.flash(f.road, c.vel, col, 5 + 2 * tier, 8, 0.26);
   }
@@ -133,7 +133,7 @@ export class Vfx implements VfxSystem {
     if (k > 0.5) this.distort.put(f.road.x, f.road.y, f.road.z, this.t, c.vel.x * 0.9, c.vel.y * 0.9, c.vel.z * 0.9, 0.35, 0.6 * k, 0, 0, 0.6, 3.5, 0, 0.01, 0, 0, 1, 0, 0);
   }
   private onWall(e: GameEvents['wall']) {
-    const f = this.fx[e.car], c = this.race!.cars[e.car]; if (f.dist > 200) return; const k = clamp01(e.force / 22), hit = e.force >= 3.2, v = c.vel, t = this.t, w = e.normal, n = f.nrm, me = e.car === this.race!.playerIndex, q = me ? 1 : 0.45;
+    const f = this.fx[e.car], c = this.race!.cars[e.car]; if (f.dist > 200) return; const k = clamp01(e.force / 22), hit = e.force >= 3.2, v = c.vel, t = this.t, w = e.normal, n = f.nrm, me = c.info.isPlayer, q = me ? 1 : 0.45;
     f.scrape = 0.14; f.wall = w.dot(f.right) < 0 ? 1 : -1; f.scrapeK = Math.max(f.scrapeK, hit ? 0.6 + 0.4 * k : 0.55); if (!hit) return;
     // the blow: a fan of long streaks off the wall, thrown forward and in
     for (let i = Math.round((34 + 110 * k) * q); i > 0; i--) { const s = (1.5 + 10 * rnd() * rnd()) * (0.5 + k), u = 0.5 + 6 * rnd() * rnd() * (0.5 + k), h = 0.40 + 0.65 * rnd(), I = 8 + 10 * rnd(), j = rs() * 0.25;
@@ -145,7 +145,7 @@ export class Vfx implements VfxSystem {
   }
   /** As long as the flank rubs along: a steady shower from the contact line and a groove that stays hot on the rail. */
   private grind(i: number, c: VehicleState, f: CarFx, x: number) {
-    const T = this.race!.track, dt = this.dt, t = this.t, me = i === this.race!.playerIndex, v = c.vel, sp = clamp01((Math.abs(c.speed) - 8) / 50), k = f.scrapeK * sp, n = f.nrm, side = f.wall; if (k <= 0.02) return;
+    const T = this.race!.track, dt = this.dt, t = this.t, me = c.info.isPlayer, v = c.vel, sp = clamp01((Math.abs(c.speed) - 8) / 50), k = f.scrapeK * sp, n = f.nrm, side = f.wall; if (k <= 0.02) return;
     for (let m = dt * (me ? 420 : 110) * k + rnd(); m >= 1; m--) {
       T.toWorld(c.s + rs() * 1.9, x - side * 0.10, 0.22 + 0.35 * rnd(), _a); const h = 0.50 + 0.48 * Math.sqrt(rnd()), s = -side * (0.3 + 4.2 * rnd() * rnd()), u = 0.4 + 4.6 * rnd() * rnd(), I = 6 + 10 * rnd(), j = rnd() * dt;
       this.sparks.put(_a.x, _a.y, _a.z, t - j, v.x * h + _r.x * s + n.x * u, v.y * h + _r.y * s + n.y * u, v.z * h + _r.z * s + n.z * u, 0.25 + 0.75 * rnd(), I, I * 0.6, I * 0.3, 0.006 + 0.007 * rnd(), 5, 1, 0.6, 12, n.x, n.y, n.z, 0.4);
@@ -220,17 +220,17 @@ export class Vfx implements VfxSystem {
     const want = ghost || !over ? 0 : drifting ? (tier === 0 ? 0.08 + 0.20 * clamp01(c.driftCharge) : 0.72 + 0.14 * tier) : c.grounded && Math.abs(c.slip) > 7 ? 0.10 : 0; f.trail += (want - f.trail) * (1 - Math.exp(-dt / (want > f.trail ? 0.03 : 0.06))); if (f.trail < 0.01) f.trail = 0;
     _a.copy(c.vel); _a.addScaledVector(f.nrm, -_a.dot(f.nrm)); if (_a.lengthSq() < 4) _a.copy(f.fwd); _a.normalize(); _b.crossVectors(_a, f.nrm); const tw = 0.115 + 0.012 * tier;
     // project each wheel onto the surface itself: banked, curved and ramped roads would swallow a flat ribbon
-    if (f.trail > 0) { const fr = this.frame!; T.frameAt(c.s, fr); T.toWorld(c.s, c.x, rh, _c, undefined, _r); for (let k = 0; k < 2; k++) { const w = wl[2 + k]; _v.copy(w).sub(f.road); const s1 = c.s + _v.dot(fr.t), x1 = c.x + _v.dot(_r); T.toWorld(s1, x1, T.rampHeight(s1, x1) + 0.015, _c); this.trails.set(i * 2 + k, t, _c.x, _c.y, _c.z, _b.x * tw, _b.y * tw, _b.z * tw, tc[0], tc[1], tc[2], c.grounded ? f.trail : 0); } }
-    else for (let k = 0; k < 2; k++) { const w = wl[2 + k]; this.trails.set(i * 2 + k, t, w.x, w.y, w.z, _b.x * tw, _b.y * tw, _b.z * tw, tc[0], tc[1], tc[2], 0); }
+    if (f.trail > 0) { const fr = this.frame!; T.frameAt(c.s, fr); T.toWorld(c.s, c.x, rh, _c, undefined, _r); for (let k = 0; k < 2; k++) { const w = wl[2 + k]; _v.copy(w).sub(f.road); const s1 = c.s + _v.dot(fr.t), x1 = c.x + _v.dot(_r); T.toWorld(s1, x1, T.rampHeight(s1, x1) + 0.015, _c); this.trails.set(i * 2 + k, t, _c, _b, tw, tc, c.grounded ? f.trail : 0); } }
+    else for (let k = 0; k < 2; k++) { const w = wl[2 + k]; this.trails.set(i * 2 + k, t, w, _b, tw, tc, 0); }
     // ── flank on the wall ──
     f.scrape = Math.max(0, f.scrape - dt); f.scrapeK *= Math.exp(-dt * (f.scrape > 0 ? 0.6 : 14));
     if (f.scrape > 0 && over && !ghost) {
       const fr = this.frame!, hw = 0.5 * (c as unknown as { spec?: { size: number[] } }).spec?.size[0]! || 1; T.frameAt(c.s, fr); const e = fr.width * 0.5, x = e - c.x * f.wall < hw + 1.6 ? f.wall * (e + this.engine.railAt) : c.x + f.wall * (hw + 0.05);
-      T.toWorld(c.s + 0.4, x, 0.46, _c, _v, _r); this.trails.set(16 + i, t, _c.x, _c.y, _c.z, _v.x * 0.045, _v.y * 0.045, _v.z * 0.045, 1.0, 0.36, 0.06, clamp01(0.5 + f.scrapeK * 0.5)); if (dt > 0 && f.dist < 170) this.grind(i, c, f, x);
-    } else this.trails.set(16 + i, t, c.pos.x, c.pos.y, c.pos.z, 0, 0.045, 0, 1.0, 0.36, 0.06, 0);
+      T.toWorld(c.s + 0.4, x, 0.46, _c, _v, _r); this.trails.set(16 + i, t, _c, _v, 0.045, HOT, clamp01(0.5 + f.scrapeK * 0.5)); if (dt > 0 && f.dist < 170) this.grind(i, c, f, x);
+    } else this.trails.set(16 + i, t, c.pos, f.nrm, 0.045, HOT, 0);
     // ── tail-light ribbons ──
-    const sp = c.speed, tk = ghost || c.empTime > 0 ? 0 : clamp01((sp - 40) / 45) * 0.24 * night + boost * (0.45 + 0.35 * night), tg = v.anchors.tail; const rr = G_.r + (bc[0] - G_.r) * boost * 0.7, rg = G_.g + (bc[1] - G_.g) * boost * 0.7, rb = G_.b + (bc[2] - G_.b) * boost * 0.7;
-    for (let k = 0; k < 2; k++) this.tails.set(i * 2 + k, t, tg[k].x, tg[k].y, tg[k].z, 0.013 + 0.016 * boost, 0, 0, rr, rg, rb, tk * 2.4);
+    const sp = c.speed, tk = ghost || c.empTime > 0 ? 0 : clamp01((sp - 40) / 45) * 0.24 * night + boost * (0.45 + 0.35 * night), tg = v.anchors.tail; _tail[0] = G_.r + (bc[0] - G_.r) * boost * 0.7; _tail[1] = G_.g + (bc[1] - G_.g) * boost * 0.7; _tail[2] = G_.b + (bc[2] - G_.b) * boost * 0.7;
+    for (let k = 0; k < 2; k++) this.tails.set(i * 2 + k, t, tg[k], X, 0.013 + 0.016 * boost, _tail, tk * 2.4);
     if (dt > 0 && !ghost && f.dist < 170) this.emit(i, c, f, tier, drifting, over);
     // ── shield, comet ──
     const on = c.shieldTime > 0; if (on) { if (!f.shieldOn) { f.shieldOn = true; f.shield = 0; f.burst = 0; } f.shield = Math.min(1, f.shield + dt * 2.2); } else if (f.shieldOn) { f.shieldOn = false; if (f.burst === 0) f.burst = 0.001; }
@@ -261,7 +261,7 @@ export class Vfx implements VfxSystem {
   private light(p: THREE.Vector3, up: THREE.Vector3 | null, h: number, r: number, g: number, b: number, k: number, rad: number) { const c = this.cand; if (c.n >= 48 || k <= 0.05) return; const o = c.n++ * 9, d = c.d; d[o] = p.x + (up ? up.x * h : 0); d[o + 1] = p.y + (up ? up.y * h : 0); d[o + 2] = p.z + (up ? up.z * h : 0); d[o + 3] = r; d[o + 4] = g; d[o + 5] = b; d[o + 6] = k; d[o + 7] = rad; }
 
   private emit(i: number, c: VehicleState, f: CarFx, tier: number, drifting: boolean, over: boolean) {
-    const dt = this.dt, t = this.t, me = i === this.race!.playerIndex, q = me ? 1 : 0.55 * f.near, v = c.vel, wl = this.cars[i].anchors.wheels, n = f.nrm, sp = Math.abs(c.speed), wet = clamp01(Math.max(this.engine.roadWet, this.race!.track.flagsAt(c.s) & TrackFlag.Wet ? 0.85 : 0));
+    const dt = this.dt, t = this.t, me = c.info.isPlayer, q = me ? 1 : 0.55 * f.near, v = c.vel, wl = this.cars[i].anchors.wheels, n = f.nrm, sp = Math.abs(c.speed), wet = clamp01(Math.max(this.engine.roadWet, this.race!.track.flagsAt(c.s) & TrackFlag.Wet ? 0.85 : 0));
     const side = Math.sign(c.slip) || c.drift || 1;
     if (drifting && over) {
       const tc = TIER[tier];
@@ -287,13 +287,13 @@ export class Vfx implements VfxSystem {
     for (let i = 0; i < race.missiles.length; i++) {
       const m = race.missiles[i], a = m.alive, slot = 16 + (i % 6) * 2; if (!a) { if (i < 6 || this.missileOn[i]) { this.missileOn[i] = 0; } continue; }
       this.missileOn[i] = 1; _f.set(0, 0, -1).applyQuaternion(m.quat); _u.set(0, 1, 0).applyQuaternion(m.quat); _r.crossVectors(_f, _u); _q.setFromAxisAngle(_f, t * 7); _q2.copy(_q).multiply(m.quat); _m.compose(m.pos, _q2, _big); this.missiles.add(_m, 9, 1.6, 0.5);
-      _a.copy(m.pos).addScaledVector(_f, -0.85); for (let k = 0; k < 2; k++) { const an = t * 26 + k * Math.PI; this.tails.set(slot + k, t, _a.x + (_r.x * Math.cos(an) + _u.x * Math.sin(an)) * 0.16, _a.y + (_r.y * Math.cos(an) + _u.y * Math.sin(an)) * 0.16, _a.z + (_r.z * Math.cos(an) + _u.z * Math.sin(an)) * 0.16, 0.045, 0, 0, 1.0, 0.20, 0.06, 5.5); }
+      _a.copy(m.pos).addScaledVector(_f, -0.85); for (let k = 0; k < 2; k++) { const an = t * 26 + k * Math.PI; _c.set(_a.x + (_r.x * Math.cos(an) + _u.x * Math.sin(an)) * 0.16, _a.y + (_r.y * Math.cos(an) + _u.y * Math.sin(an)) * 0.16, _a.z + (_r.z * Math.cos(an) + _u.z * Math.sin(an)) * 0.16); this.tails.set(slot + k, t, _c, X, 0.045, MISSILE, 5.5); }
       this.light(m.pos, _u, 0.1, 1.0, 0.30, 0.08, 17, 13); const d = m.pos.distanceTo(cam); if (dt > 0 && d < 200) {
         const V = (m as unknown as { V?: number }).V ?? 110; this.glow.put(_a.x, _a.y, _a.z, t, _f.x * V, _f.y * V, _f.z * V, 0.05, 10, 3.6, 0.9, 0.30, 0.25, 0.8, 0.01, 0, 0, 1, 0, 0);
         this.missileAcc[i] += dt * 90; while (this.missileAcc[i] > 1) { this.missileAcc[i]--; const j = rnd() * dt * V; this.puff(_a.x - _f.x * j, _a.y - _f.y * j, _a.z - _f.z * j, _f.x * V * 0.25 + rs() * 0.5, _f.y * V * 0.25 + rs() * 0.5, _f.z * V * 0.25 + rs() * 0.5, 0.7 + 0.5 * rnd(), 0.42, 0.40, 0.40, 0.12, 0.75, rnd() < 0.5 ? 0.55 : 0, 3, -0.4, _u, 0.42); if (rnd() < 0.5) this.sparks.put(_a.x, _a.y, _a.z, t, _f.x * V * 0.5 + rs() * 3, _f.y * V * 0.5 + rs() * 3, _f.z * V * 0.5 + rs() * 3, 0.25 + 0.3 * rnd(), 9, 4, 1.4, 0.010, 1, 1, 0.8, 8, _u.x, _u.y, _u.z, 0.8); } }
     }
     // ribbons of missiles that are gone keep fading; their slots must still be written
-    for (let k = 0; k < 6; k++) { let live = false; for (let i = k; i < race.missiles.length; i += 6) live ||= race.missiles[i].alive; if (!live) { const m = race.missiles[k]?.pos ?? _zero; this.tails.set(16 + k * 2, t, m.x, m.y, m.z, 0.04, 0, 0, 1, 0.2, 0.06, 0); this.tails.set(17 + k * 2, t, m.x, m.y, m.z, 0.04, 0, 0, 1, 0.2, 0.06, 0); } }
+    for (let k = 0; k < 6; k++) { let live = false; for (let i = k; i < race.missiles.length; i += 6) live ||= race.missiles[i].alive; if (!live) { const m = race.missiles[k]?.pos ?? _zero; this.tails.set(16 + k * 2, t, m, X, 0.04, MISSILE, 0); this.tails.set(17 + k * 2, t, m, X, 0.04, MISSILE, 0); } }
     for (const m of race.mines) {
       if (!m.alive) continue; const d = m.pos.distanceToSquared(cam); if (d > 260 * 260) continue; const p = m.armed ? 0.5 + 0.5 * Math.sin(m.age * 9) : 1, grow = Math.min(1, m.age * 4); _q.setFromUnitVectors(_y, m.up); _q2.setFromAxisAngle(_y, m.age * 1.6); _q.multiply(_q2); _v.setScalar(grow * 1.25); _m.compose(m.pos, _q, _v); this.mines.add(_m, m.armed ? 7 * p + 1.0 : 3, m.armed ? 0.5 * p + 0.12 : 3, m.armed ? 0.25 * p + 0.06 : 3.2);
       if (d < 90 * 90) { this.light(m.pos, m.up, 0.6, ALARM[0], ALARM[1], ALARM[2], 6 * p, 6); if (m.armed) for (let k = 0; k < 4; k++) { const a = Math.floor(t * 14 + k * 1.7), h = Math.sin((a + k * 7.7 + m.id * 3.1) * 127.1) * 43758.5, an = (h - Math.floor(h)) * TAU, r = k < 3 ? 1.3 : 0.55; _a.copy(m.pos).addScaledVector(m.up, 0.36); _c.set(Math.cos(an) * r, k < 3 ? 0.03 : 0.6, Math.sin(an) * r).applyQuaternion(_q).add(m.pos); this.arc(_a, _c, 0.013, [1.0, 0.22, 0.16], 8, k + a); } }
@@ -346,6 +346,7 @@ export class Vfx implements VfxSystem {
   }
 }
 
+const X = new THREE.Vector3(1, 0, 0), _tail = new Float32Array(3);
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _v = new THREE.Vector3(), _cam = new THREE.Vector3(), _zero = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1), _big = new THREE.Vector3(1.25, 1.25, 1.25), _y = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
 

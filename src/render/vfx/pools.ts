@@ -71,10 +71,12 @@ export class Ribbons {
     if (t - this.tSlot >= step || t < this.tSlot) { this.slot = (this.slot + 1) % this.slots; this.tSlot = t; this.filled++; const o = this.slot * this.trails * RS; for (let i = 0; i < this.trails; i++) this.d[o + i * RS + 11] = 0; }
   }
   private prev(i: number) { return ((this.slot - 1 + this.slots) % this.slots * this.trails + i) * RS; }
-  set(i: number, t: number, x: number, y: number, z: number, rx: number, ry: number, rz: number, r: number, g: number, b: number, strength: number) {
+  /** Vectors, not twelve numbers: every decimal passed to a call that is not inlined becomes an object. */
+  set(i: number, t: number, at: THREE.Vector3, side: THREE.Vector3, w: number, col: ArrayLike<number>, strength: number) {
+    const x = at.x, y = at.y, z = at.z;
     const d = this.d, p = this.prev(i); let o = (this.slot * this.trails + i) * RS;
     const dx = x - d[p], dy = y - d[p + 1], dz = z - d[p + 2]; let dist = d[p + 7] + Math.sqrt(dx * dx + dy * dy + dz * dz); if (!(dist < 4000)) dist = 0;
-    d[o++] = x; d[o++] = y; d[o++] = z; d[o++] = t; d[o++] = rx; d[o++] = ry; d[o++] = rz; d[o++] = dist; d[o++] = r; d[o++] = g; d[o++] = b; d[o] = strength;
+    d[o++] = x; d[o++] = y; d[o++] = z; d[o++] = t; d[o++] = side.x * w; d[o++] = side.y * w; d[o++] = side.z * w; d[o++] = dist; d[o++] = col[0]; d[o++] = col[1]; d[o++] = col[2]; d[o] = strength;
     if (strength > 0) this.any = t;
   }
   end(t: number) {
