@@ -115,7 +115,7 @@ export class App implements AppApi {
     }
     await this.attract(this.tracks[0].id);
     this.loading = 1; this.setScreen('title'); if (p.screen && p.screen !== 'title') this.go(p.screen);
-    this.ready = true;
+    this.ready = true; this.garage ??= new GarageStage(this.engine, this.lib, this.quality); // the sets download and compile while the title runs
   }
 
   private wire() {
@@ -403,7 +403,7 @@ export class App implements AppApi {
     if (this.settingsDirty > 0 && (this.settingsDirty -= real) <= 0) { this.settingsDirty = 0; writeSave(this.save); }
     this.ui?.update(real);
     const cam = this.inGarage && this.garage ? this.garage.camera : this.stage?.rig?.state.camera;
-    if (this.inGarage && this.garage) { this.time += dt; this.garage.update(dt, this.time); this.fade(real, 0); this.fx.speedFx = 0; this.fx.boost = 0; this.fx.focus = this.garage.focus; this.draw(this.garage.camera, dt); }
+    if (this.inGarage && this.garage) { this.time += dt; this.garage.update(dt, this.time); this.fade(real, this.garage.loaded ? 0 : 1); this.garage.frameFx(this.fx); this.draw(this.garage.camera, dt); }
     else if (this.stage?.race && (this.started || this.race!.mode === 'attract' || this.screen === 'loading')) {
       const halted = this.screen === 'pause' || this.screen === 'photo' || this.screen === 'loading' || (this.screen === 'settings' && this.inRace);
       this.world(halted ? 0 : this.screen === 'race' ? dt * this.timeScale(real) : dt, true, real); this.fade(real, this.screen === 'loading' ? 1 : 0); this.draw(this.stage.rig.state.camera, halted ? 0 : dt);
