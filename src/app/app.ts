@@ -13,6 +13,7 @@ import { DRONE } from '../sim/vehicle';
 import type { CamMode } from './camera';
 import { Duo, newFx } from './duo';
 import { ClearView } from './clearview';
+import { paintDistance, rivalPaints } from './paints';
 import { fallbackEngine, safeCars } from './fallback';
 import { GarageStage } from './garage';
 import { Director } from './stages/director';
@@ -255,24 +256,24 @@ export class App implements AppApi {
     v?.setFade?.(1);
   }
 
-  /** Grid of AI racers, with the player as car 0 when `player` is given. Distinct liveries, varied cars. */
+  /** Grid of AI racers, with the player as car 0 when `player` is given. Rivals wear paints that cannot be taken for the player's, see paints.ts. */
   private field(seed: number, n: number, player: RaceSetup | null): Entry[] {
     const rng = createRng(seed ^ 0x5bd1e995), shuffle = <T,>(a: T[]) => { for (let i = a.length - 1; i > 0; i--) { const j = rng.int(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     const racers: Racer[] = shuffle([...ROSTER]), specs = shuffle([...this.cars]), mine = player ? this.liveries.find((l) => l.id === player.liveryId) ?? this.liveries[0] : null;
-    const paints = shuffle(this.liveries.filter((l) => l.id !== mine?.id)), out: Entry[] = [];
+    const out: Entry[] = [];
     if (player) { const name = this.save.playerName || 'You'; out.push({ spec: this.cars.find((c) => c.id === player.carId) ?? this.cars[0], livery: mine!, racer: racers[n % racers.length], isPlayer: true, name, code: name.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 3).toUpperCase().padEnd(3, 'X') }); }
     if (player?.mode === 'versus') {
-      const q = player.p2 ?? this.second(player), l = this.liveries.find((v) => v.id === q.liveryId) ?? this.liveries[1] ?? this.liveries[0], k = paints.indexOf(l); if (k >= 0) paints.splice(k, 1);
+      const q = player.p2 ?? this.second(player), l = this.liveries.find((v) => v.id === q.liveryId) ?? this.liveries[1] ?? this.liveries[0];
       out[0].name = 'Player 1'; out[0].code = 'P1'; out.push({ spec: this.cars.find((c) => c.id === q.carId) ?? this.cars[0], livery: l, racer: racers[(n + 1) % racers.length], isPlayer: true, name: 'Player 2', code: 'P2' });
     }
+    const paints = rivalPaints(shuffle([...this.liveries]), out.map((e) => e.livery), n - out.length);
     for (let i = 0; out.length < n; i++) { const r = racers[i]; out.push({ spec: specs[i % specs.length], livery: paints[i % Math.max(1, paints.length)] ?? this.liveries[0], racer: r, isPlayer: false, name: r.name, code: r.code }); }
     return out;
   }
 
   /** Car and paint for the second player: what was asked for, else another unlocked car in the paint least like the first one. */
   private second(one: RaceSetup, carId?: string, liveryId?: string) {
-    const open = this.cars.filter((c) => c.id !== one.carId && this.unlocked('car', c.id)), a = new THREE.Color(this.liveries.find((l) => l.id === one.liveryId)?.base ?? '#888'), b = new THREE.Color();
-    const far = (l: Livery) => { b.set(l.base); return l.id === one.liveryId ? -1 : Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b); };
+    const open = this.cars.filter((c) => c.id !== one.carId && this.unlocked('car', c.id)), first = this.liveries.find((l) => l.id === one.liveryId) ?? this.liveries[0], far = (l: Livery) => paintDistance(first, l);
     const paint = this.liveries.filter((l) => this.unlocked('livery', l.id)).sort((x, y) => far(y) - far(x))[0] ?? this.liveries[0];
     return { carId: this.cars.some((c) => c.id === carId) ? carId! : open[0]?.id ?? one.carId, liveryId: this.liveries.some((l) => l.id === liveryId) ? liveryId! : paint.id };
   }
