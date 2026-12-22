@@ -16,6 +16,7 @@ export class Mixer {
   private kDuck: Knob; private kMusicLp: Knob; private kWorldLp: Knob; private kWorldGate: Knob; private kTunnel: Knob; private kMusicPause: Knob; private musicPause: GainNode;
   private duckNow = 1; private duckHold = 0; private duckTo = 1; private duckRel = 0.5;
   private muffle = 0;
+  readonly limit: AudioNode;
   paused = false;
 
   constructor(readonly ctx: AudioContext, host: DspHost) {
@@ -35,7 +36,8 @@ export class Mixer {
     const conv = ctx.createConvolver(); conv.buffer = tunnelIr(ctx);
     for (const b of [this.engines, this.foley, this.shots]) b.connect(this.tunnelSend);
     this.tunnelSend.connect(conv).connect(this.worldLp);
-    this.master.connect(host.limiter(db(-1.5))).connect(this.out).connect(ctx.destination);
+    // held on purpose: WebKit can collect a worklet node that nothing refers to
+    this.limit = host.limiter(db(-1.5)); this.master.connect(this.limit).connect(this.out).connect(ctx.destination);
     this.kDuck = new Knob(this.duckG.gain, ctx, 0.03); this.kMusicLp = new Knob(this.musicLp.frequency, ctx, 0.09, 0.01); this.kMusicPause = new Knob(this.musicPause.gain, ctx, 0.12);
     this.kWorldLp = new Knob(this.worldLp.frequency, ctx, 0.08, 0.01); this.kWorldGate = new Knob(this.worldGate.gain, ctx, 0.09); this.kTunnel = new Knob(this.tunnelSend.gain, ctx, 0.12);
   }

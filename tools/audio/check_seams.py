@@ -3,7 +3,7 @@ import json
 import numpy as np
 from song import WORK
 from dsp import *
-for c in ('meridian', 'shinkai', 'perihelion', 'title', 'garage', 'results', 'podium'):
+for c in ('meridian', 'shinkai', 'perihelion', 'boreal', 'title', 'garage', 'results', 'podium'):
     x = np.fromfile(WORK / f'cap/seam_{c}.f32', np.float32).reshape(-1, 2)
     m = json.loads((WORK / f'{c}.json').read_text())
     ref = np.load(WORK / f'{c}_full.npy')
