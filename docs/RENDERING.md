@@ -122,7 +122,7 @@ Call `resetView()` after a camera cut. Working example: `src/app/duo.ts`.
 
 Glows, rings, hot smoke and debris fade before they fill the picture, puffs between camera and player turn thin, and a blast close to the camera is
 smaller. Keep that rule for new effects: **the road ahead stays readable**. The wide glow has a memory of 0.09 s, so posts passing in front of the sun
-do not make the picture blink.
+do not make the picture blink. Rain drops on the lens stay out of the middle for the same reason: they would bend the player's car and the road.
 
 ## Performance
 
@@ -146,8 +146,8 @@ URL options are listed at the top of `preview/main.ts`. All scripts are in `src/
 | Script | Use |
 |---|---|
 | `shot.mjs out.png "look=day&s=560"` | screenshot, `--batch file.json` for many |
-| `trackperf.mjs --tracks shinkai --parts 1` | whole-frame cost at the heaviest places of the real tracks |
-| `race.mjs --tracks shinkai` | a real race with every item in use: late shaders, slow frames |
+| `trackperf.mjs --tracks shinkai --parts 1` | whole-frame cost at the heaviest places of the real tracks; `--also shinkai:3670` adds places, `--screens garage,title,podium` measures the other scenes, `--params "mode=versus&demo=0"` split screen |
+| `race.mjs --tracks shinkai` | a real race with every item in use: late shaders, slow frames and whether another program was on the GPU just then; `--repeat 3` compares identical races step by step |
 | `perf.mjs "look=night&s=640" 1920 1080` | frame time and what each part costs, in the preview |
 | `hitch.mjs` | shaders compiled after warmup, slow frames |
 | `alloc.mjs` | garbage per frame by file and function |

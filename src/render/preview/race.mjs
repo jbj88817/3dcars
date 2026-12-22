@@ -4,7 +4,8 @@
  *   node src/render/preview/race.mjs [--tracks meridian,shinkai,perihelion,boreal] [--laps 1] [--q high] [--size 1920x1080] [--slow 25] [--params "mode=versus"]
  * Counts shader links and compiles after the start, and lists every frame longer than --slow ms with what the main thread did in it.
  * `js` = time inside the frame callback; a slow frame with a short `js` and no GL call waited for the GPU (often another program's work).
- * `others` = share of the race in which another browser or a Blender worked at the same time; every slow frame says whether one did just then (macOS).
+ * `others` = share of the race in which another browser or a Blender worked at the same time, or other programs used more than half of the processor;
+ * every slow frame says whether that was so just then (macOS).
  *
  * `--repeat 4` answers the same question on a busy machine: the race runs frame by frame with fixed steps and fixed random numbers, each time in a fresh
  * page, and every frame waits for the GPU. Other programs disturb other frames each time, a hitch of ours comes back at the same frame. So the time of a
@@ -13,6 +14,7 @@
  */
 import { execFile } from 'node:child_process';
 import { createServer as net } from 'node:net';
+import { cpus } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -21,10 +23,11 @@ const port = await new Promise((ok) => { const s = net(); s.listen(0, '127.0.0.1
 const server = await createServer({ root: ROOT, logLevel: 'error', server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null, open: false } }); await server.listen();
 const [W, H] = (A.size ?? '1920x1080').split('x').map(Number), slow = +(A.slow ?? 25), q = A.q ?? 'high'; let bad = 0;
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
-// who else is on the graphics card: GPU processes of other browsers and Blender, by processor use, twice a second
+// who else is at work: GPU processes of other browsers, Blender, or programs that keep more than half of all processor cores busy (then the browser misses its turn), twice a second
 const busy = [], look = () => execFile('ps', ['-Ao', 'pid=,ppid=,pcpu=,command='], { maxBuffer: 1e8 }, (e, out) => {
-  if (e) return; const all = out.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+([\d.]+)\s+(.*)$/.exec(l)).filter(Boolean), up = new Map(all.map((m) => [m[1], m[2]]));
-  busy.push([Date.now(), all.filter((m) => +m[3] > 6 && (/Helper \(.*GPU\)|--type=gpu-process/.test(m[4]) && up.get(m[2]) !== String(process.pid) || /blender/i.test(m[4]) && !/driver\.py/.test(m[4]))).length]);
+  if (e) return; const all = out.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+([\d.]+)\s+(.*)$/.exec(l)).filter(Boolean), up = new Map(all.map((m) => [m[1], m[2]])), me = String(process.pid);
+  const ours = (p) => { for (let i = 0; i < 9 && p; i++, p = up.get(p)) if (p === me) return true; return false; }, rest = all.filter((m) => !ours(m[1]));
+  busy.push([Date.now(), rest.filter((m) => +m[3] > 6 && (/Helper \(.*GPU\)|--type=gpu-process/.test(m[4]) || /blender/i.test(m[4]) && !/driver\.py/.test(m[4]))).length + (rest.reduce((n, m) => n + +m[3], 0) > 50 * cpus().length ? 1 : 0)]);
 }); if (process.platform === 'darwin') setInterval(look, 500).unref();
 const other = (t0, t1) => { const v = busy.filter((x) => x[0] >= t0 && x[0] <= t1); return v.length ? v.filter((x) => x[1]).length / v.length : 0; };
 const stepped = async (track, n) => {
