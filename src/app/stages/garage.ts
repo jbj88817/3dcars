@@ -13,7 +13,7 @@ import { floorMaterial, lightCard, setMaterial, setUniforms, type SetUniforms } 
 import { FloorMirror } from './mirror';
 
 export const ATELIER: Look = {
-  ...structuredClone(DEFAULT_LOOK), sunDir: [0.42, 0.70, -0.58], sunColor: '#eef4ff', sunIntensity: 1.5, hemiSky: '#c9d4e4', hemiGround: '#2a2624', hemiIntensity: 0.08, envIntensity: 1, exposure: 1,
+  ...structuredClone(DEFAULT_LOOK), sunDir: [0.42, 0.70, -0.58], sunColor: '#eef4ff', sunIntensity: 1.5, hemiSky: '#c9d4e4', hemiGround: '#2a2624', hemiIntensity: 0.08, envIntensity: 1, carLight: 0, exposure: 1,
   fog: { color: '#2a3444', density: 0.006, heightFalloff: 0.02, baseY: 0, sunScatter: '#000000', sunScatterPower: 8, sunScatterStrength: 0, maxOpacity: 0.16 },
   bloom: { threshold: 1.1, knee: 0.6, strength: 0.22, radius: 0.72 },
   grade: { lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1], saturation: 1.04, contrast: 1.06, shadowTint: '#6f7f98', highlightTint: '#8c8378', tintStrength: 0.10 },

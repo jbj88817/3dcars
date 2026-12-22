@@ -12,6 +12,7 @@ export const F = {
   lightPos: vec(AG_LIGHTS), lightCol: vec(AG_LIGHTS),
   carPos: vec(AG_CARS), carFwd: vec(AG_CARS), carUp: vec(AG_CARS), carGlow: vec(AG_CARS),
   shadowMat: vec(4 * AG_CASCADES), shadowInfo: vec(AG_CASCADES),
+  rigKey: vec(), rigRim: vec(), rigHero: vec(),
 } as const;
 export const FRAME_FLOATS = o;
 

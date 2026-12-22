@@ -332,6 +332,8 @@ export interface Look {
   vignette: number;
   grain: number;
   weather: { kind: 'none' | 'rain' | 'snow' | 'dust' | 'embers'; intensity: number };
+  /** Strength of the invisible key and rim light that keeps cars readable in dark places (default 1, 0 = off). */
+  carLight?: number;
 }
 
 export interface RoadStyle {

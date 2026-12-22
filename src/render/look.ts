@@ -24,7 +24,7 @@ const N = 80;
 const I = {
   sunDir: 0, sun: 3, hemiS: 6, hemiG: 9, env: 12, exposure: 13, fogC: 14, fogD: 17, fogF: 18, fogB: 19, scatC: 20, scatP: 23, fogM: 24,
   blT: 25, blK: 26, blS: 27, blR: 28, lift: 29, gamma: 32, gain: 35, sat: 38, con: 39, shT: 40, hiT: 43, tS: 46, ssrS: 47, ssrR: 48,
-  aoS: 49, aoR: 50, god: 51, flare: 52, vig: 53, grain: 54, rain: 55, snow: 56, dust: 57, embers: 58, sunTint: 59,
+  aoS: 49, aoR: 50, god: 51, flare: 52, vig: 53, grain: 54, rain: 55, snow: 56, dust: 57, embers: 58, sunTint: 59, rig: 62,
 } as const;
 export { I as LK };
 
@@ -47,7 +47,7 @@ export class LookState {
     vec(I.lift, l.grade.lift); vec(I.gamma, l.grade.gamma); vec(I.gain, l.grade.gain); t[I.sat] = l.grade.saturation; t[I.con] = l.grade.contrast;
     col(I.shT, l.grade.shadowTint); col(I.hiT, l.grade.highlightTint); t[I.tS] = l.grade.tintStrength;
     t[I.ssrS] = l.ssr.strength; t[I.ssrR] = l.ssr.maxRoughness; t[I.aoS] = l.ao.strength; t[I.aoR] = l.ao.radius;
-    t[I.god] = l.godrays; t[I.flare] = l.flare; t[I.vig] = l.vignette; t[I.grain] = l.grain;
+    t[I.god] = l.godrays; t[I.flare] = l.flare; t[I.vig] = l.vignette; t[I.grain] = l.grain; t[I.rig] = l.carLight ?? 1;
     const w = l.weather, k = w.intensity;
     t[I.rain] = w.kind === 'rain' ? k : 0; t[I.snow] = w.kind === 'snow' ? k : 0; t[I.dust] = w.kind === 'dust' ? k : 0; t[I.embers] = w.kind === 'embers' ? k : 0;
   }

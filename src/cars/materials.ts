@@ -2,6 +2,7 @@
  * Car materials. All of them extend MeshPhysicalMaterial, so scene lights, shadows, env maps and the render pipeline's
  * chunk patches keep working. Pipeline contract: opaque car materials define `AG_GLOSS 0.0`, so the HDR alpha channel
  * (screen-space reflectivity) stays 0 on cars; they reflect through their env map instead. Transparent ones keep dst alpha.
+ * `AG_CAR_RIG` (= the occlusion term) asks the pipeline for its camera-side key and rim light, see agCarRig in render/glsl/common.ts.
  */
 import * as THREE from 'three';
 import type { Livery } from '../core/types';
@@ -88,7 +89,7 @@ const CALM = 'outgoingLight = min(outgoingLight, totalEmissiveRadiance + vec3(5.
 
 export function paintMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({ name: 'car-paint', color: 0xffffff, roughness: 0.4, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.03 });
-  m.defines = { ...m.defines, AG_GLOSS: '0.0', CR_PAINT: '' };
+  m.defines = { ...m.defines, AG_GLOSS: '0.0', AG_CAR_RIG: 'crAO', CR_PAINT: '' };
   m.userData.ssrReflectivity = 0;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u); vertex(s);
@@ -132,7 +133,7 @@ export function paintMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
 
 export function techMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({ name: 'car-tech', color: 0xffffff, roughness: 0.5, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.05 });
-  m.defines = { ...m.defines, AG_GLOSS: '0.0' };
+  m.defines = { ...m.defines, AG_GLOSS: '0.0', AG_CAR_RIG: 'crAO' };
   m.userData.ssrReflectivity = 0;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u); vertex(s);

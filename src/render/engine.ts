@@ -71,6 +71,8 @@ export class Engine implements RenderEngine {
   /** debug view: '', 'ao', 'ssr', 'vel', 'gloss', 'bloom' */
   debug = '';
   dynamicScale = true;
+  /** Car light rig (agCarRig): light on a surface of albedo 1 as it reaches the screen, so the values do not depend on the exposure. */
+  readonly rig = { night: 0.42, day: 1.1, rim: 0.9, box: 4.5, rival: 0.5, tint: 0.4 };
   /** Wetness of the current road surface (set by the road view), 0..1. */
   roadWet = 0;
   /** 0 daylight .. 1 night, from the key light of the current look. */
@@ -424,6 +426,7 @@ export class Engine implements RenderEngine {
     b.set(F.fogB, v[LK.fogF], v[LK.fogB], v[LK.fogM], v[LK.scatP]);
     b.set(F.fogC, v[LK.scatC], v[LK.scatC + 1], v[LK.scatC + 2], v[LK.env]);
     b.set(F.weather, v[LK.rain], v[LK.snow], v[LK.dust], v[LK.embers]);
+    this.fillRig(exposure);
     let n = 0;
     for (const l of this.fxLights) if (l.intensity > 0.001 && n < AG_LIGHTS) {
       b.set(F.lightPos + n * 4, l.pos.x, l.pos.y, l.pos.z, l.radius);
@@ -438,6 +441,21 @@ export class Engine implements RenderEngine {
     this.scene.environmentIntensity = v[LK.env];
     S.uTime.value = time; S.uDt.value = dt; S.uSpeedFx.value = fx.speedFx; S.uSunDir.value.copy(_sun); S.uSunColor.value.setRGB(v[LK.sun], v[LK.sun + 1], v[LK.sun + 2]);
     b.upload();
+  }
+
+  /** Colours of the car rig: near white, leaning towards the light of the place; the rim takes the sky, or the sun when it stands behind the car. */
+  private fillRig(exposure: number) {
+    const b = this.block, v = this.lookNow.v, R = this.rig, k = v[LK.rig], e = exposure > 0 && k > 0.001 ? 1 / exposure : 0, p = this.movers[0];
+    if (p) _v.setFromMatrixPosition(p.object.matrixWorld).addScaledVector(_pc.set(0, 1, 0).transformDirection(p.object.matrixWorld), 0.5); else _v.set(0, -1e5, 0);
+    b.set(F.rigHero, _v.x, _v.y, _v.z, e);
+    const back = Math.max(0, _v.set(0, 0, -1).applyQuaternion(this.camera.quaternion).dot(_sun.set(v[0], v[1], v[2]))) * (1 - this.darkness);
+    // the darker the place, the less light it takes to stand out: fog and sky colour as they reach the screen
+    const lum = (o: number) => 0.25 * v[o] + 0.6 * v[o + 1] + 0.15 * v[o + 2], place = (0.6 * lum(LK.fogC) + 0.4 * lum(LK.hemiS)) * exposure;
+    const q = Math.min(1, Math.max(0, (Math.log2(place + 1e-5) + 6) / 5)), key = (R.night + (R.day - R.night) * q) * k * e, rim = R.rim * key;
+    const l = Math.max(1e-4, lum(LK.hemiS)), s = Math.max(1e-4, lum(LK.sunTint));
+    const tint = (i: number, t: number) => 1 - t + t * Math.min(2.5, (v[LK.hemiS + i] / l) * (1 - back) + (v[LK.sunTint + i] / s) * back);
+    b.set(F.rigKey, key * tint(0, R.tint), key * tint(1, R.tint), key * tint(2, R.tint), R.rival);
+    b.set(F.rigRim, rim * tint(0, 0.8), rim * tint(1, 0.8), rim * tint(2, 0.8), R.box);
   }
 
   private updateMovers() {

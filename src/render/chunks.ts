@@ -28,6 +28,12 @@ export function installChunks() {
 
   // ── alpha convention ──
   C.opaque_fragment = /* glsl */`
+#if defined( AG_CAR_RIG ) && defined( STANDARD )
+  if ( agRigHero.w > 0.0 ) {
+    float agHave = agLuma( reflectedLight.directDiffuse + reflectedLight.indirectDiffuse ) / max( agLuma( material.diffuseColor ), 0.004 );
+    outgoingLight += agCarRig( diffuseColor.rgb, material.clearcoat, metalnessFactor, geometryNormal, geometryClearcoatNormal, geometryViewDir, agWorldPos, agHave, AG_CAR_RIG );
+  }
+#endif
 #ifdef OPAQUE
   #if defined( AG_GLOSS )
     diffuseColor.a = AG_GLOSS;

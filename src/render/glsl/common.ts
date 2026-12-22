@@ -32,6 +32,9 @@ layout(std140) uniform AgFrame {
   vec4 agCarGlow[AG_CARS];     // rgb underglow / tail light colour * strength, w head light strength
   mat4 agShadowMat[AG_CASCADES];
   vec4 agShadowInfo[AG_CASCADES]; // x texel size in uv, y world size of a texel, z depth bias, w filter radius in texels
+  vec4 agRigKey;               // car light rig (AG_CAR_RIG): rgb key light, already divided by the exposure, w strength for the other cars
+  vec4 agRigRim;               // rgb rim light, w coat highlight
+  vec4 agRigHero;              // xyz middle of the player's car, w = 1 / exposure
 };
 `;
 
@@ -113,6 +116,26 @@ float agGlossToRough(float gloss) { return mix(0.5, 0.03, sqrt(clamp(gloss, 0.0,
 float agMirror(float gloss, float NoV) {
   float g = clamp(gloss, 0.0, 1.0), f = pow(1.0 - clamp(NoV, 0.0, 1.0), 5.0);
   return smoothstep(0.0, 0.12, g) * mix(0.035 + 0.45 * f * (0.3 + 0.7 * g), 0.06 + 0.94 * f, g * g);
+}
+
+// ── car light rig ── a photographer's light on a boom next to the camera plus a rim light from behind the car, worked out
+// in view space from the finished surface: no light objects, no extra programs. The key only fills up what the place
+// leaves dark (have = light already on the surface), so it does nothing in the sun and carries the paint at night.
+vec3 agCarRig(vec3 body, float coat, float metal, vec3 n, vec3 cn, vec3 v, vec3 worldPos, float have, float ao) {
+  vec3 q = worldPos - agRigHero.xyz;
+  float who = mix(1.0, agRigKey.w, smoothstep(6.0, 16.0, dot(q, q)));
+  float e = agRigHero.w, room = e / (e + have * 1.6);
+  vec3 l = normalize(v * 0.8 + vec3(-0.62, 0.74, 0.0));
+  float lam = agSat((dot(n, l) + 0.22) / 1.22); lam *= mix(lam, 1.0, 0.25);
+  vec3 o = body * agRigKey.rgb * (lam * room * (0.3 + 0.7 * ao));
+  // softbox: a broad highlight with a defined edge that slides over decks and shoulders
+  vec3 r = reflect(-v, cn);
+  float f = 0.05 + 0.95 * pow(1.0 - agSat(dot(cn, v)), 5.0), box = smoothstep(0.62, 0.80, dot(r, normalize(vec3(-0.45, 0.85, 0.35))));
+  o += agRigKey.rgb * (box * agRigRim.w * (coat * min(f, 0.16) + 0.16 * metal * body) * room * ao);
+  // rim: an outline against a dark road on everything that turns away sideways; flat decks at a grazing angle stay out of it
+  float g = pow(1.0 - agSat(dot(n, v)), 4.0) * smoothstep(0.25, 0.85, abs(n.x) + 0.35 * agSat(n.y)) * smoothstep(-0.5, 0.3, n.y);
+  o += agRigRim.rgb * (0.45 + 1.4 * body) * (g * ao * (0.3 + 0.7 * room));
+  return o * who;
 }
 #endif
 `;
