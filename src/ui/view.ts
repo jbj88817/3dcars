@@ -4,6 +4,7 @@ import type { DeviceWatch } from './device';
 import { glyph } from './device';
 import { clamp } from './dom';
 import { STAR } from './icons';
+import type { Reveal, Unlock } from './unlock';
 
 export interface Ctx {
   app: AppApi;
@@ -18,6 +19,14 @@ export interface Ctx {
   select(): void;
   /** Set when the player is on the way to a race (mode → garage → tracks), so the garage knows where "ok" leads. */
   toRace: boolean;
+  /** Opened by stars and not celebrated yet. */
+  unlocks: Unlock[];
+  /** While set, the garage shows the unveiling instead of the normal page. */
+  reveal: Reveal | null;
+  /** Do `then`, but unveil new cars and paints first if there are any. `label` names what `then` does. */
+  leaveVia(label: string, toRace: boolean, then: () => void): void;
+  /** Show the current screen again, for example after `reveal` changed. */
+  refresh(): void;
   /** Recolour the interface for a track. */
   theme(def: TrackDef | undefined): void;
   track(id?: string): TrackDef | undefined;

@@ -80,14 +80,14 @@ export function frontView(cx: Ctx): View {
 export function menuView(cx: Ctx): View {
   const { app, nav } = cx;
   const items: [string, string, () => string, () => void][] = [
-    ['race', 'Race', () => 'Grand Prix, single races and time trials', () => { cx.toRace = true; cx.go('mode'); }],
     ['quick', 'Quick race', () => quickText(), () => { cx.select(); app.startRace({ ...app.setup, mode: 'single', laps: undefined }); }],
+    ['race', 'Race', () => 'Grand Prix, single race, time trial, or two players', () => { cx.toRace = true; cx.go('mode'); }],
     ['garage', 'Garage', () => `${app.cars.filter((c) => app.unlocked('car', c.id)).length} of ${app.cars.length} cars unlocked`, () => { cx.toRace = false; cx.go('garage'); }],
     ['settings', 'Settings', () => 'Graphics, sound, controls, accessibility', () => cx.go('settings')],
   ];
   const quickText = () => {
     const t = cx.track(app.setup.trackId), c = app.cars.find((q) => q.id === app.setup.carId);
-    return `${trackName(t) || 'Next track'}, ${DIFF[app.setup.difficulty].name}, in the ${c?.name ?? 'last car'}`;
+    return `Straight to the grid: ${trackName(t) || 'next circuit'}, ${DIFF[app.setup.difficulty].name} class, in the ${c?.name ?? 'last car'}`;
   };
   const { el, r } = tpl(`<section class="scr menu"><i class="scrim left"></i><i class="scrim edges"></i>
 <div class="mn-mark" data-r="mark">${wordmarkSVG()}</div>
@@ -95,7 +95,7 @@ export function menuView(cx: Ctx): View {
 <p class="mn-sub" data-r="sub"></p>
 <div class="mn-me" data-r="me"></div>
 ${foot([['ok', 'Select', 'ok'], ['back', 'Title', 'back']])}</section>`);
-  let last = 'race';
+  let last = 'quick', met = false;
   items.forEach(([id, , sub, go]) => nav.bind(r['i_' + id], {
     ok: go,
     focus: () => { last = id; r.sub.textContent = sub(); kick(r.sub, 'swap'); },
@@ -103,7 +103,10 @@ ${foot([['ok', 'Select', 'ok'], ['back', 'Title', 'back']])}</section>`);
   return {
     el,
     enter(prev) {
-      const s = app.save, locked = [...app.cars.filter((c) => c.unlock && !app.unlocked('car', c.id)).map((c) => ({ n: c.name, s: c.unlock!.stars })), ...app.liveries.filter((c) => c.unlock && !app.unlocked('livery', c.id)).map((c) => ({ n: c.name + ' paint', s: c.unlock!.stars }))].sort((a, b) => a.s - b.s);
+      const s = app.save;
+      // Nobody has driven here yet: start them in the calm class. It stays a choice on the race screen.
+      if (!met) { met = true; if (app.setup.difficulty === 'pro' && ![s.bestLap, s.bestRank, s.medals, s.cups].some((q) => Object.values(q).some(Boolean))) app.setup = { ...app.setup, difficulty: 'cadet' }; }
+      const locked = [...app.cars.filter((c) => c.unlock && !app.unlocked('car', c.id)).map((c) => ({ n: c.name, s: c.unlock!.stars })), ...app.liveries.filter((c) => c.unlock && !app.unlocked('livery', c.id)).map((c) => ({ n: c.name + ' paint', s: c.unlock!.stars }))].sort((a, b) => a.s - b.s);
       const next = locked[0];
       r.me.innerHTML = `<div class="me-s">${STAR}<b class="num">${s.stars}</b></div>${next ? `<p>${esc(next.n)} at <span class="num">${next.s}</span> stars</p>${ruler('sm')}` : '<p>Everything unlocked</p>'}`;
       const ru = r.me.querySelector<HTMLElement>('.ruler');

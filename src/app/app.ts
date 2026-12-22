@@ -303,7 +303,7 @@ export class App implements AppApi {
     if (two) grid = [6, 7, 0, 1, 2, 3, 4, 5]; // side by side on the last row
     const race = stage.startRace({ mode: setup.mode, difficulty: setup.difficulty, laps: setup.laps ?? stage.def.laps, entries, seed, introTime: skipIntro ? 0 : 6.4, recorder: this.recorder, steerAssist: this.save.settings.steerAssist, grid }, this.bus);
     if (ghost) { race.attachGhost(ghost); try { this.ghostCar = new GhostCar(race, stage.visuals[race.playerIndex], stage.group, this.engine, this.lib, this.liveries.find((l) => l.id === gd!.livery) ?? this.liveries[0], this.quality, this.mod.render); } catch (e) { console.warn('ghost:', e); } }
-    if (two) { this.duo = new Duo(this.engine, stage, race, this.uiRoot, seed); this.duo.rig.setMode(this.camMode); race.setAuto(1, !!this.params.demo); this.input.split = true; this.duo.show(true, this.quality); this.resize(); }
+    if (two) { this.duo = new Duo(this.engine, stage, race, seed); this.duo.rig.setMode(this.camMode); race.setAuto(1, !!this.params.demo); this.input.split = true; this.duo.show(true, this.quality); this.resize(); }
     race.setAuto(race.playerIndex, !!this.params.demo); this.playerInput = race.cars[race.playerIndex].input;
     this.focusCar = race.playerIndex; this.acc = 0; this.endT = 0; this.lastSetup = { ...setup }; this.fx.glitch = 0; this.fx.flash = 0; this.warpHold = this.warpEase = 0; this.wasRace = true;
     stage.rig.introDur = 6.4; stage.rig.setMode(skipIntro ? this.camMode : 'intro'); this.applyCamParam();
@@ -316,7 +316,7 @@ export class App implements AppApi {
     this.loading = 1; this.audio.setRace(race); this.started = true; this.fx.fade = skipIntro ? 0 : 1; this.setScreen('race');
   }
   private endDuo() { const d = this.duo; if (!d) return; this.duo = null; this.input.split = false; d.dispose(this.quality); this.resize(); }
-  private seats = () => this.input.seats();
+  seats() { return this.input.seats(); }
   /** Split only while both are racing; menus over the race keep it, photo mode and the results take the whole screen. */
   private splitView(on: boolean) { const d = this.duo; if (d && d.active !== on) { d.show(on, this.quality); this.resize(); } }
   private applyCamParam() {
@@ -447,7 +447,7 @@ export class App implements AppApi {
     else if (this.stage?.race && (this.started || this.race!.mode === 'attract' || this.screen === 'loading')) {
       const halted = this.screen === 'pause' || this.screen === 'photo' || this.screen === 'loading' || (this.screen === 'settings' && this.inRace);
       this.world(halted ? 0 : this.screen === 'race' ? dt * this.timeScale(real) : dt, true, real); this.fade(real, this.screen === 'loading' ? 1 : 0); 
-      if (this.duo?.active) { this.duo.display(this.save.settings.units === 'mph', this.seats, this.screen === 'race'); this.duo.draw(this.stage.rig.state.camera, this.fx, halted ? 0 : dt, this.time); } else this.draw(this.stage.rig.state.camera, halted ? 0 : dt);
+      if (this.duo?.active) { this.duo.draw(this.stage.rig.state.camera, this.fx, halted ? 0 : dt, this.time); } else this.draw(this.stage.rig.state.camera, halted ? 0 : dt);
     }
     if (cam) this.audio.update(real, cam);
   }

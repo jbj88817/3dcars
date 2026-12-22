@@ -6,7 +6,7 @@ import { centreline, emblem, mapSVG } from '../trackmap';
 import { themeOf } from '../theme';
 import { DIFF, MODE_NAME, diffPips, foot, km, medalTimes, record, trackName, type Ctx, type View } from '../view';
 
-const posterVars = (t: TrackDef) => { const c = themeOf(t); return `--p:${c.accent};--pi:${c.ink};--pp:${c.paper};--on:${c.onAccent};--ps:${c.second}`; };
+export const posterVars = (t: TrackDef) => { const c = themeOf(t); return `--p:${c.accent};--pi:${c.ink};--pp:${c.paper};--on:${c.onAccent};--ps:${c.second}`; };
 
 export function tracksView(cx: Ctx): View {
   const { app, nav } = cx;
@@ -33,6 +33,8 @@ ${foot([['ok', 'Start race', 'ok'], ['leftright', 'Circuit'], ['back', 'Back', '
   };
   const build = () => {
     r.row.replaceChildren();
+    const n = app.tracks.length;
+    r.row.style.setProperty('--n', String(n)); r.row.style.setProperty('--g', n > 3 ? '2.9' : '2.35');
     cards = app.tracks.map((t, i) => {
       const { el: c } = tpl(`<article class="poster" style="${posterVars(t)};--i:${i}" aria-label="${trackName(t)}">${emblem(t.id)}
 <div class="po-in"><p class="po-top">${app.setup.mode === 'gp' ? `<span>Round ${i + 1}</span>` : ''}${diffPips(t.difficulty)}</p>
@@ -107,9 +109,9 @@ export function loadingView(cx: Ctx): View {
       const s = app.setup, i = app.tracks.findIndex((q) => q.id === id);
       r.round.textContent = s.mode === 'gp' ? `Grand Prix, round ${i + 1} of ${app.tracks.length}` : `${MODE_NAME[s.mode]}, ${DIFF[s.difficulty].name} class`;
       // Grow out of the poster that was chosen.
-      const card = prev === 'tracks' ? document.querySelector<HTMLElement>('.poster.cur')?.getBoundingClientRect() : null;
-      const W = innerWidth, H = innerHeight;
-      r.ld.animate(card ? [{ clipPath: `inset(${card.top}px ${W - card.right}px ${H - card.bottom}px ${card.left}px)` }, { clipPath: 'inset(0px 0px 0px 0px)' }] : [{ opacity: 0 }, { opacity: 1 }], { duration: card ? 420 : 200, easing: 'cubic-bezier(.7,0,.15,1)' });
+      const card = document.querySelector<HTMLElement>(prev === 'tracks' ? '.poster.cur' : prev === 'results' ? '.results.ahead .rs-next' : '.none')?.getBoundingClientRect();
+      const W = innerWidth, H = innerHeight, cut = card && prev === 'results' ? H * 0.27 : 0, box = (l: number, t: number, q: number, b: number, c: number) => `polygon(${l + c}px ${t}px, ${q}px ${t}px, ${q}px ${b}px, ${l}px ${b}px)`;
+      r.ld.animate(card ? [{ clipPath: box(card.left, card.top, card.right, card.bottom, cut) }, { clipPath: box(-cut, 0, W, H, cut) }] : [{ opacity: 0 }, { opacity: 1 }], { duration: card ? 460 : 200, easing: 'cubic-bezier(.7,0,.15,1)' });
       tipT = 0;
       return null;
     },

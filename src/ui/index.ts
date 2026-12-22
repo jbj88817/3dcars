@@ -11,6 +11,7 @@ import { Hud } from './hud';
 import { installFavicon } from './logo';
 import { Nav } from './nav';
 import { applyTheme, themeOf } from './theme';
+import { splitView } from './split';
 import { TouchControls } from './touch';
 import type { Ctx, View } from './view';
 import { frontView, menuView, modeView } from './screens/front';
@@ -19,6 +20,7 @@ import { loadingView, tracksView } from './screens/tracks';
 import { settingsView } from './screens/settings';
 import { pauseView, photoView } from './screens/pause';
 import { podiumView, resultsView } from './screens/results';
+import { revealView } from './screens/reveal';
 
 export { touchInput } from './touch';
 
@@ -29,10 +31,15 @@ export function createUI(root: HTMLElement, app: AppApi): GameUI {
   installFavicon();
   const nav = new Nav(app.bus);
   const device = new DeviceWatch(ui, () => syncTouch());
-  let cur: View | null = null, screen: Screen | null = null, lock = 0, shownTheme = '', backing = false, reduced = false;
+  let cur: View | null = null, screen: Screen | null = null, lock = 0, shownTheme = '', backing = false, reduced = false, scene: TrackDef | null = null;
 
   const cx: Ctx = {
-    app, nav, device, root: ui, toRace: false,
+    app, nav, device, root: ui, toRace: false, unlocks: [], reveal: null,
+    leaveVia(label, toRace, then) {
+      if (!cx.unlocks.length) { then(); return; }
+      cx.reveal = { items: cx.unlocks, label, toRace, then }; cx.unlocks = []; app.go('garage');
+    },
+    refresh() { if (screen) api.show(screen); },
     go(s) { if (!backing) app.bus.emit('uiSelect', {}); app.go(s); },
     back() { cur?.back?.(); },
     denied() { app.bus.emit('uiDenied', {}); },
@@ -52,8 +59,12 @@ export function createUI(root: HTMLElement, app: AppApi): GameUI {
     boot: () => front, title: () => front, menu: () => menuView(cx), mode: () => modeView(cx), garage: () => garageView(cx), tracks: () => tracksView(cx),
     settings: () => settingsView(cx), loading: () => loadingView(cx), race: () => hudView, pause: () => pauseView(cx), photo: () => photoView(cx), results: () => resultsView(cx), podium: () => podiumView(cx),
   };
-  const views = new Map<Screen, View>();
-  const view = (s: Screen) => { let v = views.get(s); if (!v) { v = make[s](); views.set(s, v); if (!v.el.isConnected) ui.append(v.el); } return v; };
+  // Two screens have a second face: a race for two people, and the garage while a new paint is unveiled.
+  const extra = { split: () => splitView(cx), reveal: () => revealView(cx) };
+  type Key = Screen | keyof typeof extra;
+  const face = (s: Screen): Key => (s === 'race' && app.race?.mode === 'versus' ? 'split' : s === 'garage' && cx.reveal ? 'reveal' : s);
+  const views = new Map<Key, View>();
+  const view = (k: Key) => { let v = views.get(k); if (!v) { v = k in extra ? extra[k as keyof typeof extra]() : make[k as Screen](); views.set(k, v); if (!v.el.isConnected) ui.append(v.el); } return v; };
   ui.append(touch.el);
 
   const syncTouch = () => {
@@ -72,8 +83,9 @@ export function createUI(root: HTMLElement, app: AppApi): GameUI {
 
   const api: GameUI = {
     show(s) {
-      if (s === screen) { cur?.enter(s, s); return; }
-      const prev = screen, old = cur, next = view(s);
+      const next = view(face(s));
+      if (s === screen && next === cur) { cur?.enter(s, s); return; }
+      const prev = screen, old = cur;
       screen = s; cur = next;
       ui.dataset.screen = s;
       old?.leave?.(s);
@@ -94,6 +106,9 @@ export function createUI(root: HTMLElement, app: AppApi): GameUI {
       device.poll();
       const calm = !!app.save.settings.reduceFlash;
       if (calm !== reduced) { reduced = calm; ui.classList.toggle('reduce', calm); }
+      // Over the running demo race the interface wears the colours of the place that is on screen.
+      if (screen === 'title' || screen === 'menu' || screen === 'mode') { const def = app.race?.track.def; if (def && def !== scene) { scene = def; cx.theme(def); } }
+      else scene = null;
       cur?.update?.(dt);
     },
     nav(a) {

@@ -74,8 +74,8 @@
 .gr-mk { display: flex; gap: 1.6rem; align-items: baseline; font-size: 2.2rem; }
 .gr-mk .num { font-size: 2.2rem; opacity: .8; }
 .gr-id h2 { font: 400 11rem/.98 var(--display); letter-spacing: -.028em; margin: .4rem 0 1.4rem -.5rem; white-space: nowrap; }
-.gr-tg { font-size: 2.3rem; max-width: 62rem; }
-.gr-lock { position: absolute; left: var(--mx); bottom: 37.6rem; display: flex; align-items: center; gap: 1.8rem; padding: 1.3rem 4rem 1.4rem 1.8rem; background: var(--paper); color: var(--ink); clip-path: polygon(0 0, 100% 0, calc(100% - 2.2rem) 100%, 0 100%); font-size: 1.9rem; line-height: 1.3; opacity: 0; transform: translateX(-2rem); transition: opacity .16s, transform .3s var(--out); }
+.gr-tg { font-size: 2.3rem; max-width: 62rem; text-wrap: balance; }
+.gr-lock { position: absolute; left: var(--mx); bottom: 41rem; display: flex; align-items: center; gap: 1.8rem; padding: 1.3rem 4rem 1.4rem 1.8rem; background: var(--paper); color: var(--ink); clip-path: polygon(0 0, 100% 0, calc(100% - 2.2rem) 100%, 0 100%); font-size: 1.9rem; line-height: 1.3; opacity: 0; transform: translateX(-2rem); transition: opacity .16s, transform .3s var(--out); }
 .gr-lock.on { opacity: 1; transform: none; }
 .gr-lock .lock { font-size: 3.6rem; }
 .gr-lock b { display: flex; align-items: center; gap: .7rem; font: 400 2.2rem/1.3 var(--display); }
@@ -111,24 +111,29 @@
 .sw.f .sw-u { opacity: 1; background: var(--accent); }
 .sw.f .sw-c, .sw.on .sw-c { transform: translateY(-.5rem); transition: transform .18s var(--out); }
 .sw .lock { position: absolute; display: none; left: 50%; top: 40%; transform: translate(-50%, -50%); font-size: 2rem; color: #fff; filter: drop-shadow(0 0 .3rem #000) drop-shadow(0 0 .3rem #000); }
+.sw.p1::after { content: 'P1'; position: absolute; left: 0; right: 0; top: -2.6rem; text-align: center; font: 600 1.5rem/1.2 var(--text); }
+.gr-lock.taken .lock { display: none; }
 .sw.lk .lock { display: block; } .sw.lk .sw-c { opacity: .62; }
 
 /* ───────── circuits ───────── */
 .tk-sub { position: absolute; left: var(--mx); top: calc(var(--my) + 6.2rem); font-size: 2.1rem; }
-.posters { position: absolute; left: var(--mx); right: var(--mx); top: 18rem; bottom: 11.6rem; display: flex; gap: 1.4rem; }
+/* --nw and --cw: how wide a waiting and the chosen poster end up. Everything inside is sized from them, for any number of circuits. */
+.posters { --n: 3; --g: 2.35; --in: 3.2rem; --fw: 37rem; --nw: calc((100vw - 2 * var(--mx) - (var(--n) - 1) * 1.4rem) / (var(--n) - 1 + var(--g))); --cw: calc(var(--nw) * var(--g));
+  position: absolute; left: var(--mx); right: var(--mx); top: 18rem; bottom: 11.6rem; display: flex; gap: 1.4rem; }
 .poster { --w: 1; position: relative; flex: var(--w) 1 0; min-width: 0; overflow: hidden; color: var(--pp); background: var(--pi); transition: flex-grow .46s var(--io), background-color .7s var(--cool), color .5s var(--cool); }
 .in .poster { animation: rise .52s var(--out) calc(var(--i) * 70ms) both; }
-.poster.cur { --w: 2.35; color: var(--on); background: var(--p); transition: flex-grow .46s var(--io), background-color .16s linear, color .16s linear; }
+.poster.cur { --w: var(--g); color: var(--on); background: var(--p); transition: flex-grow .46s var(--io), background-color .16s linear, color .16s linear; }
 .emblem { position: absolute; right: 0; top: 0; height: 100%; width: 60rem; overflow: visible; opacity: .1; fill: currentColor; }
 .poster .emblem { color: var(--p); opacity: .13; transition: opacity .5s, color .3s; }
 .poster.cur .emblem { color: var(--on); opacity: .1; }
-.po-in { position: absolute; left: 3.2rem; top: 2.8rem; bottom: 3rem; width: 41rem; display: flex; flex-direction: column; align-items: flex-start; }
+.po-in { position: absolute; left: var(--in); top: 2.8rem; bottom: 3rem; width: var(--fw); display: flex; flex-direction: column; align-items: flex-start; }
 .po-top { display: flex; align-items: center; gap: 2rem; height: 2.8rem; font-size: 1.9rem; }
-.poster h2 { font: 400 5.8rem/.98 var(--display); letter-spacing: -.024em; margin: 1.8rem 0 1.3rem; white-space: nowrap; }
+.poster h2 { font: 400 min(5.8rem, calc((var(--nw) - 1.6 * var(--in)) / 6))/.98 var(--display); letter-spacing: -.024em; margin: 1.8rem 0 1.3rem; white-space: nowrap; transition: font-size .46s var(--io); }
+.poster.cur h2 { font-size: 5.8rem; }
 .poster:not(.cur) .pipd, .poster:not(.cur) h2 { color: var(--pp); }
-.po-st { font-size: 2.1rem; line-height: 1.35; }
+.po-st { font-size: 2.1rem; line-height: 1.35; text-wrap: balance; max-width: calc(var(--nw) - 2 * var(--in)); } .poster.cur .po-st { max-width: none; }
 .po-bl { font-size: 2rem; line-height: 1.42; margin-top: 2.2rem; text-wrap: balance; }
-.po-more { margin-top: auto; width: 39rem; }
+.po-more { margin-top: auto; width: 100%; }
 .po-more, .po-bl { opacity: 0; transform: translateY(1.2rem); transition: opacity .12s, transform .12s; }
 .poster.cur :is(.po-more, .po-bl) { opacity: 1; transform: none; transition: opacity .3s .2s, transform .42s var(--out) .2s; }
 .po-more dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3rem; }
@@ -139,8 +144,8 @@
 .po-md .num { font-size: 2.1rem; }
 .po-rk { font-size: 5.6rem !important; line-height: 1; }
 .po-rk sup { font-size: .46em; margin-left: .1em; position: relative; top: -.72em; }
-.po-map { position: absolute; right: 2.4rem; bottom: 2rem; width: min(46rem, 44.9vw - 41.2rem); transform-origin: 100% 100%; transform: scale(.74); transition: transform .46s var(--io); }
-.poster.cur .po-map { transform: translate(0, -6rem) scale(1.02); }
+.po-map { position: absolute; right: 2.4rem; bottom: 2.4rem; width: min(34rem, calc(var(--nw) - 4.8rem)); transition: width .46s var(--io), bottom .46s var(--io); }
+.poster.cur .po-map { width: min(48rem, calc(var(--cw) - var(--fw) - 2 * var(--in) - 3rem)); bottom: 7rem; }
 .map { width: 100%; height: auto; overflow: visible; }
 .map-ground { stroke-width: 1.5; stroke-dasharray: 2 5; opacity: .55; }
 .map-posts { stroke-width: 1; opacity: .5; }
@@ -273,6 +278,29 @@
 .rr.me { color: var(--ink); background: var(--paper); right: -2.2rem; padding-right: 5.2rem; clip-path: polygon(0 0, 100% 0, calc(100% - 1.21rem) 100%, 0 100%); z-index: 1; }
 .rr.me .rr-n { font: 400 2.1rem/1 var(--display); }
 .rr.me .fast { color: inherit; }
+.rr-mv { display: inline-flex; align-items: center; gap: .3rem; margin-left: 1.2rem; color: var(--good); } .rr-mv[data-d=d] { color: #ff9a86; } .rr.me .rr-mv { color: inherit; } .rr-mv .chev { font-size: 1.3rem; } .agp .rr-mv .num { font: 400 1.9rem/1 var(--numeric); }
+.rr-mv { opacity: 0; transition: opacity .3s .5s; } .stand .rr-mv { opacity: 1; }
+/* Between rounds the times give way to the gap in points. */
+.rr-t, .rt-h > span { transition: opacity .25s; } .stand .rr-t, .stand .rt-h > :is(:nth-child(4), :nth-child(5)) { opacity: 0; }
+.rr > .rr-bar { position: absolute; left: 47rem; right: 24rem; top: 50%; width: auto; height: .6rem; margin-top: -.3rem; background: currentColor; opacity: .85; transform: scaleX(0); transform-origin: 0 50%; transition: transform .7s var(--out) .45s; } .rr.me > .rr-bar { right: 26.2rem; background: var(--accent); }
+.stand .rr > .rr-bar { transform: scaleX(var(--v)); }
+.rs-head h1.swap { animation: stamp .5s var(--out); } .stand .rs-calls { opacity: 0; transition: opacity .2s; }
+.rs-cup { position: absolute; left: 48rem; top: 10.4rem; opacity: 0; } .stand .rs-cup { opacity: 1; animation: from-l .5s var(--out) .1s both; }
+.rs-cup p { font-size: 2.4rem; } .rs-cup p .num { font-size: 3.4rem; line-height: 1; }
+.rs-cup ol { display: flex; gap: .4rem; margin-top: 2rem; }
+.rs-cup li { width: 15rem; padding: 1rem 0 0; border-top: .4rem solid rgb(255 255 255 / .26); font-size: 1.7rem; line-height: 1.2; }
+.rs-cup li.done { border-color: var(--paper); } .rs-cup li.next { border-image: linear-gradient(90deg, var(--accent) 45%, rgb(255 255 255 / .26) 45%) 1; } .rs-cup li b { display: block; min-height: 3.6rem; font-size: 3.4rem; line-height: 1.15; } .rs-cup li sup { font-size: .55em; position: relative; top: -.5em; }
+/* The next circuit leans in from the right, in its own colours. It grows into the loading screen. */
+.rs-next { position: absolute; right: 0; top: 0; bottom: 0; width: calc(71rem + var(--mx) - 7.2rem); overflow: hidden; color: var(--on); background: var(--p); clip-path: polygon(100% 0, 100% 0, 100% 100%, 100% 100%); visibility: hidden; }
+.ahead .rs-next { visibility: visible; clip-path: polygon(27vh 0, 100% 0, 100% 100%, 0 100%); transition: clip-path .62s var(--io) .5s; }
+.rs-next .emblem { width: 100%; opacity: .1; }
+.nx-t { position: absolute; right: var(--mx); top: var(--my); width: 35rem; font-size: 2.1rem; line-height: 1.4; }
+.nx-t h2 { font: 400 6rem/.96 var(--display); letter-spacing: -.028em; margin: 1.6rem 0 1.6rem -.3rem; }
+.nx-f { display: flex; gap: 2.8rem; margin-top: 1.6rem !important; } .nx-f .num { font-size: 2.7rem; }
+.nx-m { position: absolute; right: var(--mx); bottom: 12rem; width: 46rem; } .nx-m .map-start { stroke: currentColor; }
+.ahead .nx-t { animation: from-r .5s var(--out) .8s both; } .ahead .nx-m .map-road { stroke-dasharray: 1 1; animation: draw 1.3s var(--io) .85s both; } .ahead .nx-m :is(.map-posts, .map-grav, .map-ground) { animation: fade .5s 1.8s both; }
+.results .foot { transition: color .1s .9s; } .ahead .foot { color: var(--on-next, #14120e); }
+.cl.new { color: var(--ink); background: var(--paper); } .cl.new b { font: 400 2.1rem/1 var(--display); }
 .rs-act { position: absolute; left: var(--mx); bottom: 4.6rem; display: flex; gap: 1rem; }
 .in .rs-act { animation: rise .4s var(--out) .5s both; }
 .tt-md { display: flex; align-items: center; gap: 3rem; }
@@ -288,18 +316,28 @@
 
 /* ───────── podium ───────── */
 .pd-ev { position: absolute; left: var(--mx); top: var(--my); font-size: 2.2rem; text-shadow: 0 0 2rem rgb(var(--ink-rgb) / .8); }
-.pd-win { position: absolute; left: var(--mx); bottom: 25rem; max-width: 120rem; }
-.pd-win > span { font-size: 2.8rem; }
-.pd-win h1 { font: 400 10.6rem/.92 var(--display); letter-spacing: -.034em; margin: .8rem 0 0 -.6rem; white-space: nowrap; }
-.pd-win h1.long { font-size: 8.2rem; }
-.pd-win.on h1 { animation: stamp .7s var(--out) .15s both; } .pd-win.on span { display: inline-block; animation: rise .5s var(--out) both; }
-.pd-cup { position: absolute; left: var(--mx); bottom: 14rem; display: flex; align-items: center; gap: 2rem; font-size: 2.1rem; line-height: 1.35; }
-.pd-cup .medal { width: 7.4rem; height: 7.4rem; } .pd-cup b { display: block; font: 400 2.5rem/1.3 var(--display); }
+.pd-win { position: absolute; left: var(--mx); bottom: 13.2rem; display: flex; align-items: center; gap: 2.4rem; }
+.pd-m .medal { width: 9.6rem; height: 9.6rem; } .pd-m:empty { display: none; }
+.pd-win p { font-size: 2.2rem; line-height: 1.3; }
+.pd-win h1 { font: 400 7.4rem/.98 var(--display); letter-spacing: -.032em; margin: .2rem 0 0 -.4rem; white-space: nowrap; } .pd-win h1.long { font-size: 6rem; }
+.pd-win.on h1 { animation: stamp .7s var(--out) .15s both; } .pd-win.on p { animation: rise .5s var(--out) both; } .pd-win.on .medal { animation: spin-in .7s var(--out) .3s both; }
+
 .pd-list { position: absolute; right: var(--mx); top: var(--my); width: 42rem; }
 .pd-list li { display: grid; grid-template-columns: 4.6rem .6rem 1fr auto; column-gap: 1.6rem; align-items: center; height: 5.2rem; padding-right: 2rem; margin-bottom: .3rem; background: rgb(var(--ink-rgb) / .76); font-size: 2.1rem; }
 .in .pd-list li { animation: from-r .42s var(--out) calc(400ms + var(--i) * 90ms) both; }
 .pd-list i { height: 2.8rem; } .pd-list b { font-size: 3rem; line-height: 1; text-align: center; }
 .pd-list .me { background: var(--paper); color: var(--ink); } .pd-list .me span { font: 400 2.1rem/1 var(--display); }
+
+/* ───────── unveiling ───────── */
+.rv-c { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(90deg, var(--a) 62%, var(--g) 62%) 0 100% / 100% 14rem no-repeat, var(--b); clip-path: polygon(0 0, calc(100% + 27vh) 0, 100% 100%, 0 100%); }
+.reveal .rv-c { transition: none; } .reveal.open .rv-c { clip-path: polygon(calc(100% + 27vh) 0, calc(100% + 27vh) 0, 100% 100%, 100% 100%); transition: clip-path .7s var(--io); pointer-events: none; }
+.rv-n { position: absolute; left: var(--mx); bottom: 21rem; } .rv-n p { font-size: 2.8rem; } .rv-n > div { display: flex; align-items: center; gap: 2.4rem; }
+.agp .rv-n .num { font-size: 34rem; line-height: .86; letter-spacing: -.02em; } .rv-n .star { font-size: 15rem; }
+.rv-c.land .rv-n .star { animation: spin-in .8s var(--out) both; }
+.rv-id { position: absolute; left: var(--mx); bottom: 14.6rem; font-size: 2.4rem; } .rv-id h1 { font: 400 12rem/.96 var(--display); letter-spacing: -.034em; margin: .6rem 0 0 -.5rem; white-space: nowrap; } .rv-id .in-l { margin: 1.8rem 0 1.6rem; width: calc(var(--mx) + 76rem); }
+.reveal:not(.open) :is(.rv-id, .rs-act) { visibility: hidden; } .in.reveal .rs-act { animation: none; }
+.reveal.open .rv-id > :is(p, h1) { animation: from-l .6s var(--out) .4s both; } .reveal.open .in-l { animation: in-l .9s var(--out) .45s both; } .in.reveal.open .rs-act { animation: rise .4s var(--out) .8s both; }
+.reduce .rv-c { transition: none; } .reduce .reveal.open .rv-c { clip-path: none; opacity: 0; transition: opacity .6s linear; }
 
 /* ───────── phone landscape ───────── */
 @media (max-height: 520px) {
@@ -311,7 +349,7 @@
   .hd { font-size: 4rem; }
   .md-cols { bottom: 18rem; } .md { min-height: 0; padding-top: 1.6rem; } .md h2 { font-size: 4rem; margin-bottom: 1rem; } .md p { font-size: 1.8rem; min-height: 5.2rem; } .md-rec { margin-top: 1rem; } .md-diff { bottom: 9.4rem; grid-template-columns: auto 46rem 1fr; }
   .gr-id { bottom: 12rem; } .gr-id h2 { font-size: 6.6rem; } .gr-tg { font-size: 1.9rem; max-width: 50rem; } .gr-liv { bottom: 1.6rem; } .gr-stats { bottom: 9rem; width: 34rem; gap: 1.5rem; } .gr-lock { bottom: 30rem; }
-  .posters { top: 12rem; bottom: 9rem; } .tk-sub { top: 7.4rem; font-size: 1.8rem; } .poster h2 { font-size: 3.6rem; margin: .8rem 0 .4rem; } .po-in { top: 1.6rem; bottom: 1.6rem; left: 2rem; width: 38rem; } .po-bl { display: none; } .po-more { width: 38rem; } .po-more { width: 33rem; } .po-map { width: 26rem; right: 1.6rem; bottom: 1.2rem; transform: scale(.86); } .poster.cur .po-map { transform: scale(1); }
+  .posters { top: 12rem; bottom: 9rem; } .tk-sub { top: 7.4rem; font-size: 1.8rem; } .posters { --in: 2rem; --fw: 32rem; } .poster h2 { font-size: min(3.6rem, calc((var(--nw) - 1.6 * var(--in)) / 6)); margin: .8rem 0 .4rem; } .poster.cur h2 { font-size: 3.6rem; } .po-st { font-size: 1.8rem; } .po-in { top: 1.6rem; bottom: 1.6rem; } .po-bl { display: none; } .po-more dl { column-gap: 2rem; } .po-map { right: 1.6rem; bottom: 1.2rem; width: min(24rem, calc(var(--nw) - 3.2rem)); } .poster.cur .po-map { bottom: 2rem; width: min(30rem, calc(var(--cw) - var(--fw) - 5.6rem)); }
   .gr-prev, .gr-next { top: 8.4rem; padding: 1.6rem 0; }
   .mode .scrim.bottom { background: linear-gradient(0deg, rgb(var(--ink-rgb) / .96), rgb(var(--ink-rgb) / .88) 44%, rgb(var(--ink-rgb) / .56) 60%, rgb(var(--ink-rgb) / .12) 74%, transparent 82%); }
   .ld-t h1 { font-size: 10rem; margin: 1.2rem 0 1.4rem; } .ld-map { width: 56rem; bottom: 5rem; } .ld-tip { font-size: 2rem; width: 54rem; }
@@ -319,7 +357,10 @@
   .ph-p { padding: 1.6rem 2rem; } .ph-p h1 { display: none; } .pr-r { height: 4.2rem; } .ph-p .btn { margin-top: 1.4rem; height: 5rem; }
   .rs-head h1 { font-size: 11rem; top: 6.6rem; } .rs-calls { left: 34rem; top: 6.6rem; grid-auto-flow: column; } .is-trial .rs-calls { left: 72rem; grid-auto-flow: row; } .rs-main { top: 17rem; } .rt { --rh: 3.9rem; } .rr { font-size: 1.8rem; } .rr .num { font-size: 2.2rem; } .rt-h { height: 2.8rem; } .rs-act { bottom: 2rem; } .btn { height: 5.4rem; font-size: 2.1rem; }
   .tt-md .medal { width: 8rem; height: 8rem; } .tt-md h2 { font-size: 3.2rem; } .tt-ls { margin-top: 1.4rem; } .tl { height: 3.6rem; }
-  .pd-win { bottom: 19rem; } .pd-win h1 { font-size: 10rem; } .pd-win h1.long { font-size: 7.4rem; } .pd-cup { bottom: 10rem; } .pd-list li { height: 4.4rem; }
+  .pd-win { bottom: 9.4rem; } .pd-win h1 { font-size: 6rem; } .pd-m .medal { width: 7.4rem; height: 7.4rem; } .pd-list li { height: 4.4rem; }
+  .rs-cup { left: 30rem; top: 6.8rem; } .rs-cup p { font-size: 2rem; } .rs-cup ol { margin-top: .8rem; } .rs-cup li { width: 12rem; font-size: 1.5rem; padding-top: .4rem; } .rs-cup li b { font-size: 2.4rem; min-height: 2.6rem; }
+  .rs-main { width: 88rem; } .rr > .rr-bar { left: 38rem; } .rs-next { width: 48rem; } .nx-t { width: 27rem; font-size: 1.7rem; top: 3rem; } .nx-t h2 { font-size: 3.8rem; margin: .8rem 0; } .nx-f { margin-top: .6rem !important; } .nx-m { width: 27rem; bottom: 7rem; }
+  .rv-id { bottom: 10rem; font-size: 2rem; } .rv-id h1 { font-size: 8rem; } .rv-id .in-l { margin: 1rem 0; } .rv-n { bottom: 15rem; } .agp .rv-n .num { font-size: 22rem; } .rv-n .star { font-size: 10rem; }
 }
 /* ultrawide and tall windows keep the composition near the middle */
 @media (min-aspect-ratio: 21/10) and (min-height: 521px) { .agp { --mx: max(9rem, calc((100vw - 200vh) / 2)); } }

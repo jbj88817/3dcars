@@ -26,6 +26,9 @@ const INK: RGB = [12, 14, 17], PAPER: RGB = [246, 241, 231], WHITE: RGB = [255, 
 
 export interface Theme { accent: string; hot: string; onAccent: string; ink: string; paper: string; second: string; inkRgb: string; accentRgb: string }
 
+/** Two circuits glow orange. The interface leads with the other colour of the second one, so every place has its own accent. */
+const LEAD: Record<string, 'secondary'> = { shinkai: 'secondary' };
+
 export function themeOf(def: TrackDef | undefined): Theme {
   const t = def?.theme ?? { primary: '#ffb35c', secondary: '#e4633a', ink: '#0d0f12', paper: '#f6f1e7' };
   let ink = parseHex(t.ink), paper = parseHex(t.paper);
@@ -33,11 +36,12 @@ export function themeOf(def: TrackDef | undefined): Theme {
   // The interface ink stays near-black with only a tint of the track, so photos behind it keep their colour.
   while (lum(ink) > 0.012) ink = mix(ink, INK, 0.25);
   paper = ensure(paper, ink, WHITE, 13);
-  const accent = ensure(parseHex(t.primary), ink, PAPER, 5.5);
+  const swap = !!def && LEAD[def.id] === 'secondary', lead = swap ? t.secondary : t.primary, other = swap ? t.primary : t.secondary;
+  const accent = ensure(parseHex(lead), ink, PAPER, 5.5);
   const onAccent = contrast(accent, ink) >= contrast(accent, paper) ? ink : paper;
   return {
     accent: toHex(accent), hot: toHex(mix(accent, WHITE, 0.72)), onAccent: toHex(onAccent),
-    ink: toHex(ink), paper: toHex(paper), second: toHex(ensure(parseHex(t.secondary), ink, PAPER, 4.5)),
+    ink: toHex(ink), paper: toHex(paper), second: toHex(ensure(parseHex(other), ink, PAPER, 4.5)),
     inkRgb: ink.map(Math.round).join(' '), accentRgb: accent.map(Math.round).join(' '),
   };
 }

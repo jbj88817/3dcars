@@ -31,7 +31,7 @@ ${foot([['ok', 'Select', 'ok'], ['back', 'Resume', 'back']])}</section>`);
       if (race && v) {
         const trial = race.cars.length < 2;
         r.info.innerHTML = `<h2>${trackName(race.track.def)}</h2><p>${MODE_NAME[race.mode]}, ${DIFF[race.difficulty].name} class</p>
-<dl>${trial ? '' : `<div><dt>Position</dt><dd class="num">${v.rank}<sup>${ordinal(v.rank)}</sup></dd></div>`}<div><dt>Lap</dt><dd class="num">${clamp(v.lap, 1, race.laps)}<small>/${race.laps}</small></dd></div><div><dt>Time</dt><dd class="num">${fmtClock(Math.max(0, race.time))}</dd></div></dl>`;
+<dl>${trial ? '' : (race.mode === 'versus' ? race.cars.slice(0, 2) : [v]).map((c) => `<div><dt>${race.mode === 'versus' ? c.info.name : 'Position'}</dt><dd class="num">${c.rank}<sup>${ordinal(c.rank)}</sup></dd></div>`).join('')}<div><dt>Lap</dt><dd class="num">${clamp(v.lap, 1, race.laps)}<small>/${race.laps}</small></dd></div><div><dt>Time</dt><dd class="num">${fmtClock(Math.max(0, race.time))}</dd></div></dl>`;
       } else r.info.replaceChildren();
       last = prev === 'photo' ? 'photo' : prev === 'settings' ? 'settings' : 'resume';
       return r['i_' + last];

@@ -28,7 +28,7 @@ try {
   const until = async (f, ms, what) => { const t = Date.now(); while (Date.now() - t < ms) { const s = await st(); if (f(s)) return s; await page.waitForTimeout(60); } fail(`waiting for ${what}: ${JSON.stringify(await st())}`); return st(); };
   ok((await st()).screen === 'title', 'title screen with a race behind it'); await page.waitForTimeout(600); await shot('title');
   await press('Enter'); ok((await st()).screen === 'menu', 'any key → menu'); await shot('menu');
-  await page.evaluate((m) => { window.__ag.app.setup = { ...window.__ag.app.setup, mode: m }; }, mode); await press('Enter'); ok((await st()).screen === 'mode', 'race → mode select'); await shot('mode');
+  await page.evaluate((m) => { window.__ag.app.setup = { ...window.__ag.app.setup, mode: m }; }, mode); await press('ArrowDown', 200); await press('Enter'); ok((await st()).screen === 'mode', 'race → mode select'); await shot('mode');
   await page.evaluate((m) => { window.__ag.app.setup = { ...window.__ag.app.setup, mode: m }; }, mode); for (let i = 0; i < 3 && (await page.evaluate(() => window.__ag.app.screen)) === 'mode'; i++) { await press('Enter', 700); }
   ok((await st()).screen === 'garage', 'mode → garage'); await page.waitForTimeout(700); await shot('garage'); await press('ArrowRight', 500);  await press('ArrowLeft', 500);
   await press('Enter', 800); ok((await st()).screen === 'tracks', 'garage → circuits'); await shot('tracks'); await press('Enter', 100);
@@ -64,8 +64,8 @@ try {
   const res = await page.evaluate(() => { const r = window.__ag.app.results; return r && { rows: r.rows.length, me: r.rows.find((q) => q.isPlayer), medal: r.medal, stars: r.starsEarned, gp: r.gp }; }); ok(res?.me, `results: ${JSON.stringify(res)}`);
   if (mode === 'gp') {
     ok(res.gp?.round === 1, 'grand prix round 1 counted'); const rounds = res.gp?.total ?? res.gp?.rounds ?? 1; console.log('     rounds', rounds);
-    if (await page.evaluate(() => { const g = window.__ag.app.gp; return g.round >= g.order.length - 1; })) { await page.waitForTimeout(2500); await press('Enter', 1500); s = await until((q) => q.screen === 'podium', 8000, 'podium'); ok(s.screen === 'podium', 'last round → podium'); await page.waitForTimeout(2500); await shot('podium'); }
-    else { await page.waitForTimeout(2500); await press('Enter', 1500); s = await until((q) => q.screen === 'race' || q.screen === 'loading', 9000, 'round 2'); ok(true, 'next round starts'); s = await until((q) => q.screen === 'race', 60000, 'round 2 race'); await page.waitForTimeout(1500); await shot('round2'); }
+    if (await page.evaluate(() => { const g = window.__ag.app.gp; return g.round >= g.order.length - 1; })) { await page.waitForTimeout(2500); await press('Enter', 1500); await shot('standings'); await press('Enter', 1500); s = await until((q) => q.screen === 'podium', 8000, 'podium'); ok(s.screen === 'podium', 'last round → podium'); await page.waitForTimeout(2500); await shot('podium'); }
+    else { await page.waitForTimeout(2500); await press('Enter', 1500); await shot('standings'); await press('Enter', 1500); s = await until((q) => q.screen === 'race' || q.screen === 'loading', 9000, 'round 2'); ok(true, 'next round starts'); s = await until((q) => q.screen === 'race', 60000, 'round 2 race'); await page.waitForTimeout(1500); await shot('round2'); }
   }
   await page.evaluate(() => window.__ag.app.quit()); await page.waitForTimeout(1500); s = await until((q) => q.mode === 'attract' && q.screen === 'menu', 8000, 'menu again'); ok(s.screen === 'menu', 'back in the menu with the attract race'); await shot('menu-again');
   const saved = await page.evaluate(() => localStorage.getItem('afterglow.save')); ok(saved && JSON.parse(saved).version >= 1, 'progress is saved');
