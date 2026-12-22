@@ -28,6 +28,13 @@ export function runRace(def: TrackDef, difficulty: Difficulty, seed: number, spe
   race.cars.forEach((_, i) => race.setAuto(i, true));
   if (o.player) { const d = race.drivers[0], q = o.player; d.cfg.drift = q.drift; d.cfg.pace = q.pace; d.cfg.wobble = q.wobble; d.who = { ...d.who, side: 0, precision: 1 - q.wobble * 0.5, mistakes: q.mistakes, hoard: 0.3, aggression: 0.4 }; d.nextMistake = 15 / Math.max(0.01, q.mistakes); d.startHold = q.start; }
   const stuck = race.cars.map(() => 0), maxStuck = race.cars.map(() => 0); let nan = 0, leadChanges = 0, lead = race.order[0], spread = 0, spreadN = 0, maxV = 0;
+  // the race as car 0 lives it
+  const you = { lapRank: [] as number[], company: 0, aloneMax: 0, toLead: 0, margin: 0, lastLap: 0, hits: 0, winBy: 0 }; let near60 = 0, seen = 0, alone = 0, rank0 = 8;
+  bus.on('hit', (e) => { if (e.car === 0 && !e.blocked) you.hits++; }); bus.on('lap', (e) => { if (e.car === 0) you.lapRank.push(race.cars[0].rank); });
+  /** Where things happened: kind, place on the lap, race time, strength. */
+  const spots: { k: string; s: number; x: number; t: number; f: number }[] = [], spot = (k: string, i: number, f = 1) => { const c = race.cars[i]; spots.push({ k, s: c.s, x: c.x, t: race.time, f }); };
+  bus.on('wall', (e) => { if (e.force > 1.5) spot('wall', e.car, e.force); }); bus.on('respawn', (e) => spot('fall', e.car)); bus.on('bump', (e) => { const a = race.cars[e.a], b = race.cars[e.b]; spot(Math.abs(a.x - b.x) > 1.4 ? 'side' : 'tail', e.a, e.force); });
+  bus.on('rank', (e) => { if (e.to < e.from) spot('pass', e.car); }); bus.on('hit', (e) => { if (!e.blocked) spot('hit', e.car); });
   const limit = 120 * 60 * 12; let k = 0;
   for (; k < limit && !race.allDone; k++) {
     race.step();
@@ -36,12 +43,18 @@ export function runRace(def: TrackDef, difficulty: Difficulty, seed: number, spe
       if (Math.abs(c.V) < 4 && c.respawnTime === 0 && c.stunTime === 0 && !c.finished) stuck[i] += STEP; else stuck[i] = 0; maxStuck[i] = Math.max(maxStuck[i], stuck[i]); if (c.V > maxV) maxV = c.V;
     });
     if (nan) break;
+    if (race.time > 8 && !race.cars[0].finished) {
+      const p = race.cars[0]; let g = 1e9; for (const q of race.cars) if (q !== p) g = Math.min(g, Math.abs(q.progress - p.progress));
+      seen++; if (g < 60) { near60++; alone = 0; } else { alone += STEP; you.aloneMax = Math.max(you.aloneMax, alone); }
+      if (p.lap === race.laps && p.rank !== rank0) you.lastLap++; rank0 = p.rank;
+    }
     if (race.order[0] !== lead) { lead = race.order[0]; if (race.time > 5) leadChanges++; }
     if (k % 120 === 0 && race.time > 10 && race.phase === 'racing') { spread += race.cars[race.order[0]].progress - race.cars[race.order[race.cars.length - 1]].progress; spreadN++; }
   }
+  { const f = race.cars.map((c) => c.finishTime), t = f[0], s = [...f].sort((a, b) => a - b); you.company = near60 / Math.max(1, seen); you.toLead = t - s[0]; you.winBy = s[1] - s[0]; you.margin = Math.min(...f.slice(1).map((q) => Math.abs(q - t))); }
   const sum = (f: (c: Car) => number) => race.cars.reduce((a, c) => a + f(c), 0);
   return {
-    seed, difficulty, playerRank: race.cars[0].rank, finished: race.allDone, simTime: race.time, nan, maxStuck: Math.max(...maxStuck),
+    seed, difficulty, you, spots, playerRank: race.cars[0].rank, finished: race.allDone, simTime: race.time, nan, maxStuck: Math.max(...maxStuck),
     times: race.order.map((i) => race.cars[i].finishTime), names: race.order.map((i) => race.cars[i].info.code), specs: race.order.map((i) => race.cars[i].spec.id),
     laps: race.cars.flatMap((c) => c.lapTimes), best: Math.min(...race.cars.flatMap((c) => c.lapTimes)),
     overtakes: sum((c) => c.stat.overtakes), leadChanges, walls: sum((c) => c.stat.wall), scrape: sum((c) => c.stat.scrape), falls: sum((c) => c.stat.fall), hits, blocked, used, bumps, tricks, jumps, near,

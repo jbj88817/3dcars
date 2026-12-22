@@ -5,6 +5,7 @@
  *   npm run sim -- --track proving --races 8 --class pro
  *   npm run sim -- --study               only the average human / drift expert / no-drift comparison and medal check
  *   npm run sim -- --feel                step responses: launch, steering, drift, wall, jump (numbers; --png writes shots/sim/feel.png)
+ *   npm run sim -- --map --track <id>    where on the lap cars touch walls, bump, fall and overtake, per 100 m
  */
 import { importTs } from './lib/ts.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1] === undefined || process.argv[i + 1].startsWith('--') ? true : process.argv[i + 1]; };
@@ -18,6 +19,18 @@ const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length), f1 = (
 const fails = []; const check = (ok, msg) => { if (!ok) fails.push(msg); };
 
 if (arg('feel')) { const { feel } = await import('./lib/feel.mjs'); await feel(H, specs, arg('png')); process.exit(0); }
+
+if (arg('map')) {
+  for (const def of defs) for (const d of klass ? [klass] : ['cadet', 'pro', 'apex']) {
+    const L = H.getTrack(def).length, n = Math.ceil(L / 100), bins = Array.from({ length: n }, () => ({ wall: 0, fall: 0, side: 0, tail: 0, pass: 0, hit: 0, left: 0, f: 0 })), R = Array.from({ length: races }, (_, i) => H.runRace(def, d, 100 + i * 17, specs));
+    for (const r of R) for (const q of r.spots) { const b = bins[Math.min(n - 1, Math.floor(q.s / 100))]; b[q.k]++; if (q.k === 'wall') { b.f = Math.max(b.f, q.f); if (q.x < 0) b.left++; } }
+    const v = (x) => String((x / races).toFixed(1)).padStart(6), worst = [...bins.keys()].sort((a, b) => bins[b].wall + bins[b].fall * 6 + bins[b].side + bins[b].tail - bins[a].wall - bins[a].fall * 6 - bins[a].side - bins[a].tail).slice(0, 14).sort((a, b) => a - b);
+    console.log(`\n${def.id} ${d}: per race (8 cars, ${def.laps} laps)\n     from s   walls (left%, hardest)   falls  side  tail   passes`);
+    for (const k of worst) { const b = bins[k]; console.log(`   ${String(k * 100).padStart(6)}  ${v(b.wall)}  ${String(b.wall ? Math.round((b.left / b.wall) * 100) : 0).padStart(4)}%  ${b.f.toFixed(0).padStart(3)} m/s  ${v(b.fall)}${v(b.side)}${v(b.tail)}  ${v(b.pass)}`); }
+    const early = R.flatMap((r) => r.spots).filter((q) => q.t < 12); console.log(`   first 12 s: ${v(early.filter((q) => q.k === 'side').length)} side ${v(early.filter((q) => q.k === 'tail').length)} tail; whole race ${v(R.flatMap((r) => r.spots).filter((q) => q.k === 'side').length)} side ${v(R.flatMap((r) => r.spots).filter((q) => q.k === 'tail').length)} tail`);
+  }
+  process.exit(0);
+}
 
 for (const def of defs) {
   const track = H.getTrack(def);
@@ -39,7 +52,7 @@ for (const def of defs) {
   }
   // people against the field: car 0 is driven like a person of a given level
   if (!arg('study')) {
-    const P = { novice: { drift: 0.05, pace: 0.8, wobble: 1.4, mistakes: 6, start: 3 }, average: { drift: 0.45, pace: 0.9, wobble: 0.8, mistakes: 2.5, start: 1 }, expert: { drift: 1, pace: 1, wobble: 0.05, mistakes: 0.2, start: 0.6 } }, n = Math.max(6, races);
+    const P = { novice: { drift: 0.05, pace: 0.8, wobble: 1.4, mistakes: 6, start: 3 }, average: { drift: 0.45, pace: 0.9, wobble: 0.8, mistakes: 2.5, start: 1 }, expert: { drift: 1, pace: 1, wobble: 0.05, mistakes: 0.2, start: 0.6 } }, n = Math.max(12, races);
     console.log('average finishing place (starting last): ' + [['novice', 'cadet', 1, 5.5], ['average', 'cadet', 1, 3.5], ['average', 'pro', 1.5, 5], ['expert', 'pro', 1, 2.5], ['expert', 'apex', 1, 4.6]].map(([w, d, lo, hi]) => { const r = mean(Array.from({ length: n }, (_, i) => H.runRace(def, d, 900 + i * 31, specs, { player: P[w] }).playerRank)); check(r >= lo && r <= hi, `${def.id}: ${w} player finishes ${f1(r)} on ${d} (want ${lo}-${hi})`); return `${w} on ${d} ${f1(r)}`; }).join(', '));
   }
   // determinism

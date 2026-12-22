@@ -14,7 +14,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const co: [number, number] = [0, 0];
 const a = new THREE.Vector3(), b = new THREE.Vector3(), n = new THREE.Vector3(), r = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), e = new THREE.Euler();
 
-interface Shot { kind: 'side' | 'crane' | 'drone' | 'front' | 'orbit' | 'low'; s: number; x: number; h: number; t: number; dur: number; sd: number }
+interface Shot { kind: 'side' | 'crane' | 'drone' | 'front' | 'orbit' | 'low'; s: number; x: number; h: number; t: number; dur: number; sd: number; /** seconds without a clear view of the car */ blind: number }
 
 export class CameraRig {
   readonly state: CameraRigState = { camera: new THREE.PerspectiveCamera(62, 16 / 9, 0.12, 9000), speedFx: 0, focus: new THREE.Vector3() };
@@ -24,7 +24,7 @@ export class CameraRig {
   introT = 0; introDur = 6.4;
   private f: TrackFrame; private yaw = 0; private x = 0; private hh = 0; private dist = 8; private fov = 62; private up = new THREE.Vector3(0, 1, 0);
   private trauma = 0; private dip = 0; private dipV = 0; private t = 0; private fresh = true; private lastS = 0; private lastX = 0; private back = 0;
-  private shot: Shot | null = null; private rng = createRng(7); private look = new THREE.Vector3(); private finishT = 0; private boostPull = 0; private fyaw = 0; private fpitch = 0; private heroes: number[] = [];
+  private shot: Shot | null = null; private rng = createRng(7); private look = new THREE.Vector3(); private probe = new THREE.Vector3(); private finishT = 0; private boostPull = 0; private fyaw = 0; private fpitch = 0; private heroes: number[] = [];
   private latSm = 0; private punchX = 0; private punchV = 0;
 
   constructor(private track: TrackRuntimeEx, seed = 7) {
@@ -154,18 +154,33 @@ export class CameraRig {
     const { rng, track } = this, v = c.view, closed = track.isTube(v.s + Math.max(20, v.V) * 1.5) || (track.flagsAt(v.s + Math.max(20, v.V) * 1.5) & (TrackFlag.Tunnel | TrackFlag.Grav)) !== 0;
     const last = this.shot?.kind; let kind: Shot['kind'];
     do kind = closed ? rng.pick(['drone', 'front', 'orbit'] as const) : rng.pick(['side', 'side', 'low', 'crane', 'drone', 'front', 'orbit'] as const); while (kind === last && !(closed && rng() < 0.3));
-    const sd = rng.sign(), ahead = Math.max(18, v.V) * rng.range(1.3, 2.0), s = track.wrap(v.s + ahead), w = track.widthAt(s) / 2;
-    const x = kind === 'low' ? sd * (w - 1.1) : kind === 'crane' ? sd * (w + rng.range(2, 6)) : sd * (w + rng.range(0.8, 2.2));
-    const h = kind === 'low' ? 0.5 : kind === 'crane' ? rng.range(7, 12) : rng.range(1.5, 3.2);
-    this.shot = { kind, s, x, h, t: 0, dur: rng.range(3.6, 6), sd }; this.look.copy(this.state.focus);
+    // trackside cameras stand on the edge of the road: scenery may come right up to the barrier. A few tries for one that sees the car coming.
+    let s = 0, x = 0, h = 0, sd: 1 | -1 = 1;
+    for (let k = 0; k < 6; k++) {
+      sd = rng.sign() as 1 | -1; s = track.wrap(v.s + Math.max(18, v.V) * rng.range(1.0, 1.9)); const w = track.widthAt(s) / 2;
+      x = sd * (kind === 'low' ? w - 1.1 : kind === 'crane' ? w - rng.range(0.6, 2.5) : w - rng.range(0.5, 1)); h = kind === 'low' ? 0.5 : kind === 'crane' ? rng.range(5.5, 9) : rng.range(1.5, 3);
+      if (kind === 'drone' || kind === 'front' || kind === 'orbit' || this.sees(s, x, h, v.s, v.x)) break;
+      if (k === 5) kind = 'drone';
+    }
+    this.shot = { kind, s, x, h, t: 0, dur: rng.range(3.6, 6), sd, blind: 0 }; this.look.copy(this.state.focus);
+  }
+  /** Is the road itself (a crest, a bank, a twist) between a camera at s1 and a car at s0? */
+  private sees(s1: number, x1: number, h1: number, s0: number, x0: number): boolean {
+    const { track } = this; track.toWorld(s1, x1, h1, a); track.toWorld(s0, x0, 1, b); const d = track.delta(s0, s1);
+    for (let i = 1; i < 8; i++) {
+      const u = i / 8; track.toWorld(s0 + d * u, 0, 0, r, n); this.probe.copy(b).lerp(a, u).sub(r); // height of the line of sight above the road there
+      if (this.probe.dot(n) < 0.15) return false;
+    }
+    return true;
   }
   private cine(dt: number, race: Race, c: Car) {
     void race;
     const { track } = this, cam = this.state.camera, v = c.view;
     if (!this.shot) this.nextShot(c);
     let sh = this.shot!; sh.t += dt;
-    const fixed = sh.kind === 'side' || sh.kind === 'crane' || sh.kind === 'low', past = fixed ? track.delta(sh.s, v.s) : 0;
-    if (sh.t > sh.dur + (fixed ? 4 : 0) || (fixed && past > (sh.kind === 'crane' ? 90 : 55)) || past < -400) { this.nextShot(c); sh = this.shot!; }
+    const still = (k: Shot) => k.kind === 'side' || k.kind === 'crane' || k.kind === 'low'; let fixed = still(sh); const past = fixed ? track.delta(sh.s, v.s) : 0;
+    if (sh.t > sh.dur + (fixed ? 4 : 0) || (fixed && past > (sh.kind === 'crane' ? 90 : 55)) || past < -400) { this.nextShot(c); sh = this.shot!; fixed = still(sh); }
+    if (fixed && dt > 0) { sh.blind = this.sees(sh.s, sh.x, sh.h, v.s, v.x) ? 0 : sh.blind + dt; if (sh.blind > 0.35) { this.nextShot(c); sh = this.shot!; fixed = still(sh); } }
     const F = this.state.focus; this.look.lerp(F, damp(22, dt)); if (this.look.distanceToSquared(F) > 400) this.look.copy(F);
     cam.up.copy(UP);
     if (fixed) {

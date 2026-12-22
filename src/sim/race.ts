@@ -4,7 +4,7 @@ import {
   TrackFlag, type CarSpec, type Difficulty, type EmpState, type EventBus, type GameMode, type ItemBoxState, type ItemId, type Livery,
   type MineState, type MissileState, type PhotonState, type RaceState,
 } from '../core/types';
-import { clamp, clamp01, createRng, damp, primeNumbers, type Rng } from '../core/math';
+import { clamp, clamp01, createRng, damp, lerp, primeNumbers, type Rng } from '../core/math';
 import { autopilot, createDriver, drive, SKILL, type Driver } from './ai';
 import type { Ghost, GhostRecorder } from './ghost';
 import { ROSTER, type Racer } from './roster';
@@ -54,6 +54,12 @@ const ODDS: number[][] = [
   [8, 42, 4, 0, 0, 10, 36],
 ];
 const LEN = 4.3;
+/** See `direct`. `push` and `ease` are shares of cornering commitment, `motor` of top speed; distances in metres. */
+const DIRECTOR: Record<Difficulty, { near: number; step: number; lead: number; reach: number; push: number; ease: number; motor: number }> = {
+  cadet: { near: 14, step: 26, lead: 90, reach: 110, push: 0.18, ease: 0.15, motor: 0.05 },
+  pro: { near: 16, step: 28, lead: 150, reach: 140, push: 0.11, ease: 0.075, motor: 0.035 },
+  apex: { near: 22, step: 34, lead: 260, reach: 200, push: 0.05, ease: 0.03, motor: 0.018 },
+};
 
 export function createRace(o: RaceOptions): Race {
   const { track, bus } = o, rng = createRng(o.seed), L = track.length, laps = o.laps;
@@ -127,7 +133,7 @@ export function createRace(o: RaceOptions): Race {
       else if (o.steerAssist && live) assist(c);
       if (!live && race.phase === 'countdown') rev(c, dt);
     }
-    rubberBand();
+    if (live) direct();
     for (let i = 0; i < n; i++) { const c = cars[i]; stepCar(world, c, dt); afterMove(c, dt); }
     if (live) { contacts(); if (race.steps & 1) nearMisses(); slipstream(dt); }
     itemsStep(dt);
@@ -157,15 +163,20 @@ export function createRace(o: RaceOptions): Race {
     inp.steer = clamp(inp.steer + (track.isTube(c.s) ? 0 : add), -1, 1);
   }
 
-  /** Gentle: AI ahead of the player lift a touch, AI behind find a little speed. */
-  function rubberBand() {
+  /**
+   * Race director: keeps company around the person playing. The best rival behind should be within `near` metres, the next one `step` further back, and so on;
+   * the leader should not be more than `lead` ahead. Outside that, drivers commit more in corners (`push`) and find a little engine, or ease off.
+   * Inside it nobody gets help, so passes are earned.
+   */
+  function direct() {
     if (o.mode === 'attract' || solo) return;
-    const pl = cars[playerIndex], str = o.difficulty === 'cadet' ? 1.2 : o.difficulty === 'pro' ? 0.8 : 0.5, base = SKILL[o.difficulty].top;
-    for (let i = 0; i < n; i++) {
-      const c = cars[i]; if (i === playerIndex) continue;
-      const g = (c.progress - pl.progress) / 100;       // + = AI ahead
-      const want = base + str * (g > 0 ? -0.03 * clamp01((g - 0.5) / 4) : 0.02 * clamp01((-g - 0.8) / 4));
-      c.band += (want - c.band) * 0.004;
+    const pl = cars[playerIndex], q = DIRECTOR[o.difficulty], base = SKILL[o.difficulty].top, tight = lerp(1, 0.6, clamp01(pl.progress / (laps * L) * 3 - 2)); let k = 0;
+    for (let p = 0; p < n; p++) {
+      const i = order[p]; if (i === playerIndex) continue;
+      const c = cars[i], d = drivers[i], g = c.progress - pl.progress, lo = -(q.near + q.step * k) * tight, hi = Math.max(20, q.lead * tight - q.step * k); k++;
+      const want = g < lo ? clamp01((lo - g) / q.reach) : g > hi ? -clamp01((g - hi) / q.reach) : 0;
+      d.push += ((want > 0 ? want * q.push : want * q.ease) - d.push) * 0.006;
+      c.band += (base + (want > 0 ? want * q.motor : want * q.motor * 0.8) - c.band) * 0.006;
     }
   }
 
@@ -271,7 +282,7 @@ export function createRace(o: RaceOptions): Race {
     if (c.invuln > 0) return false;
     if (item === 'emp') { c.empTime = 2.1; c.boostTime = 0; c.boostKind = null; c.boostMul = 1; c.driftCharge = 0; c.drift = 0; c.invuln = 1.5; c.stat.hits++; if (c.trick) { c.trick = 0; c.trickAngle = 0; } }
     else spinOut(world, c, item === 'mine' ? 1.0 : 1.15, item === 'mine' ? 0.42 : 0.38);
-    bus.emit('hit', { car: c.info.id, by, item, blocked: false, pos });
+    c.hitAt = race.time; bus.emit('hit', { car: c.info.id, by, item, blocked: false, pos });
     return true;
   }
 

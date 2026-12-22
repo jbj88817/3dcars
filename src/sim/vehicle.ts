@@ -35,6 +35,8 @@ export interface Car extends VehicleState {
   boostMul: number;
   /** Extra top speed share: rubber band for AI. */
   band: number;
+  /** Race time of the last weapon hit. */
+  hitAt: number;
   driftHeld: boolean; hopT: number; /** last clear steer direction since the hop */ hopDir: number; driftArmed: boolean; driftTime: number; exitT: number;
   wallT: number; wallSide: number; scrapeEvt: number;
   invuln: number; spin: number; spinV: number;
@@ -65,7 +67,7 @@ export function createCar(info: RacerInfo, spec: CarSpec, difficulty: Difficulty
     drift: 0, driftCharge: 0, boostTime: 0, boostKind: null, boostVis: 0, slipstream: 0, trick: 0,
     shieldTime: 0, stunTime: 0, empTime: 0, cometTime: 0, respawnTime: 0, item: null, itemCount: 0, itemRoll: 0, photons: 0,
     lap: 0, progress: 0, rank: 1, lapTimes: [], finished: false, finishTime: 0, wrongWay: false, threat: 0,
-    V: 0, beta: 0, omega: 0, vh: 0, steerS: 0, lead: 0, boostMul: 1, band: 1,
+    V: 0, beta: 0, omega: 0, vh: 0, steerS: 0, lead: 0, boostMul: 1, band: 1, hitAt: -99,
     driftHeld: false, hopT: 0, hopDir: 0, driftArmed: false, driftTime: 0, exitT: 0, wallT: 9, wallSide: 0, scrapeEvt: 0,
     invuln: 0, spin: 0, spinV: 0, slipReady: 0, trickT: 0, trickDone: false, trickAngle: 0,
     safeS: 0, safeX: 0, fallT: 0, respawnStage: 0, rollV: 0, pitchV: 0, heaveV: 0, airPitch: 0, surfPitch: 0, latG: 0, longG: 0,
