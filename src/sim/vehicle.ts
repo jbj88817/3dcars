@@ -6,7 +6,7 @@
  * velocity directly and the nose hangs at a slide angle inside the corner.
  */
 import * as THREE from 'three';
-import { TrackFlag, type BoostKind, type CarSpec, type Difficulty, type EventBus, type RacerInfo, type TrackFrame, type VehicleState } from '../core/types';
+import { TrackFlag, type BoostKind, type CarSpec, type Difficulty, type EventBus, type RacerInfo, type Threats, type TrackFrame, type VehicleState } from '../core/types';
 import { clamp, clamp01, damp, lerp, primeNumbers } from '../core/math';
 import type { TrackRuntimeEx } from './track';
 import { ACCEL_REF, BRAKE_REF, CLASS_TOP, FEEL, GRAVITY, gripScale, latScale, STEP } from './tuning';
@@ -45,7 +45,11 @@ export interface Car extends VehicleState {
   safeS: number; safeX: number; fallT: number; respawnStage: 0 | 1 | 2;
   rollV: number; pitchV: number; heaveV: number;
   airPitch: number; surfPitch: number; latG: number; longG: number;
-  startRev: number; overheat: number; stall: number;
+  startRev: number; stall: number; grind: number; overheat: number; immune: number; falling: boolean; canTrick: boolean; threats: Threats;
+  /** Charge kept for a linked drift and how long it keeps. */
+  linkQ: number; linkT: number;
+  /** Seconds a full charge has been held. */
+  overT: number;
   maxLap: number; lapStart: number;
   /** previous sim state for interpolation */
   prev: Float64Array; cur: Float64Array;
@@ -71,11 +75,11 @@ export function createCar(info: RacerInfo, spec: CarSpec, difficulty: Difficulty
     driftHeld: false, hopT: 0, hopDir: 0, driftArmed: false, driftTime: 0, exitT: 0, wallT: 9, wallSide: 0, scrapeEvt: 0,
     invuln: 0, spin: 0, spinV: 0, slipReady: 0, trickT: 0, trickDone: false, trickAngle: 0,
     safeS: 0, safeX: 0, fallT: 0, respawnStage: 0, rollV: 0, pitchV: 0, heaveV: 0, airPitch: 0, surfPitch: 0, latG: 0, longG: 0,
-    startRev: 0, overheat: 0, stall: 0, maxLap: 0, lapStart: 0,
+    startRev: 0, overheat: 0, stall: 0, grind: 0, immune: 0, falling: false, canTrick: false, linkQ: 0, linkT: 0, overT: 0, threats: { missile: 0, emp: 0, comet: 0, mine: 0, missileX: 0, cometX: 0, mineX: 0 }, maxLap: 0, lapStart: 0,
     prev: new Float64Array(POSE), cur: new Float64Array(POSE), view: { s: 0, x: 0, h: 0, yaw: 0, phi: 0, V: 0 }, autopilot: !info.isPlayer, wrongT: 0,
     stat: { wall: 0, fall: 0, hits: 0, air: 0, drift: 0, tiers: [0, 0, 0], pads: 0, items: 0, overtakes: 0, scrape: 0 },
   };
-  primeNumbers(c.input); primeNumbers(c.view); primeNumbers(c.stat, ['wall', 'fall', 'hits', 'pads', 'items', 'overtakes']); c.boostKind = 'pad'; c.boostKind = null; c.item = 'surge'; c.item = null;
+  primeNumbers(c.input); primeNumbers(c.threats); primeNumbers(c.view); primeNumbers(c.stat, ['wall', 'fall', 'hits', 'pads', 'items', 'overtakes']); c.boostKind = 'pad'; c.boostKind = null; c.item = 'surge'; c.item = null;
   return primeNumbers(c, CAR_INTS);
 }
 
@@ -105,16 +109,17 @@ export function giveBoost(w: World, c: Car, kind: BoostKind, scale = 1) {
 export function endDrift(w: World, c: Car, reward: boolean) {
   if (!c.drift) return;
   const tier = (reward ? Math.min(3, Math.floor(c.driftCharge)) : 0) as 0 | 1 | 2 | 3;
-  c.drift = 0; c.driftCharge = 0; c.driftArmed = false; c.exitT = 0.3; c.driftTime = 0;
+  if (reward) { c.linkT = FEEL.linkTime; c.linkQ = Math.min(FEEL.linkMax, c.driftCharge * FEEL.link); } else c.linkT = 0;
+  const over = c.overT; c.drift = 0; c.driftCharge = 0; c.overT = 0; c.driftArmed = false; c.exitT = 0.3; c.driftTime = 0;
   w.bus.emit('driftEnd', { car: c.info.id, tier });
-  if (tier > 0) { c.stat.tiers[tier - 1]++; giveBoost(w, c, (['drift1', 'drift2', 'drift3'] as const)[tier - 1]); }
+  if (tier > 0) { c.stat.tiers[tier - 1]++; giveBoost(w, c, (['drift1', 'drift2', 'drift3'] as const)[tier - 1], tier === 3 ? 1 + Math.min(FEEL.overMax, over * FEEL.over) : 1); }
 }
 
 /** Knock a car out. Returns false when it was immune. */
 export function spinOut(w: World, c: Car, time: number, keep: number): boolean {
   if (c.invuln > 0 || c.cometTime > 0 || c.respawnTime > 0) return false;
   endDrift(w, c, false);
-  c.stunTime = time; c.invuln = time + 2.2; c.V *= keep; c.boostTime = 0; c.boostKind = null; c.boostMul = 1; c.slipstream = 0;
+  c.stunTime = time; c.invuln = time + FEEL.hitSafe; c.V *= keep; c.boostTime = 0; c.boostKind = null; c.boostMul = 1; c.slipstream = 0;
   c.spin = 0; c.spinV = (Math.PI * 4) / time; c.photons = Math.max(0, c.photons - 3); c.stat.hits++;
   if (c.grounded) { c.vh = 4.5; }
   return true;
@@ -128,13 +133,18 @@ export function startRespawn(w: World, c: Car) {
   w.bus.emit('respawn', { car: c.info.id });
 }
 const RESPAWN = 1.9;
+/** Fades the speed from `hitKeep` to `hitEnd` over the spin. */
+const STUN_DRAG = Math.log(FEEL.hitKeep / FEEL.hitEnd) / FEEL.hitTime;
+
+/** Grip multiplier from speed above the class. */
+const aero = (c: Car) => { const q = c.V / c.p.cls; return q > 1 ? 1 + FEEL.aero * Math.min(0.7, q * q - 1) : 1; };
 
 /** Lateral demand the steering can produce right now, m/s². Shared with the AI so it drives with the real limits. */
 export function lateralLimit(track: TrackRuntimeEx, c: Car): number {
   track.frameAt(c.s, F);
   const grav = F.flags & TrackFlag.Grav, a = F.curl * c.x, px = F.pitch * Math.cos(a) - F.kappa * Math.sin(a);
   const ny = F.u.y * Math.cos(a) - F.r.y * Math.sin(a);
-  return c.p.lat * gripScale((grav ? GRAVITY * 1.4 : GRAVITY * ny) + c.V * c.V * Math.max(grav ? 0 : -9, px));
+  return c.p.lat * aero(c) * gripScale((grav ? GRAVITY * 1.4 : GRAVITY * ny) + c.V * c.V * Math.max(grav ? 0 : -9, px));
 }
 
 /** Path bend of a drift for a steer value measured into the corner (-1 wide .. 1 tight), × lateral limit. */
@@ -151,7 +161,8 @@ export function stepCar(w: World, c: Car, dt: number) {
 
   // ── timers ──
   c.invuln = dec(c.invuln, dt); c.empTime = dec(c.empTime, dt); c.shieldTime = dec(c.shieldTime, dt); c.exitT = dec(c.exitT, dt); c.stall = dec(c.stall, dt);
-  c.wallT += dt; c.scrapeEvt += dt;
+  c.wallT += dt; c.scrapeEvt += dt; c.linkT = dec(c.linkT, dt); c.immune = c.stunTime > 0 || c.empTime > 0 ? 0 : c.invuln;
+  if (c.wallT > 0.3) c.grind = Math.max(0, c.grind - FEEL.grindFade * dt);
   if (c.stunTime > 0) { c.stunTime = dec(c.stunTime, dt); c.spin += c.spinV * dt; if (c.stunTime === 0) { c.spin = 0; c.spinV = 0; } }
   if (c.boostTime > 0) { c.boostTime = dec(c.boostTime, dt); if (c.boostTime === 0) { c.boostKind = null; c.boostMul = 1; } }
 
@@ -159,7 +170,7 @@ export function stepCar(w: World, c: Car, dt: number) {
   if (inp.respawn && w.live && !c.finished) { startRespawn(w, c); return; }
 
   const stunned = c.stunTime > 0;
-  const throttle = stunned || !w.live ? 0 : clamp01(inp.throttle), brake = !w.live ? 1 : stunned ? 0.25 : clamp01(inp.brake);
+  const throttle = stunned || !w.live ? 0 : clamp01(inp.throttle), brake = !w.live ? 1 : stunned ? 0 : clamp01(inp.brake);
   const steer = stunned ? 0 : clamp(inp.steer, -1, 1);
   const growing = Math.abs(steer) > Math.abs(c.steerS) || steer * c.steerS < 0;
   c.steerS += (steer - c.steerS) * (growing ? p.kIn : p.kOut);
@@ -177,7 +188,7 @@ export function stepCar(w: World, c: Car, dt: number) {
   const sDot = (V * Math.cos(phi)) / metric;
   const load = gN + V * V * (grav ? Math.max(0, px) : px) / metric;
   const grip = gripScale(load);
-  const latMax = p.lat * grip;
+  const latMax = p.lat * grip * aero(c);
   const onGround = c.grounded || c.hopT > 0;
 
   // ── top speed ──
@@ -196,7 +207,7 @@ export function stepCar(w: World, c: Car, dt: number) {
   if (!inp.drift) c.driftArmed = false;
   if (c.driftArmed && Math.abs(inp.steer) > 0.18) c.hopDir = Math.sign(inp.steer);
   if (!c.drift && c.driftArmed && c.grounded && c.hopDir !== 0 && V > FEEL.driftMinV && c.empTime === 0) {
-    c.drift = c.hopDir > 0 ? 1 : -1; c.driftCharge = 0; c.driftTime = 0; bus.emit('driftStart', { car: id, dir: c.drift });
+    c.drift = c.hopDir > 0 ? 1 : -1; c.driftCharge = c.linkT > 0 ? c.linkQ : 0; c.linkT = 0; c.overT = 0; c.driftTime = 0; bus.emit('driftStart', { car: id, dir: c.drift });
   }
   if (c.drift) {
     if (!inp.drift) endDrift(w, c, true);
@@ -222,7 +233,7 @@ export function stepCar(w: World, c: Car, dt: number) {
     if (c.grounded) {
       const q = clamp01((Math.abs(c.beta) - 0.12) / 0.36), rate = (0.62 + 0.62 * q) * p.charge * clamp01((V - 12) / 25);
       const before = Math.floor(c.driftCharge), t = FEEL.tier, seg = before === 0 ? t[0] : before === 1 ? t[1] - t[0] : t[2] - t[1];
-      if (before < 3) c.driftCharge = Math.min(3, c.driftCharge + (rate * dt) / seg);
+      if (before < 3) c.driftCharge = Math.min(3, c.driftCharge + (rate * dt) / seg); else c.overT += rate * dt;
       const now = Math.floor(c.driftCharge + 1e-9);
       if (now > before) { c.driftCharge = now; bus.emit('driftTier', { car: id, tier: now as 1 | 2 | 3 }); }
     }
@@ -241,6 +252,8 @@ export function stepCar(w: World, c: Car, dt: number) {
     phi += (wv + bank - kx * sDot) * dt;
     // hands-off alignment
     if (Math.abs(steer) < 0.06) phi -= phi * FEEL.align * dt * low * (Math.abs(phi) < 0.25 ? 1 : 0);
+    // spinning after a hit: the car keeps to the road, the wall is not part of the penalty
+    if (stunned) { phi += (kx * sDot * 0.9 - phi * 2.2) * dt; }
     c.yaw = phi + c.beta;
     latA = wv * aV;
   } else {
@@ -260,18 +273,25 @@ export function stepCar(w: World, c: Car, dt: number) {
   if (onGround || boosting) {
     const lim = boosting ? target : top;
     if (V >= lim) acc -= (V - lim) * FEEL.overspeedDecay + 0.6;
-    else if (!boosting) acc += throttle * p.accel * (c.stall > 0 ? 0.12 : 1) * (1 - Math.pow(Math.max(0, V) / top, 2.2)) * (V < 0 ? 2 : 1);
+    else if (!boosting) acc += throttle * p.accel * (1 + FEEL.launch * clamp01(1 - V / FEEL.launchTo)) * (c.stall > 0 ? 0.35 : 1) * (1 - Math.pow(Math.max(0, V) / top, 2.2)) * (V < 0 ? 2 : 1);
     if (throttle < 0.05 && !boosting) acc -= Math.sign(V) * Math.min(aV * 3, 3 + 0.16 * aV);
     if (brake > 0) { if (V > 0.6) acc -= p.brake * brake; else if (w.live && !stunned) { if (V > -12) acc -= 16 * brake; } }
     if (!w.live && aV < 1) { c.V = 0; acc = 0; }
     acc += clamp(gT, -5, 5);
   } else acc -= 0.012 * V;
   if (V > cap) acc -= (V - cap) * 3;
-  if (c.drift && onGround) acc -= V * FEEL.driftDrag * (Math.abs(c.beta) / 0.5) * (boosting ? 0.4 : 1);
+  if (c.drift && onGround) { const into = Math.max(0, c.steerS * c.drift - 0.45) / 0.55; acc -= V * (FEEL.driftDrag * (Math.abs(c.beta) / 0.5) * (boosting ? 0.4 : 1) + FEEL.driftBrake * into * into); }
   else if (onGround) acc -= V * FEEL.scrub * Math.min(1, Math.abs(Math.sin(c.beta))) ;
-  if (stunned) acc -= V * 0.9;
+  if (stunned) acc -= V * STUN_DRAG;
+  // leaning on the barrier
+  if (c.wallT < 0.12 && c.grind > FEEL.grindFree) { const g = (c.grind - FEEL.grindFree) / (1 - FEEL.grindFree); acc -= V * FEEL.grindDrag * g * g; }
   c.V += acc * dt;
   if (Math.abs(c.V) > 260) c.V = 260;
+
+  // ── unrailed edge: a slow slide is caught, a fast one goes over ──
+  if (c.grounded && flags & TrackFlag.NoRail && !(flags & TrackFlag.Gap)) {
+    const out = Math.abs(c.x) - (F.width * 0.5 - FEEL.edgeReach); if (out > 0) { const sd = Math.sign(c.x), vOut = V * Math.sin(phi) * sd; if (vOut > -1) { const dv = Math.min(vOut + 1, FEEL.edgePull * Math.min(1, out / 1.6) * dt), dp = (dv * sd) / Math.max(20, aV); phi -= dp; c.yaw -= dp; } }
+  }
 
   // ── move ──
   const cp = Math.cos(phi), sp = Math.sin(phi);
@@ -336,6 +356,13 @@ export function stepCar(w: World, c: Car, dt: number) {
   c.speed = c.V * Math.cos(c.beta); c.slip = -c.V * Math.sin(c.beta);
   c.latG = latA; c.longG = acc;
   bodyMotion(c, dt, F, slope, cp);
+  c.falling = !solid && c.h < -0.4;
+  // a trick needs 0.45 s: is there that much air left?
+  let left = 0; if (!c.grounded && c.hopT === 0 && c.airTime > 0.2 && c.trick === 0 && !stunned && !c.falling && Math.abs(c.x) < w2 - 0.5) {
+    if (solid) left = (c.vh + Math.sqrt(Math.max(0, c.vh * c.vh + 2 * GRAVITY * (c.h - surf)))) / GRAVITY;
+    else { const zs = track.features.zones; for (let i = 0; i < zs.length; i++) if (zs[i].kind === 'gap') { const g = track.delta(c.s, zs[i].s1); if (g > 0 && g < 400) left = g / Math.max(20, c.V); } }
+  }
+  c.canTrick = left > 0.6;
   const ahead = track.flagsAt(c.s + c.V * 0.28) & TrackFlag.Grav;
   c.gravLock = clamp01(c.gravLock + (ahead || grav ? dt : -dt) / 0.32);
   c.wrongT = Math.cos(c.yaw) < -0.2 && aV > 3 ? c.wrongT + dt : 0;
@@ -351,11 +378,11 @@ function hitWall(w: World, c: Car, side: 1 | -1, limit: number, phi: number, dt:
   if (vn <= 0.05) return;
   const sinA = clamp01(vn / Math.max(8, Math.abs(c.V))), fresh = c.wallT > 0.25 || c.wallSide !== side;
   if (fresh) {
-    c.V *= 1 - Math.min(0.42, 0.02 + FEEL.wallLoss * sinA);
+    c.V *= 1 - Math.min(0.5, (0.006 + FEEL.wallLoss * sinA) * (1 + FEEL.grindHitLoss * c.grind)); c.grind = Math.min(1, c.grind + FEEL.grindHit + FEEL.grindAngle * sinA);
     c.stat.wall++;
     if (sinA > 0.3) endDrift(w, c, false);
     else if (c.drift) c.driftCharge = Math.max(Math.floor(c.driftCharge), c.driftCharge - 0.35);
-  } else { c.V -= Math.sign(c.V) * Math.min(Math.abs(c.V), (FEEL.wallScrape + 0.1 * Math.abs(c.V)) * dt); c.stat.scrape += dt; }
+  } else { c.V -= Math.sign(c.V) * Math.min(Math.abs(c.V), (FEEL.wallScrape + 0.06 * Math.abs(c.V)) * dt); c.stat.scrape += dt; c.grind = Math.min(1, c.grind + (FEEL.grindTime + 3 * sinA) * dt); }
   c.wallT = 0; c.wallSide = side;
   // velocity leaves the wall at a shallow angle, the nose follows over the next tenths of a second
   const out = Math.min(0.12, FEEL.wallBounce * sinA + 1.1 / Math.max(10, Math.abs(c.V)));
@@ -366,7 +393,7 @@ function hitWall(w: World, c: Car, side: 1 | -1, limit: number, phi: number, dt:
     c.scrapeEvt = 0;
     const pos = evPos, nrm = evN, right = evR;
     w.track.toWorld(c.s, limit + side * c.p.halfW, c.h + 0.35, pos, nrm, right);
-    w.bus.emit('wall', { car: c.info.id, force: fresh ? vn : Math.min(3, 0.6 + vn), pos, normal: right.multiplyScalar(-side) });
+    w.bus.emit('wall', { car: c.info.id, force: fresh ? vn : Math.min(3, 0.6 + vn) + 5 * c.grind, pos, normal: right.multiplyScalar(-side) });
   }
 }
 
@@ -385,7 +412,7 @@ function stepTrick(c: Car, dt: number) {
 }
 
 function stepRespawn(w: World, c: Car, dt: number) {
-  const { track } = w;
+  const { track } = w; c.falling = true; c.canTrick = false; c.grind = 0;
   c.respawnTime = Math.max(0, c.respawnTime - dt);
   const t = c.respawnTime;
   if (c.respawnStage === 1) {

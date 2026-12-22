@@ -31,11 +31,15 @@ export interface Race extends RaceState {
   interpolate(t: number): void;
   /** Hand a car over to the autopilot or take it back. */
   setAuto(i: number, on: boolean): void;
+  /** Hit a car with a weapon, whatever the odds (tests). `by` -1: nobody. */
+  strike(i: number, by: number, item: ItemId): boolean;
   /** Put a car somewhere on the road at a speed. */
   place(i: number, s: number, speed: number, x?: number): void;
   /** Show a recorded run beside the race. */
   attachGhost(g: Ghost): void;
   readonly allDone: boolean;
+  /** The director's idea of the person's pace, -1 (slow for this class) .. 1 (fast). */
+  readonly pace: number;
   /** Finish time, or a fair estimate for cars still running. */
   timeOf(i: number): number;
   steps: number;
@@ -54,11 +58,16 @@ const ODDS: number[][] = [
   [8, 42, 4, 0, 0, 10, 36],
 ];
 const LEN = 4.3;
-/** See `direct`. `push` and `ease` are shares of cornering commitment, `motor` of top speed; distances in metres. */
-const DIRECTOR: Record<Difficulty, { near: number; step: number; lead: number; reach: number; push: number; ease: number; motor: number }> = {
-  cadet: { near: 14, step: 26, lead: 90, reach: 110, push: 0.18, ease: 0.15, motor: 0.05 },
-  pro: { near: 16, step: 28, lead: 130, reach: 140, push: 0.11, ease: 0.09, motor: 0.035 },
-  apex: { near: 22, step: 34, lead: 260, reach: 200, push: 0.05, ease: 0.03, motor: 0.018 },
+/**
+ * See `direct`. `slots`: where the rivals would like to be, metres ahead (+) of or behind (-) the person, best rival first; `last`: the same for the finish.
+ * `ease`: how much cornering speed a rival gives away at most, `motor`: how much engine. `free` metres around the slot nothing happens, `soft` metres further effort is all in.
+ * `form`: how far the whole field may adapt to the person's pace, down and up. Narrower = the better driver gains more from it.
+ */
+export interface Direction { slots: number[]; last: number[]; ease: number; motor: number; free: number; soft: number; form: [number, number]; wait: number }
+export const DIRECTOR: Record<Difficulty, Direction> = {
+  cadet: { slots: [38, 20, 4, -14, -32, -52, -74], last: [10, -2, -14, -26, -40, -56, -76], ease: 0.16, motor: 0.05, free: 20, soft: 120, form: [-0.6, 0.35], wait: 22 },
+  pro: { slots: [52, 32, 14, -4, -24, -46, -70], last: [16, 2, -12, -26, -42, -58, -78], ease: 0.17, motor: 0.055, free: 25, soft: 160, form: [-0.3, 0], wait: 22 },
+  apex: { slots: [60, 38, 18, -2, -22, -44, -70], last: [16, 2, -12, -26, -42, -58, -78], ease: 0.18, motor: 0.06, free: 25, soft: 130, form: [-0.4, 0.1], wait: 22 },
 };
 
 export function createRace(o: RaceOptions): Race {
@@ -99,8 +108,9 @@ export function createRace(o: RaceOptions): Race {
     track, mode: o.mode, difficulty: o.difficulty, laps, phase: intro > 0 ? 'intro' : 'countdown', time: -(intro + 3.2), cars, playerIndex, order, missiles, mines, emps, boxes, photons,
     ghost: null,
     drivers, opts: o, rng, steps: 0,
+    get pace() { return pace; },
     get allDone() { return cars.every((c) => c.finished); },
-    step, interpolate, setAuto(i, on) { cars[i].autopilot = on; }, place, timeOf,
+    step, interpolate, setAuto(i, on) { cars[i].autopilot = on; }, place, timeOf, strike: (i, by, item) => strike(cars[i], by, item),
     attachGhost(g) { ghost = g; race.ghost = { pos: V(), quat: new THREE.Quaternion(), carId: g.carId, visible: false }; },
   };
 
@@ -136,7 +146,7 @@ export function createRace(o: RaceOptions): Race {
     if (live) direct();
     for (let i = 0; i < n; i++) { const c = cars[i]; stepCar(world, c, dt); afterMove(c, dt); }
     if (live) { contacts(); if (race.steps & 1) nearMisses(); slipstream(dt); }
-    itemsStep(dt);
+    itemsStep(dt); if (live) dangers();
     ranking();
     for (let i = 0; i < n; i++) record(cars[i]);
     o.recorder?.sample(cars[playerIndex], race.time);
@@ -145,14 +155,16 @@ export function createRace(o: RaceOptions): Race {
   // ── start ──
   function rev(c: Car, dt: number) {
     if (c.input.throttle > 0.5) c.startRev += dt; else c.startRev = Math.max(0, c.startRev - dt * 1.6);
-    c.boostVis = clamp01(c.startRev * 0.6) * (0.6 + 0.2 * Math.sin(race.time * 40));
+    c.overheat = clamp01((c.startRev - 1.5) / 1);
+    c.boostVis = clamp01(c.startRev * 0.6) * (0.6 + 0.2 * Math.sin(race.time * 40)) * (c.overheat > 0 && Math.sin(race.time * 23) * Math.sin(race.time * 37) > 0.2 ? 0.15 : 1); // hot: the flame stutters
   }
-  /** Hold the throttle 0.45-0.85 s before GO: perfect. 0.2-1.25 s: good. Much longer: overheated. */
+  /** Throttle down 0.4-0.9 s before GO: perfect. 0.15-1.4 s: good. Held longer: a normal start, a touch slower if the motor got hot. */
   function rocketStart(c: Car) {
     const h = c.startRev; c.topSpeed = c.p.top;
-    if (h >= 0.45 && h <= 0.85) { giveBoost(world, c, 'start'); c.V = 16; }
-    else if (h >= 0.2 && h <= 1.25) { giveBoost(world, c, 'start', 0.5); c.V = 8; }
-    else if (h > 2.1) c.stall = 0.75;
+    if (h >= 0.4 && h <= 0.9) { giveBoost(world, c, 'start'); c.V = 14; }
+    else if (h >= 0.15 && h <= 1.4) { giveBoost(world, c, 'start', 0.5); c.V = 9; }
+    else if (h > 0) { c.V = 6; c.stall = 0.3 * c.overheat; }
+    c.overheat = 0;
   }
 
   function assist(c: Car) {
@@ -166,21 +178,24 @@ export function createRace(o: RaceOptions): Race {
   /** Where the people are: one car, or the middle between two. */
   function people() { let a = 0, m = 0; for (let i = 0; i < n; i++) if (cars[i].info.isPlayer) { a += cars[i].progress; m++; } return m ? a / m : cars[playerIndex].progress; }
   /**
-   * Race director: keeps company around the person playing. The best rival behind should be within `near` metres, the next one `step` further back, and so on;
-   * the leader should not be more than `lead` ahead. Outside that, drivers commit more in corners (`push`) and find a little engine, or ease off.
-   * Inside it nobody gets help, so passes are earned.
+   * Race director. The field as a whole finds the pace of the person playing (`pace`, slowly), and each rival looks for a place in the pack around them (quickly).
+   * What it turns is `effort`, -1..1: how hard a driver tries in corners, how often they drift for a boost, how soon they fire a surge. Nobody gets more engine
+   * than the person's car has, and effort is limited, so a better drive still wins and a poor one still loses.
    */
+  let pace = 0;
   function direct() {
-    if (o.mode === 'attract' || solo) return;
-    const q = DIRECTOR[o.difficulty], base = SKILL[o.difficulty].top, at = people(); let k = 0;
-    const tight = lerp(1, 0.6, clamp01(at / (laps * L) * 3 - 2));
+    if (o.mode === 'attract' || solo || race.time < 4) return;
+    const q = DIRECTOR[o.difficulty], base = SKILL[o.difficulty].top, at = people(), late = clamp01((at / (laps * L)) * laps - (laps - 1)), form = clamp(pace, q.form[0], q.form[1]); let k = 0, sum = 0, m = 0;
     for (let p = 0; p < n; p++) {
-      const i = order[p]; if (cars[i].info.isPlayer) continue;
-      const c = cars[i], d = drivers[i], g = c.progress - at, lo = -(q.near + q.step * k) * tight, hi = Math.max(20, q.lead * tight - q.step * k); k++;
-      const want = g < lo ? clamp01((lo - g) / q.reach) : g > hi ? -clamp01((g - hi) / q.reach) : 0;
-      d.push += ((want > 0 ? want * q.push : want * q.ease) - d.push) * 0.006;
-      c.band += (base + (want > 0 ? want * q.motor : want * q.motor * 0.8) - c.band) * 0.006;
+      const i = order[p]; if (cars[i].info.isPlayer) continue; const c = cars[i], j = Math.min(6, k++); if (c.finished) continue;
+      let e = c.progress - at - lerp(q.slots[j], q.last[j], late); sum += clamp(e, -200, 200); m++;
+      let u = clamp(-(Math.abs(e) < q.free ? 0 : (e - Math.sign(e) * q.free) / q.soft), -1, 1);
+      // alone in front: wait for the others
+      if (p === 0) { const gap = c.progress - cars[order[1]].progress; if (gap > q.wait) u = Math.min(u, -(gap - q.wait) / 40); }
+      const want = clamp(form + u, -1, 1), d = drivers[i]; d.effort += (want - d.effort) * 0.012; e = d.effort;
+      c.band += (base + (e > 0 ? e * (1 - base) : e * q.motor) - c.band) * 0.008; d.ease = q.ease;
     }
+    if (m) pace = clamp(pace - (sum / m / 60) * (STEP / 9), -1, 1);
   }
 
   // ── laps, pads, pickups ──
@@ -266,10 +281,10 @@ export function createRace(o: RaceOptions): Race {
       case 'missile': {
         const m = missiles.find((q) => !q.alive); if (!m) break;
         const back = c.input.lookBack; m.alive = true; m.owner = i; m.back = back; m.life = back ? 3 : 7; m.s = track.wrap(c.s + (back ? -4 : 4)); m.x = c.x; m.h = c.h + 0.8; m.V = Math.max(c.V, c.p.top) * 1.3; m.target = -1;
-        if (!back && c.rank > 1) { const t = order[order.indexOf(i) - 1]; if (t !== undefined && !cars[t].finished) m.target = t; }
+        if (!back && c.rank > 1) m.target = quarry(i);
         mPrev[m.id].set([m.s, m.x, m.h]); poseMissile(m); break;
       }
-      case 'emp': { const k = emps.findIndex((q) => !q.alive); if (k < 0) break; const e = emps[k]; e.alive = true; e.owner = i; e.s = c.s; e.age = 0; empOk = race.time + 12; empHit[k].fill(0); empHit[k][i] = 1; break; }
+      case 'emp': { const k = emps.findIndex((q) => !q.alive); if (k < 0) break; const e = emps[k]; e.alive = true; e.owner = i; e.s = c.s; e.age = 0; empOk = race.time + 24; empHit[k].fill(0); empHit[k][i] = 1; break; }
     }
   }
 
@@ -286,16 +301,16 @@ export function createRace(o: RaceOptions): Race {
     if (c.cometTime > 0) return true;
     if (c.shieldTime > 0) { c.shieldTime = 0; c.invuln = Math.max(c.invuln, 0.8); bus.emit('hit', { car: c.info.id, by, item, blocked: true, pos }); return true; }
     if (c.invuln > 0) return false;
-    if (item === 'emp') { c.empTime = 2.1; c.boostTime = 0; c.boostKind = null; c.boostMul = 1; c.driftCharge = 0; c.drift = 0; c.invuln = 1.5; c.stat.hits++; if (c.trick) { c.trick = 0; c.trickAngle = 0; } }
-    else spinOut(world, c, item === 'mine' ? 1.0 : 1.15, item === 'mine' ? 0.42 : 0.38);
-    c.hitAt = race.time; bus.emit('hit', { car: c.info.id, by, item, blocked: false, pos });
+    if (item === 'emp') { c.empTime = 2.1; c.boostTime = 0; c.boostKind = null; c.boostMul = 1; c.driftCharge = 0; c.drift = 0; c.linkT = 0; c.invuln = c.empTime + FEEL.hitSafe; c.stat.hits++; if (c.trick) { c.trick = 0; c.trickAngle = 0; } }
+    else { const up = item === 'mine' ? 5.6 : 5; if (spinOut(world, c, FEEL.hitTime, FEEL.hitKeep) && c.vh > 0) c.vh = up; }
+    c.hitAt = race.time; lastBy[c.info.id] = by; bus.emit('hit', { car: c.info.id, by, item, blocked: false, pos });
     return true;
   }
 
   function itemsStep(dt: number) {
     for (let b = 0; b < boxes.length; b++) if (boxes[b].cooldown > 0) boxes[b].cooldown = Math.max(0, boxes[b].cooldown - dt);
     for (let p = 0; p < photons.length; p++) if (photons[p].cooldown > 0) photons[p].cooldown = Math.max(0, photons[p].cooldown - dt);
-    for (let i = 0; i < n; i++) cars[i].threat = 0;
+    for (let i = 0; i < n; i++) { const th = cars[i].threats; cars[i].threat = 0; th.missile = th.emp = th.comet = th.mine = 0; }
     for (let k = 0; k < missiles.length; k++) {
       const m = missiles[k]; if (!m.alive) continue;
       m.life -= dt; const q = mPrev[k]; q[0] = m.s; q[1] = m.x; q[2] = m.h;
@@ -306,7 +321,7 @@ export function createRace(o: RaceOptions): Race {
         let ex = t.x - m.x; if (tube) { if (ex > w) ex -= 2 * w; else if (ex < -w) ex += 2 * w; }
         const near = clamp01(1 - gap / 160), rate = 5 + 13 * near;   // late swerves can shake it
         m.x += clamp(ex * 3.2, -rate, rate) * dt;
-        const eta = gap / Math.max(6, m.V - t.V); if (gap > 0 && eta < 4 && (t.threat === 0 || eta < t.threat)) t.threat = Math.max(0.02, eta);
+        const eta = gap / Math.max(6, m.V - t.V); if (gap > 0 && eta < 4 && eta > t.invuln && (t.threat === 0 || eta < t.threat)) { t.threat = t.threats.missile = Math.max(0.02, eta); t.threats.missileX = m.x - t.x; }
       } else if (!m.back) { m.x += clamp((track.line(m.s + 30, 90).x - m.x) * 1.2, -8, 8) * dt; }
       m.s = track.wrap(m.s + (m.back ? -m.V * 0.75 : m.V) * dt);
       if (tube) { if (m.x > w) m.x -= 2 * w; else if (m.x < -w) m.x += 2 * w; } else { track.corridor(m.s, m.x, co); m.x = clamp(m.x, co[0] + 0.5, co[1] - 0.5); }
@@ -332,11 +347,38 @@ export function createRace(o: RaceOptions): Race {
       for (let i = 0; i < n; i++) {
         const c = cars[i]; if (empHit[k][i] || c.finished) continue;
         const a = track.delta(s0, c.s), eta = a / Math.max(20, 260 - c.V);
-        if (a > 0 && eta < 1.6 && (c.threat === 0 || eta < c.threat)) c.threat = Math.max(0.02, eta);
+        if (a > 0 && eta < 1.6 && eta > c.invuln && (c.threats.emp === 0 || eta < c.threats.emp)) c.threats.emp = Math.max(0.02, eta);
         if (a >= -2 && a < 260 * dt + 2) { empHit[k][i] = 1; strike(c, e.owner, 'emp'); }
       }
     }
   }
+
+  /** Comets coming up from behind and mines on the way. Missiles and shockwaves are noted where they move. */
+  function dangers() {
+    for (let i = 0; i < n; i++) {
+      const c = cars[i], th = c.threats, V1 = Math.max(12, c.V); if (c.finished || c.respawnTime > 0 || c.cometTime > 0) continue;
+      for (let j = 0; j < n; j++) {
+        const q = cars[j]; if (j === i || q.cometTime <= 0) continue; const gap = track.delta(q.s, c.s) - LEN, eta = gap / Math.max(1, q.V - c.V);
+        if (gap > 0 && q.V - c.V > 3 && eta < 2.6 && eta < q.cometTime && eta > c.invuln && (th.comet === 0 || eta < th.comet)) { th.comet = Math.max(0.02, eta); th.cometX = q.x - c.x; }
+      }
+      for (let k = 0; k < mines.length; k++) {
+        const m = mines[k]; if (!m.alive) continue; const gap = track.delta(c.s, m.s) - 2.5, eta = gap / V1, x = m.x - c.x - V1 * eta * Math.sin(c.yaw - c.beta) * 0.5;
+        if (gap > 0 && eta < 1.5 && eta > c.invuln && Math.abs(x) < 2.4 && (th.mine === 0 || eta < th.mine)) { th.mine = Math.max(0.02, eta); th.mineX = m.x - c.x; }
+      }
+    }
+  }
+  /** Whom a homing missile goes for: the next car ahead that is fair game. Somebody who was just hit, or has one coming already, is passed over. */
+  function quarry(i: number): number {
+    let first = -1; const c = cars[i];
+    for (let p = order.indexOf(i) - 1; p >= 0; p--) {
+      const j = order[p], q = cars[j]; if (q.finished || q.progress - c.progress > 260) break; if (first < 0) first = j;
+      if (q.invuln > 0.5 || race.time - q.hitAt < FEEL.hitSafe + 1 || (i === lastBy[j] && race.time - q.hitAt < 20) || (q.info.isPlayer && !c.info.isPlayer && race.time - q.hitAt < SKILL[o.difficulty].mercy) || missiles.some((m) => m.alive && m.target === j)) continue;
+      return j;
+    }
+    return c.info.isPlayer ? first : -1;
+  }
+  /** Who hit each car last. */
+  const lastBy = new Int32Array(n).fill(-1);
 
   // ── contacts ──
   function contacts() {

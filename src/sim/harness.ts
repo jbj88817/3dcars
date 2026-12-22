@@ -2,15 +2,17 @@
 import { createBus } from '../core/bus';
 import type { CarSpec, Difficulty, TrackDef } from '../core/types';
 import { FALLBACK_LIVERIES, FALLBACK_SPECS } from './fallbackSpecs';
-import { createRace, type Entry, type Race } from './race';
+import { createRace, DIRECTOR, type Entry, type Race } from './race';
 import { ROSTER } from './roster';
 import { createTrack, type TrackRuntimeEx } from './track';
-import { STEP } from './tuning';
+import { FEEL, STEP } from './tuning';
 import type { Car } from './vehicle';
 import { createRecorder, loadGhost } from './ghost';
+import { createHuman, HUMANS, type HumanStyle } from './human';
 
-export { createTrack, STEP, FALLBACK_SPECS, ROSTER };
+export { createTrack, DIRECTOR, FEEL, STEP, FALLBACK_SPECS, ROSTER };
 export { lintTrack } from './lint';
+export { HUMANS };
 
 const cache = new Map<string, TrackRuntimeEx>();
 export const getTrack = (def: TrackDef) => { let t = cache.get(def.id); if (!t) cache.set(def.id, (t = createTrack(def))); return t; };
@@ -93,4 +95,43 @@ export function trace(track: TrackRuntimeEx, spec: CarSpec, difficulty: Difficul
     out.push({ t, s: c.s, x: c.x, h: c.h, V: c.V, yaw: c.yaw, beta: c.beta, phi: c.yaw - c.beta, omega: c.omega, drift: c.drift, charge: c.driftCharge, roll: c.roll, pitch: c.pitch, boost: c.boostTime, latG: c.latG, grounded: c.grounded });
   }
   return out;
+}
+
+/** One race as a person at the keyboard lives it. All distances in metres, times in seconds. */
+export function runHuman(def: TrackDef, difficulty: Difficulty, seed: number, specs: CarSpec[], style: HumanStyle, o: { solo?: boolean; laps?: number; car?: string; noSteer?: boolean } = {}) {
+  const track = getTrack(def), bus = createBus(), e = entries(specs, o.solo ? 1 : 8, seed); e[0] = { ...e[0], spec: specs.find((s) => s.id === o.car) ?? specs[seed % specs.length] };
+  const race = createRace({ track, bus, mode: o.solo ? 'trial' : 'single', difficulty, laps: o.laps ?? def.laps, entries: e, seed }), me = race.cars[0]; race.cars.forEach((_, i) => race.setAuto(i, i > 0));
+  const h = createHuman(race, 0, style, seed), rivals = race.cars.slice(1); let n = 0, co2 = 0, lead150 = 0, lead150b = 0, nb = 0, sumLead = 0, lastLead = 0, lead = -1, leadChanges = 0, vMe = 0, vAi = 0, vAiFree = 0, alone = 0, hits = 0, dealt = 0, d4 = 0; const ranks: number[] = [], prog: number[] = [], hitLog: { t: number; item: string; by: number }[] = [];
+  bus.on('hit', (q) => { if (!q.blocked) { if (q.car === 0) { hits++; hitLog.push({ t: race.time, item: q.item, by: q.by }); } else if (q.by === 0) dealt++; } }); bus.on('lap', (q) => { if (q.car === 0) ranks.push(me.rank); });
+  for (let k = 0; k < 120 * 60 * 9 && !(me.finished && (o.solo || race.cars.every((c) => c.finished))); k++) {
+    if (!(k & 1) && !me.finished) { h.frame(); if (o.noSteer) { me.input.steer = 0; me.input.drift = false; me.input.brake = 0; } }
+    race.step(); if (race.time < 0) continue; if (!d4 && race.time >= 4) d4 = me.progress;
+    if (k % 120 === 0) prog.push(Math.round(me.progress));
+    if (o.solo) continue;
+    for (const c of rivals) { if (c.V > vAi) vAi = c.V; if (c.boostTime <= 0 && c.slipstream < 0.05 && c.grounded && c.topSpeed > vAiFree) vAiFree = c.topSpeed; } if (me.V > vMe) vMe = me.V;
+    const L = race.cars[race.order[0]]; if (!L.finished) { if (race.order[0] !== lead) { if (lead >= 0 && race.time > 5) { leadChanges++; if (L.lap >= race.laps) lastLead++; } lead = race.order[0]; } }
+    if (me.finished || race.time < 5) continue;
+    n++; let near = 0; for (const c of rivals) if (Math.abs(c.progress - me.progress) < 40) near++; if (near >= 2) co2++; if (!near) alone++;
+    const ahead = L.finished ? 1e9 : L.progress - me.progress; if (ahead < 150) lead150++; if (!L.finished) sumLead += ahead; if (race.time > 60) { nb++; if (ahead < 150) lead150b++; }
+  }
+  const f = race.cars.map((c) => c.finishTime), t = [...f].sort((a, b) => a - b);
+  return { seed, rank: me.rank, time: me.finishTime, laps: me.lapTimes, win: t[0], margin: o.solo ? 0 : t[1] - t[0], toWin: me.finishTime - t[0], spread: t[t.length - 1] - t[0], near2: co2 / n, alone: alone / n, lead150: lead150 / n, lead150b: lead150b / Math.max(1, nb), meanLead: sumLead / n, lastLead, leadChanges, vMe, vAi, vAiFree, hits, dealt, d4,
+    walls: me.stat.wall, scrape: me.stat.scrape, falls: me.stat.fall, tiers: me.stat.tiers, drifts: h.log, ranks, prog, car: me.spec.id, pace: race.pace, hitLog };
+}
+
+/** Launch: metres covered 4 s after GO on an empty road, throttle down `hold` seconds before GO (negative: late). */
+export function launch(def: TrackDef, difficulty: Difficulty, spec: CarSpec, hold: number) {
+  const race = createRace({ track: getTrack(def), bus: createBus(), mode: 'trial', difficulty, laps: 3, entries: entries([spec], 1), seed: 1 }), c = race.cars[0]; race.setAuto(0, false); let over = 0;
+  while (race.time < 4) { c.input.throttle = race.time >= -hold ? 1 : 0; if (race.time > 0) { const L = race.track.line(c.s + 40, 200); c.input.steer = Math.max(-1, Math.min(1, (L.x - c.x) * 0.1 - c.yaw * 5 + race.track.kappaAt(c.s + 10) * c.V)); } race.step(); over = Math.max(over, c.overheat); }
+  return { dist: c.progress + 9, V: c.V * 3.6, overheat: over };
+}
+/** What one weapon hit costs: the same clean drive with and without it, seconds lost once both are back at speed. */
+export function hitCost(def: TrackDef, difficulty: Difficulty, spec: CarSpec, item: 'missile' | 'mine' | 'emp' | 'comet', s0: number) {
+  const run = (hit: boolean) => {
+    const race = createRace({ track: getTrack(def), bus: createBus(), mode: 'trial', difficulty, laps: 9, entries: entries([spec], 1), seed: 1 }), c = race.cars[0]; race.setAuto(0, true); const d = race.drivers[0]; d.cfg.items = false; d.cfg.drift = 0; d.cfg.wobble = 0; d.nextMistake = 1e9; d.who = { ...d.who, side: 0, precision: 1 };
+    while (race.phase !== 'racing') race.step(); race.place(0, s0, race.track.line(s0, c.p.top).speed); c.boostTime = 0; c.boostMul = 1; const p0 = c.progress; let low = 1e9, v0 = c.V; if (hit) race.strike(0, -1, item);
+    let t = 0; const at: number[] = []; for (let k = 0; k < 120 * 14; k++) { race.step(); t += STEP; if (t < 6) low = Math.min(low, c.V); at.push(c.progress - p0); } return { at, low: low / v0 };
+  };
+  const a = run(false), b = run(true), k = 120 * 9, target = b.at[k]; let j = 0; while (j < a.at.length && a.at[j] < target) j++;
+  return { lost: (k - j) * STEP, low: b.low };
 }

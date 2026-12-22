@@ -22,8 +22,8 @@ export interface Driver {
   /** Speed limit while stuck behind a car. */
   follow: number;
   noise: number; noiseV: number; respawnWait: number; line: { x: number; speed: number };
-  /** Set by the race director: extra commitment (+) or ease (-), see `direct` in race.ts. */
-  push: number;
+  /** Set by the race director (`direct` in race.ts): -1 cruising .. 0 as they are .. 1 everything they have. `ease`: cornering speed given away at -1. */
+  effort: number; ease: number;
   /** Slipstream: car being followed, patience for it, until when. */
   tow: number; towWait: boolean; towUntil: number;
   /** Overtaking: which car, which side, until when the side is kept. */
@@ -35,24 +35,27 @@ export interface Driver {
 }
 
 /**
- * `top`: engine tune of the AI cars, so beginners can keep up on Cadet. `defend`: how willing to cover. `mercy`: seconds between two attacks on the person playing.
+ * `top`: engine tune of the AI cars, so beginners can keep up on Cadet. `defend`: how willing to cover. `mercy`: seconds between two attacks on the person playing. `launch`: share of perfect starts.
  * `room`: extra metres left beside the person playing.
  */
-export const SKILL: Record<Difficulty, { pace: number; drift: number; mistakes: number; items: number; top: number; defend: number; mercy: number; room: number }> = {
-  cadet: { pace: 0.8, drift: 0.22, mistakes: 1.8, items: 0.4, top: 0.965, defend: 0.3, mercy: 20, room: 0.5 },
-  pro: { pace: 0.93, drift: 0.6, mistakes: 1.1, items: 0.8, top: 0.982, defend: 0.8, mercy: 13, room: 0.2 },
-  apex: { pace: 0.985, drift: 0.9, mistakes: 0.65, items: 1, top: 0.99, defend: 1, mercy: 8, room: 0 },
+export const SKILL: Record<Difficulty, { pace: number; drift: number; mistakes: number; items: number; top: number; defend: number; mercy: number; room: number; launch: number }> = {
+  cadet: { pace: 0.8, drift: 0.22, mistakes: 1.8, items: 0.4, top: 0.965, defend: 0.3, mercy: 24, room: 0.5, launch: 0.2 },
+  pro: { pace: 0.93, drift: 0.6, mistakes: 1.1, items: 0.8, top: 0.982, defend: 0.8, mercy: 14, room: 0.2, launch: 0.5 },
+  apex: { pace: 0.985, drift: 0.9, mistakes: 0.65, items: 1, top: 0.99, defend: 1, mercy: 9, room: 0, launch: 0.8 },
 };
+
+/** Seconds of throttle before GO: perfect, a little early, or simply held. */
+function launchHold(rng: Rng, perfect: number) { const r = rng(); return r < perfect ? rng.range(0.45, 0.85) : r < 0.4 + perfect * 0.6 ? rng.range(0.95, 1.35) : rng.range(1.45, 2.1); }
 
 export function createDriver(seed: number, who: Personality, difficulty: Difficulty): Driver {
   const rng = createRng(seed), sk = SKILL[difficulty];
   const d: Driver = {
     rng, who, skill: sk.pace, off: who.side * 2, offT: who.side * 2, offUntil: 0, dodge: 0, dodgeT: 0,
     drifting: false, driftDir: 0, wantDrift: false, driftWait: 0, driftGoal: 1, mistake: 0, mistakeKind: 0, nextMistake: rng.range(8, 40) / (who.mistakes * sk.mistakes),
-    itemAt: 0, startHold: rng.range(0.4, 1.05), stuck: 0, tick: rng.int(6) * 2, padX: NaN,
+    itemAt: 0, startHold: launchHold(rng, sk.launch), stuck: 0, tick: rng.int(6) * 2, padX: NaN,
     cfg: { drift: who.drift * sk.drift, pace: sk.pace * lerp(0.965, 1.0, (who.pace - 0.92) / 0.08), reaction: 0.1, wobble: (1 - who.precision) * 0.8 + (1 - sk.pace), items: true },
     nLo: -999, nHi: 999, follow: 999, noise: 0, noiseV: 0, respawnWait: 0, line: { x: 0, speed: 0 },
-    push: 0, tow: -1, towWait: false, towUntil: 0, pass: -1, passSide: 1, passUntil: 0, guardX: 0, guardUntil: 0, guardNext: 0, isl: -1, lane: 999,
+    effort: 0, ease: 0.16, tow: -1, towWait: false, towUntil: 0, pass: -1, passSide: 1, passUntil: 0, guardX: 0, guardUntil: 0, guardNext: 0, isl: -1, lane: 999,
   };
   primeNumbers(d.cfg); return primeNumbers(d, ['mistakeKind', 'tick', 'tow', 'pass', 'isl']);
 }
@@ -103,7 +106,7 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
   const lat = lateralLimit(track, c), demand = (omega * V) / lat;
 
   // ── speed ──
-  const pace = Math.min(1.02, d.cfg.pace + d.push + d.who.late * 0.03 * (race.laps > 1 ? 1.6 * Math.min(1, c.progress / (track.length * race.laps)) - 0.6 : 0));
+  const pace = Math.min(1.02, d.cfg.pace + (d.effort > 0 ? d.effort * Math.max(0, 1.01 - d.cfg.pace) : d.effort * d.ease) + d.who.late * 0.03 * (race.laps > 1 ? 1.6 * Math.min(1, c.progress / (track.length * race.laps)) - 0.6 : 0));
   const sq = scale * pace * (1 + (c.drift ? 0.12 : 0));
   let vt = 999;
   const bd = c.p.brake * 0.8, reach = Math.max(1, (V * V) / 7000);
@@ -146,7 +149,7 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
     if (d.driftWait <= 0 && c.grounded && !c.drift && c.empTime === 0 && V > 30) {
       const turn = cornerAhead(track, c.s + V * 0.12, V, 1.1);
       if (Math.abs(turn) > 0.34 && Math.sign(demand) === Math.sign(turn) && Math.abs(demand) > 0.3) {
-        if (d.rng() < d.cfg.drift) { d.drifting = true; d.driftDir = Math.sign(turn); d.stuck = 0; inp.drift = true; steer = d.driftDir * Math.max(0.4, Math.abs(steer)); }
+        if (d.rng() < d.cfg.drift + (d.effort > 0 ? d.effort * (1 - d.cfg.drift) * 0.85 : d.effort * d.cfg.drift * 0.85)) { d.drifting = true; d.driftDir = Math.sign(turn); d.stuck = 0; inp.drift = true; steer = d.driftDir * Math.max(0.4, Math.abs(steer)); }
         else d.driftWait = d.rng.range(0.8, 1.6);
       }
     }
@@ -260,7 +263,7 @@ function decide(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars:
     if (gap > 4 && gap < V * 0.8 && Math.abs(ms.x - c.x) < 2.6 && best > gap) { dodge = (c.x >= ms.x ? 1 : -1) * 3.2; best = gap; }
   }
   // item gates and boost pads worth a detour
-  if (best > 1e8 && t > d.guardUntil) {
+  if (best > 1e8 && t > d.guardUntil && d.effort > -0.6) {
     d.padX = NaN;
     const bs = track.features.boosts, bx = race.boxes; for (let i = 0; i < bs.length; i++) { const b = bs[i], g = track.delta(c.s, b.s); if (g > 8 && g < V * 1.3 && Math.abs(b.x - c.x) < 7) { d.padX = b.x; dodge = b.x - (d.lane < 900 ? d.lane : track.line(b.s, 200).x + d.off); } }
     if (Number.isNaN(d.padX) && bx.length && !c.item && c.itemRoll <= 0) for (let i = 0; i < bx.length; i++) {
@@ -295,16 +298,16 @@ function useItem(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars
   const t = race.time, rng = d.rng, V = Math.max(20, c.V), sk = SKILL[race.difficulty];
   if (d.itemAt === 0) d.itemAt = t + rng.range(0.6, 2.2) + d.who.hoard * rng.range(0, 7);
   const left = race.laps * track.length - c.progress, lastLap = c.lap >= race.laps, closing = left < V * 9;
-  let ahead = 1e9, behind = 1e9, a = -1, b = -1, crowd = 0;
+  let ahead = 1e9, behind = 1e9, a = -1, b = -1, crowd = 0, hurt = false;
   for (let i = 0; i < cars.length; i++) if (cars[i] !== c) {
     const o = cars[i], g = o.progress - c.progress;
-    if (g > 0) { if (g < ahead) { ahead = g; a = i; } if (g < 330 && !o.finished) crowd++; } else if (-g < behind) { behind = -g; b = i; }
+    if (g > 0) { if (g < ahead) { ahead = g; a = i; } if (g < 330 && !o.finished) crowd++; if (o.info.isPlayer && g < 700 && t - o.hitAt < sk.mercy) hurt = true; } else if (-g < behind) { behind = -g; b = i; }
   }
   // a gate is coming up: an item kept past it is an item not collected
   let gate = false; const bx = race.boxes; for (let i = 0; i < bx.length; i++) { const g = track.delta(c.s, bx[i].s); if (g > V * 0.6 && g < V * 2.6) { gate = true; break; } }
-  const ready = t > d.itemAt || closing || (gate && d.who.hoard < 0.75);
+  const calm = d.effort < -0.45, ready = (t > d.itemAt || closing || (gate && d.who.hoard < 0.75)) && !(calm && !closing && t < d.itemAt + 14);
   const spare = (i: number) => i >= 0 && !(cars[i].info.isPlayer && t - cars[i].hitAt < sk.mercy);   // somebody who has just been hit gets a break
-  let use = false;
+  let use = false; const th = c.threats, soon = Math.min(th.missile || 9, th.emp || 9, th.comet || 9) % 9;
   switch (c.item) {
     case 'surge': case 'surge3': use = ready && c.grounded && c.boostTime < 0.15 && (straight || (closing && left < V * 3)) && d.follow > 900; break;
     case 'missile': {
@@ -318,8 +321,8 @@ function useItem(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars
       else if (ready && b >= 0 && behind > 7 && behind < 75 && spare(b)) use = Math.abs(cars[b].x - c.x) < 2.6 || Math.abs(track.line(c.s, 200).x - c.x) < 1.6 || t > d.itemAt + 9;
       break;
     }
-    case 'aegis': use = (c.threat > 0 && c.threat < lerp(0.7, 1.5, sk.items)) || (closing && behind < 30) || (gate && t > d.itemAt + 9 + d.who.hoard * 8); break;
-    case 'emp': use = ready && c.rank > 1 && (crowd >= 2 || lastLap) && crowd > 0 && c.boostTime < 0.5 && spare(a); break;
+    case 'aegis': use = (soon > 0 && soon < lerp(0.7, 1.5, sk.items)) || (closing && behind < 30) || (gate && t > d.itemAt + 9 + d.who.hoard * 8); break;
+    case 'emp': use = ready && c.rank > 1 && (crowd >= 2 || lastLap) && crowd > 0 && c.boostTime < 0.5 && !hurt; break;
     case 'comet': use = t > d.itemAt - d.who.hoard * 6 || lastLap; break;
   }
   if (use) { const three = c.item === 'surge3'; c.input.item = true; d.itemAt = three ? t + (closing ? 1.2 : rng.range(1.8, 3.5)) : 0; }

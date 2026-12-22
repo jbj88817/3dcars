@@ -5,6 +5,8 @@
  *   npm run sim -- --track proving --races 8 --class pro
  *   npm run sim -- --study               only the average human / drift expert / no-drift comparison and medal check
  *   npm run sim -- --feel                step responses: launch, steering, drift, wall, jump (numbers; --png writes shots/sim/feel.png)
+ *   npm run sim -- --human [--races 25]  a person at the keyboard (src/sim/human.ts) against the field: how close and how contested the races are, with the targets
+ *   npm run sim -- --rules               launch, cost of hits, walls without steering, drift tiers per corner, for a human driver, with the targets
  *   npm run sim -- --map --track <id>    where on the lap cars touch walls, bump, fall and overtake, per 100 m
  */
 import { importTs } from './lib/ts.mjs';
@@ -19,6 +21,34 @@ const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length), f1 = (
 const fails = []; const check = (ok, msg) => { if (!ok) fails.push(msg); };
 
 if (arg('feel')) { const { feel } = await import('./lib/feel.mjs'); await feel(H, specs, arg('png')); process.exit(0); }
+
+if (arg('human')) {
+  const med = (a) => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; }, pct = (v) => `${Math.round(v * 100)}%`.padStart(4), who = arg('who'), all = {};
+  const plan = [['beginner', 'cadet'], ['decent', 'cadet'], ['decent', 'pro'], ['expert', 'pro'], ['decent', 'apex'], ['expert', 'apex']].filter(([w, d]) => (!klass || d === klass) && (!who || w === who));
+  for (const [w, d] of plan) {
+    const rows = []; for (const def of defs.filter((q) => q.id !== 'proving' || only)) {
+      const R = Array.from({ length: races }, (_, i) => H.runHuman(def, d, 500 + i * 23, specs, H.HUMANS[w])); rows.push([def.id, R]);
+    }
+    console.log(`\n${w} on ${d}, ${races} races per circuit\n            margin  <1.5s  2+ in 40m  alone  leader<150m (after 1 min)  mean lead  last-lap lead change  place (wins)  behind winner  1st-8th  hits  walls  falls  tiers/race    km/h me/AI (AI engine)`);
+    const line = (n, R) => { const m = (f) => mean(R.map(f)); console.log(`${n.padEnd(11)} ${med(R.map((r) => r.margin)).toFixed(2).padStart(5)}s  ${pct(m((r) => r.margin < 1.5 ? 1 : 0))}   ${pct(m((r) => r.near2))}      ${pct(m((r) => r.alone))}   ${pct(m((r) => r.lead150))}  ${pct(m((r) => r.lead150b))}             ${String(Math.round(m((r) => r.meanLead))).padStart(4)} m      ${pct(m((r) => r.lastLead > 0 ? 1 : 0))} (${m((r) => r.leadChanges).toFixed(0)} in all)       ${m((r) => r.rank).toFixed(1)} (${pct(m((r) => r.rank === 1 ? 1 : 0)).trim()})     ${med(R.map((r) => r.toWin)).toFixed(1).padStart(5)}s      ${m((r) => r.spread).toFixed(1).padStart(4)}s   ${m((r) => r.hits).toFixed(1)}   ${m((r) => r.walls).toFixed(0).padStart(3)}   ${m((r) => r.falls).toFixed(1)}   ${[0, 1, 2].map((k) => m((r) => r.tiers[k]).toFixed(1)).join('/')}   ${Math.round(Math.max(...R.map((r) => r.vMe)) * 3.6)}/${Math.round(Math.max(...R.map((r) => r.vAi)) * 3.6)} (${Math.round(Math.max(...R.map((r) => r.vAiFree)) * 3.6)})`); };
+    for (const [n, R] of rows) line(n, R); if (rows.length > 1) line('ALL', rows.flatMap(([, R]) => R)); all[`${w}/${d}`] = rows;
+  }
+  process.exit(0);
+}
+
+if (arg('rules')) {
+  const real = defs.filter((q) => q.id !== 'proving' || only), ks = klass ? [klass] : ['cadet', 'pro', 'apex'];
+  console.log('launch, metres 4 s after GO (throttle down this long before GO):'); for (const d of ks) console.log(`   ${d.padEnd(6)}` + [['perfect 0.6', 0.6], ['good 1.2', 1.2], ['held 3.2', 3.2], ['at GO', 0.02], ['0.3 late', -0.3]].map(([n, h]) => { const r = H.launch(real[0], d, specs[0], h); return `${n}: ${Math.round(r.dist)} m${r.overheat > 0.5 ? ' (hot)' : ''}`; }).join('   '));
+  console.log('cost of a hit, seconds (lowest speed kept):'); for (const d of ks) console.log(`   ${d.padEnd(6)}` + ['missile', 'mine', 'comet', 'emp'].map((it) => { const R = real.flatMap((def) => [0.02, 0.31, 0.55, 0.83].map((f) => H.hitCost(def, d, specs[0], it, H.getTrack(def).length * f))); const lost = R.map((r) => r.lost).sort((a, b) => a - b); return `${it} ${f1(mean(lost))} (${f1(lost[0])}-${f1(lost.at(-1))}, ${Math.round(mean(R.map((r) => r.low)) * 100)}%)`; }).join('   '));
+  for (const def of real) {
+    const L = H.getTrack(def).length, n = 5, run = (w, o) => Array.from({ length: n }, (_, i) => H.runHuman(def, 'pro', 40 + i * 7, specs, w, { solo: true, laps: 3, car: specs[0].id, ...o })), lap = (R) => mean(R.flatMap((r) => r.laps.slice(1)));
+    const drv = run({ ...H.HUMANS.decent, noise: 0.5, react: 0 }), dec = run(H.HUMANS.decent), grip = run({ ...H.HUMANS.decent, drift: false }), none = run({ noise: 0, react: 0, drift: false, items: true, hold: 0.6 }, { noSteer: true });
+    const t3 = {}; let t2 = 0, all = 0; for (const r of dec) for (const q of r.drifts) { const k = Math.round((((q.s % L) + L) % L) / 60); all++; if (q.charge >= 2) t2++; if (q.charge >= 2.99) t3[k] = (t3[k] ?? 0) + 1; }
+    const places = Object.entries(t3).filter(([, v]) => v >= n * 3 * 0.3); // reached on at least 3 laps in 10
+    console.log(`${def.id.padEnd(11)} lap: good driver ${f1(lap(drv))}s, decent ${f1(lap(dec))}s, decent without drifting ${f1(lap(grip))}s (drift worth ${f1(lap(grip) - lap(dec))}s)   full throttle, no steering ${f1(lap(none))}s = +${Math.round((lap(none) / lap(drv) - 1) * 100)}%   drifts per lap ${f1(all / n / 3)}, tier 2+ ${Math.round((t2 / all) * 100)}%, tiers ${[0, 1, 2].map((k) => f1(mean(dec.map((r) => r.tiers[k])) / 3)).join('/')}, tier 3 corners: ${places.length} (s ${places.map(([k]) => k * 60).join(', ')})  walls ${f1(mean(dec.map((r) => r.walls)) / 3)} falls ${f1(mean(dec.map((r) => r.falls)) / 3)}`);
+  }
+  process.exit(0);
+}
 
 if (arg('map')) {
   for (const def of defs) for (const d of klass ? [klass] : ['cadet', 'pro', 'apex']) {

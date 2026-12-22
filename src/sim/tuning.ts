@@ -34,6 +34,7 @@ export const FEEL = {
   maxOmega: 2.0,                      // rad/s at low speed
   grip: 9.5,                          // how fast the velocity follows the nose
   gripCap: 1.22,                      // × lateral limit: above this the tyres let go
+  aero: 0.6,                          // downforce: above class speed grip grows with this share of the extra speed squared, so a boost does not throw a car off a bend it can take flat
   brakeTurn: 0.14, liftTurn: 0.07,    // extra turn-in
   scrub: 0.75,                        // speed lost to slip angle
   align: 0.9,                         // hands-off: nose drifts back to the road direction
@@ -41,14 +42,19 @@ export const FEEL = {
   // drift
   hopV: 4.7, hopG: 47, driftMinV: 15,
   driftLat: 1.1,                      // × lateral limit at neutral steer 'g' below
-  driftWide: 0.16, driftMid: 0.72, driftTight: 1.28,
+  driftWide: 0.16, driftMid: 0.72, driftTight: 1.42,
   driftAngle: 0.31, driftAngleSteer: 0.19,
-  driftDrag: 0.055,                   // speed lost per second at full angle, share
-  chargeRate: 1, tier: [0.62, 1.5, 2.6] as const, // seconds of ideal drifting per tier
+  driftDrag: 0.03,                    // speed lost per second at full angle, share
+  driftBrake: 0.05,                   // and at full lock into the corner: tight costs speed
+  tier: [0.34, 0.72, 1.08] as const,    // seconds of ideal drifting per tier
+  /** Held past the last tier, the release lasts longer: share of its time per extra second, and the most. */
+  over: 0.6, overMax: 1.2,
+  /** Linked drifts: a slide begun within `linkTime` s of the last release starts with this share of its charge, but always below the first tier. */
+  linkTime: 1.6, link: 0.6, linkMax: 0.95,
   // boosts: [seconds, top speed multiplier, instant kick m/s]
   boost: {
     pad: [1.1, 1.22, 8], drift1: [0.8, 1.15, 5], drift2: [1.5, 1.19, 7], drift3: [2.4, 1.23, 10], surge: [1.9, 1.25, 11],
-    slip: [1.2, 1.14, 5], trick: [0.85, 1.15, 5], start: [1.6, 1.2, 8], comet: [0.3, 1.3, 6],
+    slip: [1.2, 1.14, 5], trick: [0.85, 1.15, 5], start: [1.3, 1.18, 7], comet: [0.3, 1.3, 6],
   } as Record<string, readonly [number, number, number]>,
   /** A second boost on top of a running one adds this share of the shorter time, and no speed. */
   boostStack: 0.75, boostMax: 4.5,
@@ -63,6 +69,14 @@ export const FEEL = {
   // air
   airLat: 15, airGuide: 0.75, stick: 9,
   // walls
-  wallBounce: 0.22, wallLoss: 0.5, wallScrape: 13,
+  wallBounce: 0.22, wallLoss: 0.5, wallScrape: 9,
+  /** `grind` (0..1) grows with every knock and every second along the wall and fades away from it. Up to `grindFree` it costs nothing extra: a brush is forgiven, leaning on the barrier is not. */
+  grindHit: 0.1, grindAngle: 1.3, grindTime: 0.95, grindFade: 0.32, grindFree: 0.22, grindDrag: 1.15, grindHitLoss: 1.6,
+  /** Unrailed edges pull a car back that slides out slowly: metres of reach and the most it can do, m/s². */
+  edgeReach: 3.4, edgePull: 60,
+  /** Extra shove of the engine at low speed, so nobody crawls after the lights, a hit or a rescue. */
+  launch: 0.85, launchTo: 62,
+  /** Weapon hits: speed kept at the blow and at the end of the spin, seconds of spin, seconds nobody can hit the car again. */
+  hitKeep: 0.76, hitEnd: 0.45, hitTime: 1.05, hitSafe: 4,
   slope: 0.36,
 };
