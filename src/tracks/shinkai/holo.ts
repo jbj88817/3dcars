@@ -1,4 +1,4 @@
-/** Holograms: the dancer (skinned on the GPU, choreographed here), koi that bend along their path, an opening lotus. Nothing allocates per frame. */
+/** Holograms: the dancer (skinned on the GPU, choreographed here), koi that bend along their path or chase each other round a wheel, opening lotuses, a pond of light and the moon. Nothing allocates per frame. */
 import * as THREE from 'three';
 import { PREMULT } from '../../render';
 import { hex, PAL } from './city';
@@ -60,10 +60,14 @@ class Pose { // joints and rotations of one moment
 }
 const HANDS: [number, number][] = [[6, 0], [9, 3]];
 
+/** Upright ring of koi seen from above: centre, axis towards the viewer, radius, fish length, metres per second. */
+export interface Wheel { at: THREE.Vector3; axis: THREE.Vector3; r: number; len: number; speed: number; n: number }
+export interface Discs { wheel: Wheel; moon: { at: THREE.Vector3; axis: THREE.Vector3; r: number }; /** xyz, scale */ lotus: THREE.Vector4 }
+
 export class Holograms {
   readonly group = new THREE.Group(); readonly mats: THREE.Material[] = [];
   private pose = new Pose(); private past = new Pose(); private uQ: Float32Array; private uA: Float32Array; private uK = { value: new THREE.Vector4() }; private rib: THREE.BufferAttribute;
-  constructor(body: THREE.BufferGeometry, at: THREE.Vector3, private scale: number, noise: THREE.IUniform, koi: number[]) {
+  constructor(body: THREE.BufferGeometry, at: THREE.Vector3, private scale: number, noise: THREE.IUniform, koi: number[], D: Discs) {
     this.uQ = new Float32Array(NB * 4); this.uA = new Float32Array(NB * 3); const rest = new Float32Array(NB * 3); REST.forEach((r, i) => rest.set(r[0], i * 3));
     const u = { uQ: { value: this.uQ }, uA: { value: this.uA }, uR: { value: rest }, uBase: { value: new THREE.Vector4(at.x, at.y, at.z, scale) }, uK: this.uK, agNoiseTex: noise };
     const add = (g: THREE.BufferGeometry, m: THREE.Material, order: number, name: string) => { const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.matrixAutoUpdate = false; o.layers.set(1); o.renderOrder = order; o.name = name; this.group.add(o); this.mats.push(m); return o; };
@@ -82,7 +86,7 @@ void main() {
 #include <ag_common>
 ${SHADE}
 varying vec3 vP, vN; varying float vPart;
-void main() { vec4 h = hologram(vP, normalize(vN), ${core}, ${rim}, 0.34, ${dens}); float f = agFog(vP).a; gl_FragColor = h * f; }`;
+void main() { vec4 h = hologram(vP, normalize(vN), ${core}, ${rim}, 0.34, ${dens}); float f = sqrt(agFog(vP).a); gl_FragColor = h * f; }`;
     const skin = V3(PAL.mint, 0.95), rim = V3(PAL.ivory, 1.25);
     const pre = add(body, new THREE.ShaderMaterial({ name: 'shinkaiDancerDepth', uniforms: u, vertexShader: behind(vert, 0.05), fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }', transparent: true, colorWrite: false }), 9, 'dancerDepth'); void pre;
     add(body, new THREE.ShaderMaterial({ name: 'shinkaiDancer', ...PREMULT, side: THREE.FrontSide, uniforms: u, vertexShader: vert, fragmentShader: frag(`mix(${skin}, ${V3(PAL.jade, 0.5)}, vPart)`, rim, '1.0') }), 12, 'dancer');
@@ -116,7 +120,7 @@ void main() { vec3 N = normalize(cross(dFdx(vP), dFdy(vP))); vec4 h = hologram(v
     { // lotus under her feet: three rings of petals that open and close
       const pos: number[] = [], pet: number[] = [], idx: number[] = []; [9, 13, 17].forEach((n, ring) => { for (let k = 0; k < n; k++) { const b = pos.length / 3; for (let j = 0; j <= 8; j++) for (let i = 0; i <= 4; i++) { pos.push(i / 4 - 0.5, j / 8, 0); pet.push(ring, (k / n) * 6.28318 + ring * 0.21); if (i < 4 && j < 8) { const o = b + j * 5 + i; idx.push(o, o + 1, o + 5, o + 1, o + 6, o + 5); } } } });
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('petal', new THREE.Float32BufferAttribute(pet, 2)); g.setIndex(idx);
-      add(g, new THREE.ShaderMaterial({ name: 'shinkaiLotus', ...PREMULT, uniforms: u, vertexShader: /* glsl */`
+      for (const base of [u.uBase, { value: D.lotus }]) add(g, new THREE.ShaderMaterial({ name: 'shinkaiLotus', ...PREMULT, uniforms: { ...u, uBase: base }, vertexShader: /* glsl */`
 #include <ag_common>
 attribute vec2 petal; uniform vec4 uBase; varying vec3 vP, vN; varying vec2 vUv;
 vec3 leaf(float u, float v, float ring, float a) { float open = 0.35 + 0.42 * ring + 0.22 * sin(agTime.x * 0.42 - ring * 0.6), L = 0.34 + 0.12 * ring; float th = open * (0.35 + 0.9 * v), y = 0.0, x = 0.05 + 0.03 * ring; x += L * v * sin(th); y += L * v * cos(th) * 0.8; float w = 0.17 * (1.0 + 0.2 * ring) * pow(sin(3.14159 * pow(clamp(v * 0.93 + 0.04, 0.0, 1.0), 0.8)), 0.75); float s = u * w; y += u * u * 0.10; x -= u * u * 0.09; float c = cos(a), n = sin(a); return vec3(c * s + n * x, y, -n * s + c * x); }
@@ -126,19 +130,20 @@ ${SHADE}
 varying vec3 vP, vN; varying vec2 vUv;
 void main() { vec4 h = hologram(vP, normalize(vN), mix(${V3(PAL.orange, 0.42)}, ${V3(PAL.candle, 0.5)}, vUv.y), ${V3(PAL.candle, 1.1)}, 0.30, 0.55); float ed = smoothstep(0.38, 0.5, abs(vUv.x)) + smoothstep(0.93, 1.0, vUv.y), vein = smoothstep(0.03, 0.0, abs(abs(vUv.x) - 0.2 * (1.0 - vUv.y))) * 0.4; gl_FragColor = (h + vec4(${V3(PAL.candle, 0.9)} * (min(ed, 1.0) + vein), 0.1) * (0.3 + 0.7 * vUv.y)) * agFog(vP).a; }` }), 11, 'lotus');
     }
-    { // koi: centre xyz, radii x z, rise, start angle, metres per second, length
+    { // koi: centre xyz, radii x z, rise, start angle, metres per second, length; the wheel's fish carry its axis as well
+      const W = D.wheel; koi = [...koi]; for (let i = 0; i < W.n; i++) koi.push(W.at.x, W.at.y, W.at.z, W.r, W.r, 0, (i / W.n) * 6.28318, W.speed, W.len); const wheels = W.n;
       const NX = 30, NR = 14, pos: number[] = [], part: number[] = [], idx: number[] = [], prof = (x: number) => { const s = 0.5 - x; return [0.115 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.pow(s * 1.04 + 0.012, 0.62))), 0.8), 0.15 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.pow(s * 1.03 + 0.012, 0.66))), 0.8)]; };
       for (let i = 0; i <= NX; i++) { const x = 0.5 - i / NX * 0.86, [w, h] = prof(x); for (let k = 0; k <= NR; k++) { const a = (k / NR) * 6.28318; pos.push(x, Math.cos(a) * Math.max(h, 0.012), Math.sin(a) * Math.max(w, 0.006)); part.push(0, k / NR); if (i < NX && k < NR) { const o = i * (NR + 1) + k; idx.push(o, o + 1, o + NR + 1, o + 1, o + NR + 2, o + NR + 1); } } }
       const fin = (f: (u: number, v: number) => D3, nu: number, nv: number) => { const b = pos.length / 3; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { pos.push(...f(i / nu, j / nv)); part.push(1 + j / nv, i / nu); if (i < nu && j < nv) { const o = b + j * (nu + 1) + i; idx.push(o, o + 1, o + nu + 1, o + 1, o + nu + 2, o + nu + 1); } } };
       fin((u, v) => { const s = (u - 0.5) * 2; return [-0.33 - v * (0.13 + 0.17 * Math.abs(s)), s * (0.02 + 0.21 * v), 0]; }, 10, 6); fin((u, v) => [0.16 - u * 0.30 - v * 0.09, 0.125 - 0.05 * u + v * 0.12 * Math.sin(Math.PI * Math.min(1, 0.25 + u * 0.9)), 0], 8, 3); fin((u, v) => [-0.16 - u * 0.09 - v * 0.05, -0.075 + 0.02 * u - v * 0.07, 0], 4, 2);
       for (const s of [-1, 1]) { fin((u, v) => [0.24 - u * 0.09 - v * 0.17, -0.06 - v * 0.06, s * (0.085 + v * (0.20 - 0.10 * u))], 5, 5); fin((u, v) => [0.0 - u * 0.06 - v * 0.09, -0.11 - v * 0.04, s * (0.05 + v * 0.10)], 3, 3); }
-      const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('part', new THREE.Float32BufferAttribute(part, 2)); g.setIndex(idx); const n = koi.length / 9, A = new Float32Array(n * 4), B = new Float32Array(n * 4), C = new Float32Array(n); for (let i = 0; i < n; i++) { A.set(koi.slice(i * 9, i * 9 + 4), i * 4); B.set(koi.slice(i * 9 + 4, i * 9 + 8), i * 4); C[i] = koi[i * 9 + 8]; }
-      g.setAttribute('kA', new THREE.InstancedBufferAttribute(A, 4)); g.setAttribute('kB', new THREE.InstancedBufferAttribute(B, 4)); g.setAttribute('kC', new THREE.InstancedBufferAttribute(C, 1)); g.instanceCount = n;
+      const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('part', new THREE.Float32BufferAttribute(part, 2)); g.setIndex(idx); const n = koi.length / 9, A = new Float32Array(n * 4), B = new Float32Array(n * 4), C = new Float32Array(n), X = new Float32Array(n * 4); for (let i = 0; i < n; i++) { if (i >= n - wheels) X.set([W.axis.x, W.axis.y, W.axis.z, 1], i * 4); A.set(koi.slice(i * 9, i * 9 + 4), i * 4); B.set(koi.slice(i * 9 + 4, i * 9 + 8), i * 4); C[i] = koi[i * 9 + 8]; }
+      g.setAttribute('kA', new THREE.InstancedBufferAttribute(A, 4)); g.setAttribute('kB', new THREE.InstancedBufferAttribute(B, 4)); g.setAttribute('kC', new THREE.InstancedBufferAttribute(C, 1)); g.setAttribute('kD', new THREE.InstancedBufferAttribute(X, 4)); g.instanceCount = n;
       const kv = /* glsl */`
 #include <ag_common>
-attribute vec2 part; attribute vec4 kA, kB; attribute float kC; varying vec3 vP, vN; varying vec4 vK; varying float vSeed;
-vec3 path(float th) { return kA.xyz + vec3(cos(th) * kA.w, sin(th * 2.0 + kB.z) * kB.y, sin(th) * kB.x); }
-vec3 body(vec3 p, float th0, float R) { float L = kC, s = 0.5 - p.x, th = th0 + sign(kB.w) * p.x * L / R; vec3 c = path(th), t = normalize(path(th + 0.01) - path(th - 0.01)) * sign(kB.w), r = normalize(cross(t, vec3(0.0, 1.0, 0.0))), u = cross(r, t); float w = agTime.x * 2.6 + kB.z * 5.0, sway = sin(w - s * 5.2) * 0.085 * s * s * 1.6, flap = p.z * p.z * sin(w * 0.8) * 0.9; return c + r * (p.z + sway) * L + u * (p.y + flap) * L; }
+attribute vec2 part; attribute vec4 kA, kB, kD; attribute float kC; varying vec3 vP, vN; varying vec4 vK; varying float vSeed;
+vec3 path(float th) { if (kD.w > 0.5) { vec3 e = normalize(cross(vec3(0.0, 1.0, 0.0), kD.xyz)); return kA.xyz + (e * cos(th) + cross(kD.xyz, e) * sin(th)) * kA.w; } return kA.xyz + vec3(cos(th) * kA.w, sin(th * 2.0 + kB.z) * kB.y, sin(th) * kB.x); }
+vec3 body(vec3 p, float th0, float R) { float L = kC, s = 0.5 - p.x, th = th0 + sign(kB.w) * p.x * L / R; vec3 c = path(th), t = normalize(path(th + 0.01) - path(th - 0.01)) * sign(kB.w), r = normalize(cross(t, kD.w > 0.5 ? kD.xyz + normalize(c - kA.xyz) * 0.62 : vec3(0.0, 1.0, 0.0))), u = cross(r, t); float w = agTime.x * 2.6 + kB.z * 5.0, sway = sin(w - s * 5.2) * 0.085 * s * s * 1.6, flap = p.z * p.z * sin(w * 0.8) * 0.9; return c + r * (p.z + sway) * L + u * (p.y + flap) * L; }
 void main() {
   float R = 0.5 * (kA.w + kB.x), th = kB.z + agTime.x * kB.w / R; vec3 e = vec3(0.012, 0.0, 0.0); vP = body(position, th, R); vec3 c = body(vec3(position.x, 0.0, 0.0), th, R); vN = part.x < 0.5 ? normalize(vP - c) : normalize(cross(body(position + e, th, R) - vP, body(position + e.yxz + e.yyx, th, R) - vP)); vK = vec4(position.x, part, atan(position.z, position.y)); vSeed = kB.z; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
 }`;
@@ -154,6 +159,21 @@ void main() {
   gl_FragColor = h * agFog(vP).a;
 }`;
       add(g, new THREE.ShaderMaterial({ name: 'shinkaiKoiDepth', uniforms: { agNoiseTex: noise }, vertexShader: behind(kv, 0.10), fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }', transparent: true, colorWrite: false, side: THREE.DoubleSide }), 9, 'koiDepth'); add(g, new THREE.ShaderMaterial({ name: 'shinkaiKoi', ...PREMULT, uniforms: { agNoiseTex: noise }, vertexShader: kv, fragmentShader: kf }), 12, 'koi');
+    }
+    { // the pond the wheel turns on, and the moon over the roofs: two discs of light
+      const g = new THREE.PlaneGeometry(2.6, 2.6), basis = (o: { at: THREE.Vector3; axis: THREE.Vector3; r: number }) => { const e = new THREE.Vector3(0, 1, 0).cross(o.axis).normalize(), f = o.axis.clone().cross(e); return { uC: { value: o.at }, uE: { value: e.multiplyScalar(o.r) }, uF: { value: f.multiplyScalar(o.r) }, agNoiseTex: noise }; };
+      const dv = 'uniform vec3 uC, uE, uF; varying vec3 vP; varying vec2 vQ; void main() { vQ = position.xy; vP = uC + uE * vQ.x + uF * vQ.y; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }', disc = (name: string, body2: string, order: number, o: { at: THREE.Vector3; axis: THREE.Vector3; r: number }) => add(g, new THREE.ShaderMaterial({ name, ...PREMULT, side: THREE.DoubleSide, uniforms: basis(o), vertexShader: dv, fragmentShader: `#include <ag_common>\nuniform sampler2D agNoiseTex; varying vec3 vP; varying vec2 vQ;\nvoid main() { float q = length(vQ), t = agTime.x, a = atan(vQ.y, vQ.x), e = fwidth(q) + 1e-4; if (q > 1.29) discard;\n${body2}\n}` }), order, name);
+      disc('shinkaiPond', /* glsl */`
+  vec4 n = texture2D(agNoiseTex, vQ * 0.35 + vec2(t * 0.008, -t * 0.006)); float w = q * 9.0 - t * 0.55 + (n.r - 0.5) * 1.1, ring = smoothstep(0.80, 1.0, abs(fract(w) - 0.5) * 2.0) * smoothstep(0.98, 0.35, q), caust = smoothstep(0.10, 0.0, abs(n.g - 0.5)) * smoothstep(0.95, 0.2, q);
+  float rim = smoothstep(0.012 + e, 0.004, abs(q - 1.0)) + 0.5 * smoothstep(0.006 + e, 0.002, abs(q - 1.05)), tick = step(1.075, q) * step(q, 1.12) * step(0.55, agHash11(floor((a + t * 0.05) * 38.2))) * smoothstep(0.5, 0.35, abs(fract((a + t * 0.05) * 38.2) - 0.5));
+  vec3 c = ${V3(PAL.jade, 0.30)} * ring + ${V3(PAL.jade, 0.12)} * caust + ${V3(PAL.jade, 0.035)} * smoothstep(1.0, 0.3, q) + ${V3(PAL.candle, 1.5)} * rim + ${V3(PAL.amber, 0.7)} * tick; float scan = 0.7 + 0.3 * smoothstep(0.2, 0.5, abs(fract(vP.y * 0.9 - t * 0.7) - 0.5)); gl_FragColor = vec4(c * scan, 0.30 * smoothstep(1.0, 0.9, q)) * agFog(vP).a;`, 10, { ...D.wheel, r: D.wheel.r * 1.42 });
+      disc('shinkaiMoon', /* glsl */`
+  float haze = smoothstep(-0.95, 0.35, vQ.y) * (0.55 + 0.45 * agFog(vP).a); vec3 c = vec3(0.0); float cover = 0.0;
+  if (q < 1.0 + e) { vec3 N = vec3(vQ, sqrt(max(1.0 - q * q, 0.0))); float lon = atan(N.x, N.z) + t * 0.02, lat = asin(clamp(N.y, -1.0, 1.0)); vec2 m = vec2(lon * 0.19, lat * 0.21); float sea = texture2D(agNoiseTex, m).r * 0.62 + texture2D(agNoiseTex, m * 2.7 + 0.3).g * 0.28 + texture2D(agNoiseTex, m * 7.0).b * 0.10, mare = smoothstep(0.42, 0.60, sea);
+    vec2 k = vec2(lon * 2.6, lat * 3.0), id = floor(k), f = fract(k) - 0.5; vec2 o2 = (agHash22(id) - 0.5) * 0.5; float cr = length(f - o2), R = 0.10 + 0.20 * agHash21(id + 3.0), crater = smoothstep(0.05, 0.0, abs(cr - R)) * 0.5 - smoothstep(R, 0.0, cr) * 0.25; float bands = 0.55 + 0.45 * smoothstep(0.06, 0.22, abs(fract(vQ.y * 23.0 - t * 0.12) - 0.5)), slice = step(0.94, agHash21(vec2(floor(vQ.y * 23.0), floor(t * 3.0)))) * step(0.6, agHash11(floor(t * 0.4)));
+    float limb = pow(1.0 - N.z, 2.4); c = mix(${V3(PAL.ivory, 0.62)}, ${V3(PAL.amber, 0.34)}, mare) * (0.75 + crater) * (0.35 + 0.65 * N.z) + ${V3(PAL.candle, 1.25)} * limb; c *= bands * (1.0 - 0.6 * slice) * smoothstep(1.0 + e, 1.0 - e, q); cover = 0.72 * smoothstep(1.0 + e, 1.0 - e, q); }
+  float ang = a * 57.2958 + t * 0.6, glyph = step(1.13, q) * step(q, 1.19) * step(0.42, agHash21(vec2(floor(ang / 2.4), floor((q - 1.13) / 0.02)))) * step(abs(fract(ang / 2.4) - 0.5), 0.34) * step(0.35, agHash11(floor(ang / 19.2))); c += ${V3(PAL.candle, 0.55)} * glyph + ${V3(PAL.amber, 0.5)} * (smoothstep(0.004 + e, 0.0015, abs(q - 1.10)) + smoothstep(0.004 + e, 0.0015, abs(q - 1.22))) + ${V3(PAL.amber, 0.05)} * smoothstep(1.29, 0.9, q) * step(1.0, q);
+  gl_FragColor = vec4(c, cover) * haze;`, 6, D.moon);
     }
     this.at = at;
   }
