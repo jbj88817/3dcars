@@ -92,9 +92,11 @@ export function buildFx(ctx: EnvContext, sites: Sites, ice: Record<string, THREE
       }`, 4); }
 
   // ── the road surface: heated lanes with copper filaments, frost ribs between them that carry the marker lights, packed snow at the kerb, loose snow snaking across ──
-  { const pos: number[] = [], uv: number[] = [], nor: number[] = [], gr: number[] = [], idx: number[] = [], z = T.features.zones, tag = (n: string) => z.find((q) => q.tag === n)!, cave = tag('cave'), pipe = tag('pipe'), gap = z.find((q) => q.kind === 'gap')!, grav = z.find((q) => q.kind === 'grav')!, f = T.makeFrame(), P = new THREE.Vector3(), Q = new THREE.Vector3(), COL = [-1, -0.82, -0.5, 0, 0.5, 0.82, 1], step = 4, n = Math.floor(T.length / step), ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }; let prev = -1;
-    for (let i = 0; i <= n; i++) {
-      const u = i * T.length / n, s = T.wrap(u); if ((s > gap.s0 - 26 && s < gap.s1 + 4) || (s > pipe.s0 - 10 && s < pipe.s1 + 10)) { prev = -1; continue; }
+  { const pos: number[] = [], uv: number[] = [], nor: number[] = [], gr: number[] = [], idx: number[] = [], z = T.features.zones, tag = (n: string) => z.find((q) => q.tag === n)!, cave = tag('cave'), pipe = tag('pipe'), gap = z.find((q) => q.kind === 'gap')!, grav = z.find((q) => q.kind === 'grav')!, f = T.makeFrame(), P = new THREE.Vector3(), Q = new THREE.Vector3(), COL = [-1, -0.85, -0.6, -0.3, 0, 0.3, 0.6, 0.85, 1], n = Math.floor(T.length / 4), at: number[] = [], up = new THREE.Vector3(), ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }; let prev = -1;
+    // short strips where the banking turns, long ones elsewhere
+    for (let i = 0; i < n; i++) { const u = i * T.length / n; T.frameAt(T.wrap(u), f); up.copy(f.u); T.frameAt(T.wrap(u + 4), f); const k = Math.min(8, Math.max(1, Math.ceil(up.angleTo(f.u) / 0.012))); for (let j = 0; j < k; j++) at.push((i + j / k) * T.length / n); } at.push(T.length);
+    for (const u of at) {
+      const s = T.wrap(u); if ((s > gap.s0 - 26 && s < gap.s1 + 4) || (s > pipe.s0 - 10 && s < pipe.s1 + 10)) { prev = -1; continue; }
       T.frameAt(s, f); const base = pos.length / 3, inCave = ss(cave.s0 - 10, cave.s0 + 25, s) * (1 - ss(cave.s1 - 25, cave.s1 + 10, s)), g = ss(grav.s0 - 5, grav.s0 + 30, s) * (1 - ss(grav.s1 - 30, grav.s1 + 5, s)); for (const c of COL) { T.toWorld(s, c * (f.width / 2 - 0.02), 0.035, P, Q); pos.push(P.x, P.y, P.z); nor.push(Q.x, Q.y, Q.z); uv.push(c * f.width / 2, u, f.width / 2, inCave); gr.push(g); }
       if (prev >= 0) for (let k = 0; k < COL.length - 1; k++) idx.push(prev + k, prev + k + 1, base + k, base + k, prev + k + 1, base + k + 1); prev = base;
     }
@@ -118,8 +120,8 @@ export function buildFx(ctx: EnvContext, sites: Sites, ice: Record<string, THREE
         // copper filaments under the glaze of the lanes
         float lc = a < ln ? x : a - (ln + hw) * 0.5, gx = abs(fract(lc / 0.92 + 0.5) - 0.5) * 0.92, pz = abs(fract(s / 18.0) - 0.5) * 18.0, fil = smoothstep(0.014 + fw.x * 0.6, 0.0, gx) * min(1.0, 0.036 / fw.x) * smoothstep(1.32, 1.28, abs(lc)) * smoothstep(0.35, 0.5, pz); vec3 em = AMBER * fil * (0.22 + 0.55 * slab) * (1.0 - veil * 0.7);
         // marker lights set into the ribs; along the wall-ride a pulse runs ahead of the cars
-        float per = mix(16.0, 8.0, cave), id = floor(s / per), pulse = vG * pow(fract(s / 128.0 - t * 1.25), 7.0); vec2 q = vec2(ds, (fract(s / per) - 0.5) * per), r = max(vec2(0.12, 0.20), fw * 0.85), p = q / r; vec3 lc3 = mix(AMBER, vec3(0.50, 0.90, 1.0), cave * step(0.5, fract(id * 0.5)));
-        em += lc3 * (exp(-dot(p, p)) * min(1.0, 0.024 / (r.x * r.y)) * 7.0 + exp(-dot(q, q) * 1.1) * 0.24 + exp(-dot(q, q) * 0.16) * 0.045) * (0.65 + 2.6 * pulse);
+        float per = 8.0, id = floor(s / per), odd = step(0.5, fract(id * 0.5)), pulse = vG * pow(fract(s / 128.0 - t * 1.25), 7.0); vec2 q = vec2(ds, (fract(s / per) - 0.5) * per), r = max(vec2(0.12, 0.20), fw * 0.85), p = q / r; vec3 lc3 = mix(AMBER, vec3(0.50, 0.90, 1.0), cave * odd);
+        em += lc3 * (exp(-dot(p, p)) * min(1.0, 0.024 / (r.x * r.y)) * 7.0 + exp(-dot(q, q) * 1.1) * 0.24 + exp(-dot(q, q) * 0.16) * 0.045) * (0.65 + 2.6 * pulse) * (1.0 - odd * (1.0 - cave));
         // the way ahead on the wall: slim arrows of light under the ice
         float sl = (fract(s / 32.0) - 0.5) * 32.0 + a * 0.80, d1 = min(abs(sl), min(abs(sl + 1.5), abs(sl + 3.0) + 0.05)); em += vec3(0.42, 0.86, 1.0) * vG * smoothstep(0.17 + fw.y * 0.8, 0.10, d1) * min(1.0, 0.34 / fw.y) * smoothstep(3.5, 3.35, a) * (0.16 + 1.7 * pulse) * (0.75 + 0.5 * k.r);
         // the glaze mirrors the ice
