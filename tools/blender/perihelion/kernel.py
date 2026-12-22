@@ -187,7 +187,7 @@ def windows(w, h, depth=.35, frame=.22, m=GRAPH, p=.5, mull=0, rnd=None):
     g.k[:] = 99; f = merge(fr); f.k[:] = min(1.5, np.hypot(w, h) * .4); return g.add(f)
 
 
-def truss(a, b, s=2., bays=6, r=.12, up=(0, 0, 1), m=METAL, seg=6, tri=False, diag=.65, chord=None):
+def truss(a, b, s=2., bays=6, r=.12, up=(0, 0, 1), m=METAL, seg=6, tri=False, diag=.65, chord=None, far=0):
     """Lattice girder with square (or triangular) section between two points."""
     a, b = np.asarray(a, float), np.asarray(b, float); d = unit(b - a); u = np.asarray(up, float); u = u - d * (u @ d); u = unit(u) if np.linalg.norm(u) > 1e-3 else basis(d)[1]; x = np.cross(d, u); L = np.linalg.norm(b - a)
     c = [(-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5)] if not tri else [(-.5, -.4), (.5, -.4), (0, .5)]; C = [(x * q[0] + u * q[1]) * s for q in c]; n = len(C); out = [rod(a + e, b + e, chord or r * 1.5, seg, m) for e in C]
@@ -196,6 +196,8 @@ def truss(a, b, s=2., bays=6, r=.12, up=(0, 0, 1), m=METAL, seg=6, tri=False, di
         for j in range(n):
             out.append(rod(o + C[j], o + C[(j + 1) % n], r * diag, 5, m))
             if i < bays: f = a + d * L * (i + 1) / bays; out.append(rod(o + C[j if (i + j) % 2 else (j + 1) % n], f + C[(j + 1) % n if (i + j) % 2 else j], r * diag, 5, m))
+    if far:                                                                                # these members survive in the far version
+        for q in out[:n]: q.k[:] = far
     return merge(out)
 
 
@@ -259,17 +261,17 @@ def bake_ao(P, dist=14., rays=36, extra=None):
 
 def finish(name, P, sub=6., ao=14., lod=None, extra=None):
     """Write raw buffers for pack.mjs. `lod` = drop primitives smaller than this many metres for the far version."""
-    P.p = np.clip(P.p, 0, 1); g = np.cross(P.v[P.t[:, 1]] - P.v[P.t[:, 0]], P.v[P.t[:, 2]] - P.v[P.t[:, 0]]); bad = (g * P.n[P.t].sum(1)).sum(1) < 0; P.t[bad] = P.t[bad][:, ::-1]; levels = [P] if lod is None else [P, _drop(P, lod)]; meta = []; blob = b''
-    for L in levels:
-        q = weld(subdivide(L.copy(), sub)); a = bake_ao(q, ao, extra=extra); col = np.stack([a, q.m / 255., q.p, np.zeros(len(a))], 1)
+    P.p = np.clip(P.p, 0, 1); g = np.cross(P.v[P.t[:, 1]] - P.v[P.t[:, 0]], P.v[P.t[:, 2]] - P.v[P.t[:, 0]]); bad = (g * P.n[P.t].sum(1)).sum(1) < 0; P.t[bad] = P.t[bad][:, ::-1]; levels = [P] if lod is None else [P, _drop(P, lod), _drop(P, lod * 2.4, 1.2)]; meta = []; blob = b''
+    for li, L in enumerate(levels):
+        q = weld(subdivide(L.copy(), sub * (3.5 if li else 1))); a = bake_ao(q, ao, extra=extra); col = np.stack([a, q.m / 255., q.p, np.zeros(len(a))], 1)
         # to three.js axes: (x, z, -y)
         V = np.stack([q.v[:, 0], q.v[:, 2], -q.v[:, 1]], 1).astype('<f4'); N = np.stack([q.n[:, 0], q.n[:, 2], -q.n[:, 1]], 1).astype('<f4')
         parts = [V.tobytes(), N.tobytes(), q.uv.astype('<f4').tobytes(), (np.clip(col, 0, 1) * 255 + .5).astype(np.uint8).tobytes(), q.t.astype('<u4').tobytes()]; meta.append({'nv': len(q.v), 'nt': len(q.t), 'off': len(blob)}); blob += b''.join(parts)
     open(os.path.join(TMP, name + '.bin'), 'wb').write(blob); json.dump({'name': name, 'lods': meta}, open(os.path.join(TMP, name + '.json'), 'w')); print(f"{name:14s}", *[f"{m['nt']} tris" for m in meta], flush=True)
 
 
-def _drop(P, size):
-    keep = (P.k >= size)[P.t].all(1) | np.isin(P.m[P.t[:, 0]], (WIN, BLUE, WARM)) & (P.k >= size * .5)[P.t].all(1); q = P.copy(); q.t = P.t[keep]; u, inv = np.unique(q.t, return_inverse=True)
+def _drop(P, size, lit=.5):
+    keep = (P.k >= size)[P.t].all(1) | np.isin(P.m[P.t[:, 0]], (WIN, BLUE, WARM)) & (P.k >= size * lit)[P.t].all(1); q = P.copy(); q.t = P.t[keep]; u, inv = np.unique(q.t, return_inverse=True)
     q.v, q.n, q.uv, q.m, q.p, q.k = P.v[u], P.n[u], P.uv[u], P.m[u], P.p[u], P.k[u]; q.t = inv.reshape(-1, 3); return q
 
 

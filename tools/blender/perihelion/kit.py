@@ -14,7 +14,7 @@ def piece(f): A[f.__name__] = f; return f
 @piece
 def truss_bay():
     """24 m of 10 m box truss with cable trays and pipes. Runs along +Y from y = 0."""
-    L, S = 24, 10; q = [truss((0, 0, 0), (0, L, 0), S, 2, .30, m=HULL, seg=8, chord=.42)]
+    L, S = 24, 10; q = [truss((0, 0, 0), (0, L, 0), S, 2, .30, m=HULL, seg=8, chord=.42, far=9, diag=.8)]
     for x in (-S / 2, S / 2):
         for z in (-S / 2, S / 2):
             for y in (0, L / 2): q += [cbox(1.5, 1.8, 1.5, .18, GRAPH).at(x, y, z), cbox(1.7, .35, 1.7, .08, EMBER if y == 0 and x < 0 else METAL).at(x, y + 1.0, z)]
@@ -30,8 +30,8 @@ def mega_bay():
     L, S = 60, 34; q = []
     C = [(-S / 2, -S / 2), (S / 2, -S / 2), (S / 2, S / 2), (-S / 2, S / 2)]
     for i, (x, z) in enumerate(C):
-        q += [truss((x, 0, z), (x, L, z), 4.2, 7, .20, m=HULL if i % 2 else METAL, seg=6), box(5.6, 7, 5.6, .6, HULL).at(x, 0, z - 2.8), box(6.0, 1.0, 6.0, .3, EMBER if i in (2, 3) else GRAPH).at(x, 4.2, z - 3)]
-        x2, z2 = C[(i + 1) % 4]; q += [truss((x, 0, z), (x2, 0, z2), 2.6, 7, .16, m=METAL, seg=5, up=(0, 1, 0)), truss((x, 0, z), (x2, L, z2), 2.2, 11, .14, m=METAL, seg=5, up=(0, 1, 0), tri=True)]
+        q += [truss((x, 0, z), (x, L, z), 4.2, 7, .24, m=HULL if i % 2 else METAL, seg=6, far=12), box(5.6, 7, 5.6, .6, HULL).at(x, 0, z - 2.8), box(6.0, 1.0, 6.0, .3, EMBER if i in (2, 3) else GRAPH).at(x, 4.2, z - 3)]
+        x2, z2 = C[(i + 1) % 4]; q += [truss((x, 0, z), (x2, 0, z2), 2.6, 7, .18, m=METAL, seg=5, up=(0, 1, 0), far=9), truss((x, 0, z), (x2, L, z2), 2.2, 11, .17, m=METAL, seg=5, up=(0, 1, 0), tri=True, far=9)]
     q += [pipe([(S * .2, 0, -S / 2 + 2), (S * .2, L, -S / 2 + 2)], 1.1, 14, GOLD), pipe([(S * .2 - 2.6, 0, -S / 2 + 2), (S * .2 - 2.6, L, -S / 2 + 2)], .7, 12, METAL)] + [cyl(1.45, .8, 14, .1, GRAPH).rot('x', -90).at(S * .2, 6 + i * 12, -S / 2 + 2) for i in range(5)]
     q += [box(7, 13, 5, .5, HULL).at(-S * .3, 22, -S / 2 + 1.5), windows(11, 1.2, .3, .15, GRAPH, .6).rot('z', 90).at(-S * .3 + 3.55, 22, -S / 2 + 3.6), greeble(6, 11, 14, 1.4, 5, smax=3).at(-S * .3, 22, -S / 2 + 6.5)]
     return dict(P=merge(q), sub=14, ao=24, lod=4.5)
@@ -47,7 +47,7 @@ def hab_cyl():
     for a in range(0, 360, 60): q += [pipe([(R + .28, -11.5, 0), (R + .28, 11.5, 0)], .09, 6, METAL).rot('y', a + 14)] + [box(.5, .22, .34, .03, METAL).at(R + .14, y, 0).rot('y', a + 14) for y in (-11, -4, 4, 11)]
     q += [box(3.4, 6.4, 1.6, .2, GRAPH).at(0, -2, R - .3), greeble(3, 6, 12, 1.0, 11, smax=1.8).at(0, -2, R + 1.3), greeble(4, 9, 10, .8, 12, smax=2).at(0, 0, 0).rot('y', 180).at(0, 0, -R + .15)]
     q += [cyl(2.7, .9, 24, .1, METAL).rot('x', -90).at(0, 15, 0), cyl(2.7, .9, 24, .1, METAL).rot('x', 90).at(0, -15, 0), pipe([(1.2, 8, R), (1.2, 8, R + 5)], .08, 6, METAL), sphere(.35, 8, RED).at(1.2, 8, R + 5.1)]
-    return dict(P=merge(q), sub=5, ao=9, lod=2.2)
+    return dict(P=merge(q), sub=5, ao=9, lod=2.8)
 
 def _facade(w, h, seed, floors=None, lit=.55):
     """Outer wall of a block, in the xz plane facing -Y: piers, floor slabs, window bands of different widths, service bays."""
@@ -101,7 +101,7 @@ def tower():
         for k in range(6): q.append(windows(3.2, 5.6 if (k + i) % 3 else 1.6, .4, .15, METAL, .45 if (k * 3 + i) % 4 else .9, 2).at(-.6, -(7.9 - k * .06), 22 + k * 12.2).rot('z', a))
     for z, r in ((40, 12.5), (68, 11.5), (90, 10.5)):
         q += [lathe([(7.4, 0), (r, .8), (r, 1.9), (7.4, 2.4)], 24, HULL).at(0, 0, z), lathe([(r + .02, 1.1), (r + .15, 1.2), (r + .15, 1.5), (r + .02, 1.6)], 24, WARM if z != 68 else BLUE).at(0, 0, z)] + [beam((7.4, 0, -4), (r - .8, 0, .6), .35, .5, .06, METAL).rot('z', 45 * i).at(0, 0, z) for i in range(8)]
-    for a in (0, 90, 180, 270): q += [box(.35, 17, 34, .1, RAD).at(0, 17.6, 0).at(0, 0, 50).rot('z', a), beam((0, 7, 52), (0, 9.6, 52), .5, .5, .05, METAL).rot('z', a), beam((0, 7, 80), (0, 9.6, 80), .5, .5, .05, METAL).rot('z', a), pipe([(.4, 9.2, 50), (.4, 9.2, 84)], .22, 6, GOLD).rot('z', a)]
+    for a in (0, 180): q += [box(.3, 14, 5.0, .08, RAD, p=k / 6).at(0, 16.6, 50 + k * 5.9).rot('z', a) for k in range(6)] + [box(.5, .5, 35, .06, HULL).at(0, 23.8, 50).rot('z', a), beam((0, 7, 52), (0, 9.6, 52), .5, .5, .05, METAL).rot('z', a), beam((0, 7, 80), (0, 9.6, 80), .5, .5, .05, METAL).rot('z', a), pipe([(.4, 9.2, 50), (.4, 9.2, 84)], .22, 6, GOLD).rot('z', a)]
     q += [greeble(16, 16, 22, 2.4, 41, smax=3).at(0, 0, 112.2), sphere(.7, 8, RED).at(0, 0, 150.6)] + [rod((0, 0, 118), (9 * math.cos(t), 9 * math.sin(t), 134), .12, 5) for t in np.arange(0, 6.2, 2.094)]
     return dict(P=merge(q), sub=10, ao=22, lod=3.5)
 
@@ -253,10 +253,11 @@ def freighter():
         y = -52 + i * 13.4
         for a in range(4):
             m = int(g.choice(cm)); c = [box(7.4, 12.2, 6.2, .35, m), box(7.7, .7, 6.5, .12, GRAPH).at(0, -4.6, -.15), box(7.7, .7, 6.5, .12, GRAPH).at(0, 4.6, -.15)] + [box(7.55, .22, 6.3, .04, m).at(0, -3.2 + 1.28 * k, -.02) for k in range(6)]
+            for e in c[1:]: e.k[:] = 3
             if g.random() < .9: q.append(merge(c).at(0, y, 4.4).rot('y', 90 * a + 0))
     q += [box(17, 20, 15, 1.4, HULL, taper=(.86, 1)).at(0, -73, -7.5), box(19, 5, 13, .8, GRAPH).at(0, -70, -6.5), greeble(12, 16, 26, 2.6, 103, smax=4).at(0, -73, 7.5)] + [sphere(5.2, 22, GOLD).at(s * 11.5, -61, 0) for s in (-1, 1)] + [_engine(3.6).rot('x', -90).at(x, -88.5, z) for x in (-4.6, 4.6) for z in (-4, 4)]
     q += [box(.3, 16, 13, .08, RAD).rot('y', 90 * s).at(s * 9, -76, 0).rot('y', 0) for s in (-1, 1)]
-    return dict(P=merge(q), sub=9, ao=14, lod=3.2)
+    return dict(P=merge(q), sub=9, ao=14, lod=6.5)
 
 @piece
 def shuttle():
@@ -324,7 +325,7 @@ def ring_seg():
     for (y0, h0), (y1, h1) in zip(sec, sec[1:]): q.append(strip(y1, h1, y0, h0, HULL))
     inner = [(-W + 1.2, 30), (-W + 1.2, 12), (-W + 14, 12), (-W + 14, 6), (-W + 24, 6), (-W + 24, 1), (W - 24, 1), (W - 24, 6), (W - 14, 6), (W - 14, 12), (W - 1.2, 12), (W - 1.2, 30)]
     im = [HULL, GREEN, HULL, GREEN, HULL, SOIL, HULL, GREEN, HULL, GREEN, HULL]
-    for ((y0, h0), (y1, h1)), m in zip(zip(inner, inner[1:]), im): q.append(strip(y0, h0, y1, h1, m, .5))
+    for ((y0, h0), (y1, h1)), m in zip(zip(inner, inner[1:]), im): q.append(strip(y0, h0, y1, h1, m, 0 if m == GREEN else .5))
     for s in (-1, 1):                                                                       # outside faces of the side walls: tall glazing over plating
         q += [strip(s * (W + .06), 27 if s > 0 else 14, s * (W + .06), 14 if s > 0 else 27, WIN, .8, -da / 2 + .35, da / 2 - .35), strip(s * (W + .06), 11.5 if s > 0 else 8.6, s * (W + .06), 8.6 if s > 0 else 11.5, WIN, .45, -da / 2 + .5, da / 2 - .5)]
         q += [strip(s * (W + .5), 31.2 if s < 0 else 29.4, s * (W + .5), 29.4 if s < 0 else 31.2, HULL), strip(s * (W + .55), 29.9 if s > 0 else 30.7, s * (W + .55), 30.7 if s > 0 else 29.9, WARM, 0), strip(s * (W + .5), 31.2, s * (W - 1.6), 31.2, HULL) if s > 0 else strip(s * (W - 1.6), 31.2, s * (W + .5), 31.2, HULL)]
@@ -337,9 +338,11 @@ def ring_seg():
     for y in (-24, -9, 9, 24): h = 31 + 13 * math.sqrt(1 - (y / W) ** 2); q.append(strip(y + .25, h, y - .25, h, METAL)); q.append(strip(y - .25, h, y + .25, h, METAL))
     q += [strip(2.4, 1.05, -2.4, 1.05, GLASS, .3) if False else strip(-3.4, 1.12, 3.4, 1.12, GLASS, .4)]                                # canal
     g = np.random.default_rng(5)
-    def tree(h): r = h * g.uniform(.26, .36); return merge([cyl(.16 * h / 5, h * .5, 5, .01, SOIL)] + [sphere(r * g.uniform(.6, 1), 7, GREEN, g.uniform(.2, 1), sq=.85).at(g.uniform(-.5, .5) * r, g.uniform(-.5, .5) * r, h * g.uniform(.5, .85)) for _ in range(3)])
-    for i in range(46):
-        k = i % 4; s = 1 if g.random() < .5 else -1; a = g.uniform(-4.7, 4.7); y, h = [(s * g.uniform(21.5, 31.5), 12), (s * g.uniform(11, 19), 6), (s * g.uniform(4.5, 9), 1), (s * g.uniform(21.5, 31.5), 12)][k]; q.append(put(tree(g.uniform(3.5, 8.5)), y, h, a))
+    def tree(h):
+        r = h * g.uniform(.20, .30); return merge([cyl(.05 * h, h * .5, 5, .01, SOIL)] + [sphere(r * f, 6 if f > .7 else 5, GREEN, g.uniform(.2, 1), sq=.8).at(dx * r, dy * r, h * z) for f, dx, dy, z in ((1, 0, 0, .74), (.8, g.uniform(.5, .9), g.uniform(-.6, .6), .60), (.72, g.uniform(-.9, -.5), g.uniform(-.7, .7), .56), (.6, g.uniform(-.4, .4), g.uniform(-1, 1), .92))])
+    for i in range(84):
+        k = i % 4; s = 1 if g.random() < .5 else -1; a = g.uniform(-4.8, 4.8); y, h = [(s * g.uniform(21.0, 32), 12), (s * g.uniform(10.8, 19.4), 6), (s * g.uniform(4.6, 9.4), 1), (s * g.uniform(21.0, 32), 12)][k]; q.append(put(tree(g.uniform(2.2, 5.6)), y, h, a))
+    for i in range(60): s = 1 if g.random() < .5 else -1; y, h = [(20.9, 12), (10.9, 6)][i % 2]; q.append(put(sphere(g.uniform(.4, .8), 5, GREEN, g.uniform(.2, 1), sq=.8), s * (y - .5 + g.uniform(0, .6)), h + .2, g.uniform(-4.9, 4.9)))     # hedges on the terrace edges
     for i, (y, h, a, w, d, ht) in enumerate(((26, 12, -3.1, 13, 8, 9), (-26, 12, 1.2, 16, 8, 12), (26, 12, 2.4, 10, 7, 14), (-15, 6, -2.6, 9, 6, 7), (15, 6, .4, 11, 6, 6))):
         b = [box(w, d, ht, .4, HULL), box(w + 1, d + 1, .5, .12, GRAPH if i % 2 else EMBER).at(0, 0, ht)] + [windows(w - 1.6, 1.9, .3, .15, GRAPH, .85, 4).rot('z', r).at(0, -d / 2 - .05 if r == 0 else d / 2 + .05, z) for r in (0, 180) for z in np.arange(.8, ht - 2.4, 3.3)]; q.append(put(merge(b), y, h, a))
     q += [put(merge([rod((0, 0, 0), (0, 0, 3.6), .07, 5), sphere(.34, 6, WARM).at(0, 0, 3.8)]), s * 9.4, 1, a) for s in (-1, 1) for a in (-4, -2, 0, 2, 4)]

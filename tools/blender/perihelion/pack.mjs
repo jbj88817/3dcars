@@ -27,7 +27,7 @@ for (const b of bases) {
       COLOR_0: acc({ bufferView: bv(E(col, 4), nv, 4, 'ATTRIBUTES'), componentType: 5121, normalized: true, count: nv, type: 'VEC4' }),
     };
     const big = nv > 65535, ib = big ? I : new Uint16Array(I), is = big ? 4 : 2, indices = acc({ bufferView: bv(MeshoptEncoder.encodeIndexBuffer(bytes(ib), I.length, is), I.length, is, 'TRIANGLES'), componentType: big ? 5125 : 5123, count: I.length, type: 'SCALAR' });
-    const name = man.name + (li ? '_far' : ''); meshes.push({ name, primitives: [{ attributes, indices }] }); nodes.push({ name, mesh: meshes.length - 1 });
+    const name = man.name + ['', '_far', '_tiny'][li]; meshes.push({ name, primitives: [{ attributes, indices }] }); nodes.push({ name, mesh: meshes.length - 1 });
   });
 }
 const bin = Buffer.concat(chunks.map((c) => Buffer.from(c.buffer, c.byteOffset, c.byteLength)));

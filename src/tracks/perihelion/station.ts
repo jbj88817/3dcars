@@ -4,14 +4,14 @@
  * Neither uses fog; a thin glow of dust towards the star separates near from far.
  */
 import * as THREE from 'three';
-import { SUN } from './space';
+import { HAZE, SUN } from './space';
 
 export interface StationMaps { hull: THREE.Texture; foil: THREE.Texture; rock: THREE.Texture; signs: THREE.Texture }
 
 const DUST = /* glsl */`
-vec3 periDust(vec3 c, vec3 P) {
+${HAZE}vec3 periDust(vec3 c, vec3 P) {
   vec3 v = P - cameraPosition; float L = length(v), s = max(dot(v / L, periSun), 0.0), f = 1.0 - exp(-L * 0.000105);
-  return mix(c, vec3(1.0, 0.60, 0.30) * (0.34 * pow(s, 7.0) + 0.05 * s) + vec3(0.040, 0.017, 0.012), f);
+  return mix(c, HAZE(s) + vec3(0.030, 0.012, 0.009), f);
 }`;
 const PARS = /* glsl */`
 varying vec4 vCol4; varying vec2 vUvM; varying float vInst; varying float vPic; varying vec3 vW;
@@ -49,12 +49,18 @@ float sRough = 0.5, sMetal = 0.0, sAO = vCol4.r; vec3 sAlb = vec3(0.5), sEm = ve
   if (id <= 4 || id == 9 || id == 15 || id == 17) {
     vec4 d = texture2D(tHull, uv / 16.0), m = texture2D(tHull, uv.yx / 97.0 + 0.37); float tone = d.b * 2.0, big = m.b * 2.0;
     sSl = (d.rg - 0.5) * 2.0; float groove = smoothstep(0.55, 0.30, d.b);
-    if (id == 0) { sAlb = vec3(0.70, 0.675, 0.63) * mix(1.0, tone, 0.75) * mix(1.0, big, 0.45); sRough = 0.46 + 0.22 * d.b; sAlb = mix(sAlb, vec3(0.62, 0.55, 0.45), 0.22 * ph1(vInst * 91.0)); }
+    if (id == 0) {
+      vec2 pc = uv / vec2(8.0, 6.0), pi = floor(pc), pf = fract(pc); float h = ph(pi + 3.0), h2 = ph(pi * 1.3 + 17.0);
+      sAlb = mix(vec3(0.56, 0.535, 0.49), vec3(0.42, 0.405, 0.385), ph1(vInst * 91.0)) * mix(1.0, tone, 0.95) * mix(1.0, big, 0.75) * (0.86 + 0.28 * h); sRough = 0.40 + 0.28 * d.b;
+      sAlb = mix(sAlb, h2 < 0.055 ? vec3(0.46, 0.09, 0.03) : vec3(0.075, 0.078, 0.085), step(h2, 0.13) * step(0.12, pf.y) * step(pf.y, 0.12 + 0.35 * h) * step(0.06, pf.x) * step(pf.x, 0.94) * 0.92); // painted bands and dark service panels
+      sAlb *= mix(1.0, 0.72 + 0.28 * smoothstep(0.0, 0.5, sAO), 0.8);
+    }
     else if (id == 1) { sAlb = vec3(0.060, 0.062, 0.070) * mix(0.6, tone, 0.9) * (0.7 + 0.6 * m.b); sRough = 0.42; sMetal = 0.25; }
     else if (id == 2) { vec4 fo = texture2D(tFoil, uv / 3.0), f2 = texture2D(tFoil, uv.yx / 7.3); sSl = (fo.rg - 0.5) * 1.7 + (f2.rg - 0.5) * 1.1; sAlb = mix(vec3(0.95, 0.56, 0.20), vec3(1.0, 0.74, 0.38), fo.b) * (0.55 + 0.9 * f2.b); sRough = 0.30; sMetal = 1.0; }
     else if (id == 3) { sAlb = vec3(0.56, 0.55, 0.54) * mix(0.8, tone, 0.5); sRough = 0.36 + 0.2 * (1.0 - d.b); sMetal = 0.9; sSl *= 0.5; }
     else if (id == 4) { sAlb = vec3(0.60, 0.105, 0.035) * mix(1.0, tone, 0.6) * mix(1.0, big, 0.3); sRough = 0.44; }
-    else if (id == 9) { float fin = abs(fract(uv.x * 3.0) - 0.5) * 2.0; sSl = vec2((fract(uv.x * 3.0) - 0.5) * 0.7 * near, 0.0); sAlb = vec3(0.74, 0.74, 0.75) * (0.75 + 0.25 * fin); sRough = 0.38; sEm = vec3(0.55, 0.075, 0.018) * (1.0 - par) * 0.16; }
+    else if (id == 9) { vec2 q = uv / vec2(2.8, 5.6), qf = abs(fract(q) - 0.5), aw = fwidth(q); float h = ph(floor(q)), seam = max(smoothstep(0.455 - aw.x, 0.475, qf.x), smoothstep(0.475 - aw.y, 0.488, qf.y)), tube = abs(fract(uv.x * 1.43) - 0.5) * 2.0, w = 1.0 / (1.0 + fwidth(uv.x) * 6.0);
+      sSl = vec2((fract(uv.x * 1.43) - 0.5) * 0.9 * w, 0.0); sAlb = vec3(0.25, 0.235, 0.225) * (0.6 + 0.6 * h) * mix(1.0, 0.55 + 0.6 * tube, w); sAlb = mix(sAlb, vec3(0.05), seam); sRough = 0.36; sMetal = 0.35; sEm = vec3(0.60, 0.075, 0.016) * (0.05 + 0.22 * pow(1.0 - par, 2.0) * h) * (1.0 - seam); }
     else if (id == 17) { float st = smoothstep(-0.05, 0.05, abs(fract((uv.x + uv.y) / 1.6) - 0.5) - 0.25); sAlb = mix(vec3(0.03), vec3(0.85, 0.42, 0.05), st) * mix(0.7, tone, 0.5); }
     else sAlb = vec3(0.25);
   } else if (id == 5) { sAlb = vec3(0.012, 0.013, 0.016); sRough = 0.10; sEm = room(uv, Vt, par, vInst) * 1.35; }
@@ -64,14 +70,19 @@ float sRough = 0.5, sMetal = 0.0, sAO = vCol4.r; vec3 sAlb = vec3(0.5), sEm = ve
     sAlb = mix(mix(vec3(0.010, 0.013, 0.034), vec3(0.030, 0.020, 0.040), h), vec3(0.75, 0.46, 0.18), ln * 0.8); sRough = 0.16 + 0.2 * ln; sMetal = 0.5 * ln; sSl = (vec2(h, ph(floor(g) + 5.0)) - 0.5) * 0.02; }
   else if (id == 10) { float bl = step(fract(uTime * 0.62 + vInst * 7.0), 0.10); sAlb = vec3(0.2, 0.01, 0.01); sEm = vec3(1.0, 0.07, 0.03) * mix(0.5 + 16.0 * bl, 5.0, par); }
   else if (id == 11) { sAlb = mix(vec3(0.010, 0.012, 0.015), vec3(0.02, 0.09, 0.10), step(0.35, par) * step(par, 0.45)); sRough = 0.06; sSl = vec2(sin(uv.y * 1.7 + uTime), cos(uv.x * 1.3 + uTime * 1.2)) * 0.03 * step(0.35, par) * step(par, 0.45); }
-  else if (id == 12) { float n = ph(floor(uv * 1.4)), n2 = ph(floor(uv * 0.37 + 3.0)); vec3 g = mix(vec3(0.030, 0.085, 0.022), vec3(0.14, 0.20, 0.045), par * 0.6 + n * 0.4); g = mix(g, vec3(0.30, 0.16, 0.035), step(0.88, n2) * 0.6); sAlb = g * 1.3; sRough = 0.85; sEm = g * vec3(1.0, 0.86, 0.60) * 1.0 * (0.4 + 0.6 * sAO); }
+  else if (id == 12) { // terraces: crop rows, lawns, flower beds between narrow paths; par > 0.1 = crowns of trees and hedges
+    vec4 r1 = texture2D(tFoil, uv / 6.0), r2 = texture2D(tFoil, uv.yx / 1.9); vec3 g;
+    if (par < 0.1) { vec2 q = uv / vec2(11.0, 6.5) + vec2(0.0, 0.5), k = floor(q), f = fract(q); float h = ph(k + 2.0), h2 = ph(k * 1.7 + 9.0), wv = 1.0 / (1.0 + fwidth(uv.y) * 5.0), row = 0.5 + 0.5 * sin(uv.y * (h2 < 0.5 ? 6.3 : 4.2)), path = max(step(f.x, 0.06), step(f.y, 0.09));
+      g = mix(vec3(0.026, 0.060, 0.012), vec3(0.075, 0.105, 0.020), h2); g = h < 0.45 ? mix(vec3(0.050, 0.034, 0.020), g * 1.3, mix(0.6, row, wv)) : h < 0.53 ? mix(g, h2 < 0.5 ? vec3(0.36, 0.18, 0.03) : vec3(0.24, 0.05, 0.02), step(0.56, r2.b) * 0.7 * row) : g * (0.7 + 0.8 * r1.b); g = mix(g * (0.6 + 0.8 * r2.b), vec3(0.20, 0.175, 0.14), path); }
+    else { sSl = ((r1.rg - 0.5) * 1.2 + (r2.rg - 0.5) * 2.2) * 1.3; g = mix(vec3(0.020, 0.052, 0.012), vec3(0.090, 0.112, 0.020), par); if (par > 0.88) g = vec3(0.22, 0.085, 0.012); g *= 0.35 + 1.3 * r2.b * r1.b * 2.0; }
+    sAlb = g * 1.25; sRough = 0.82; sEm = g * vec3(1.0, 0.86, 0.62) * (0.25 + 0.75 * sAO) * 1.15; }
   else if (id == 13) { vec2 s = uv; if (par > 0.5) { float k = floor(vPic + 0.5); s = vec2((mod(k, 2.0) + uv.x) * 0.5, (floor(k / 2.0) + uv.y) * (0.875 / 6.0)); } vec3 pic = texture2D(tSigns, s).rgb; float scan = 0.88 + 0.12 * sin(uv.y * 210.0); sAlb = vec3(0.02); sRough = 0.25; sEm = pic * pic * 1.9 * mix(1.0, scan, near); }
   else if (id == 14) { vec2 g = uv / vec2(0.62, 1.38); float k = floor(g.x), r = vInst * 77.0 + par * 13.0, h = ph(vec2(k, r)), h2 = ph(vec2(k, r + 4.0)); vec2 f = vec2(fract(g.x) - 0.5, g.y + 0.05 * sin(uTime * (5.0 + 4.0 * h) + h2 * 30.0) * step(0.5, h2)); float aw = fwidth(g.x);
     float body = step(abs(f.x), 0.36) * step(f.y, 0.62), head = step(length(vec2(f.x * 0.62, (f.y - 0.74) * 1.38)), 0.12), arm = step(0.86, h) * step(abs(abs(f.x) - 0.40), 0.07) * step(0.4, f.y); vec3 cl = h < 0.30 ? vec3(0.60, 0.10, 0.04) : h < 0.48 ? vec3(0.72, 0.68, 0.60) : h < 0.62 ? vec3(0.70, 0.40, 0.10) : h < 0.74 ? vec3(0.08, 0.20, 0.42) : vec3(0.09);
     vec3 c = mix(vec3(0.03), cl * (0.7 + 0.5 * h2), max(body, arm)); c = mix(c, mix(vec3(0.45, 0.27, 0.18), vec3(0.16, 0.09, 0.06), h2), head); sAlb = mix(c, vec3(0.16, 0.11, 0.08), smoothstep(0.5, 1.4, aw)); sRough = 0.9;
     float fl = step(0.9992, ph(vec2(k + floor(uTime * 9.0) * 3.0, r))); sEm = vec3(0.9, 0.95, 1.0) * fl * 26.0 * head + cl * vec3(1.0, 0.8, 0.6) * 0.05; }
   else if (id == 16) { sAlb = vec3(0.5); sEm = vec3(1.0, 0.90, 0.74) * 13.0; }
-  else if (id == 18) { float n = ph(floor(uv * 0.55)), n2 = ph(floor(uv * 2.1)); sAlb = mix(vec3(0.07, 0.11, 0.03), vec3(0.30, 0.25, 0.18), step(0.55, n)) * (0.8 + 0.4 * n2); sRough = 0.9; sEm = sAlb * 0.5; }
+  else if (id == 18) { vec4 d = texture2D(tHull, uv / 7.0); sSl = (d.rg - 0.5) * 1.2; sAlb = mix(vec3(0.21, 0.18, 0.145), vec3(0.13, 0.095, 0.07), texture2D(tFoil, uv / 9.0).b) * (0.6 + 0.8 * d.b); sRough = 0.85; sEm = sAlb * 0.35; }
   else { vec2 s = vec2((1.0 + uv.x) * 0.5, (5.0 + uv.y) * (0.875 / 6.0)); vec3 pic = texture2D(tSigns, s).rgb; float w = pow(fract(uv.y - uTime * 0.12), 12.0); sAlb = vec3(0.02); sEm = pic * pic * 1.7 + vec3(0.1, 0.4, 0.9) * w * 0.25; }
   sSl *= mix(1.0, near, 0.7);
   if (dot(sSl, sSl) > 1e-7) periN = normalize(normalize(vNormal) + (pT * sSl.x + pB * sSl.y) * 1.0); else periN = normalize(vNormal);
@@ -88,11 +99,13 @@ float sRough = 0.92, sMetal = 0.0, sAO = vCol4.r; vec3 sEm = vec3(0.0);
   float tone = dot(vec3(tx.b, ty.b, tz.b), w), fine = dot(vec3(qx.b, qy.b, qz.b), w);
   vec2 a = (tx.rg - 0.5) * 1.5 + (qx.rg - 0.5) * 1.3 * dt, b = (ty.rg - 0.5) * 1.5 + (qy.rg - 0.5) * 1.3 * dt, c = (tz.rg - 0.5) * 1.5 + (qz.rg - 0.5) * 1.3 * dt;
   vec3 n = normalize(N + vec3(0.0, a.y, a.x) * w.x + vec3(b.x, 0.0, b.y) * w.y + vec3(c.x, c.y, 0.0) * w.z);
+  { float cut = vCol4.b * step(0.55, vCol4.b) / (1.0 + dist * 0.03), g = P.y * 5.2 + 0.6 * tone; n = normalize(n + vec3(0.0, cos(g) * 0.42 * cut * (1.0 - abs(N.y)), 0.0)); } // drill rows on the quarry faces
   periN = normalize(mat3(viewMatrix) * (vObjM * n));
-  vec3 base = mix(vec3(0.150, 0.125, 0.110), vec3(0.30, 0.245, 0.200), clamp(tone * 1.3 - 0.15, 0.0, 1.0)) * (0.62 + 0.76 * fine);
+  vec3 base = mix(vec3(0.165, 0.140, 0.125), vec3(0.36, 0.31, 0.265), clamp(tone * 1.3 - 0.15, 0.0, 1.0)) * (0.62 + 0.76 * fine);
   float strata = sin(P.y * 0.55 + tone * 9.0 + P.x * 0.03) * 0.5 + 0.5; base *= 0.82 + 0.3 * strata; base = mix(base, vec3(0.30, 0.115, 0.055), smoothstep(0.62, 0.92, strata) * 0.35);
   float vein = smoothstep(0.035, 0.0, abs(tone - 0.50 + 0.02 * sin(P.y * 0.2))) * smoothstep(0.52, 0.60, fine) * vCol4.b; // native metal, only where people dig
   diffuseColor.rgb = mix(base, vec3(1.0, 0.66, 0.28), vein) * mix(0.55, 1.0, sAO); sMetal = vein; sRough = mix(0.94, 0.34, vein);
+  float lamp = vCol4.a * vCol4.a * 6.0; sEm = (mix(base, vec3(1.0, 0.66, 0.28) * 0.6, vein)) * mix(vec3(1.0, 0.36, 0.10), vec3(1.0, 0.80, 0.52), clamp(lamp * 0.7, 0.0, 1.0)) * lamp * (0.45 + 0.55 * clamp(dot(n, N) * 3.0 - 2.0, 0.0, 1.0)) * sAO;
 }
 `;
 

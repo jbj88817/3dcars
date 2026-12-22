@@ -1,7 +1,7 @@
 /** Deep space: star with granulation, corona and prominences, a banded giant with storms, rings with thousands of ringlets, dust and stars. */
 import * as THREE from 'three';
 import type { EnvContext } from '../../core/types';
-import { PLANET, PLANET_R, RING_N, SUN } from './space';
+import { HAZE, PLANET, PLANET_R, RING_N, SUN } from './space';
 
 const NOISE = /* glsl */`
 vec3 h33(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx) * 2.0 - 1.0; }
@@ -81,6 +81,7 @@ const FRAG = /* glsl */`
 #include <ag_common>
 varying vec3 vD;
 uniform sampler2D tPlanet, tDust, tRing;
+${HAZE}
 uniform vec3 uS, uC, uN; uniform vec4 uAxisX;  // sun dir, planet centre (radii), ring normal / spin axis, x axis of the planet
 float hash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
 
@@ -98,7 +99,7 @@ float lane(float u, float fw) { return textureGrad(tRing, vec2(u, 0.5), vec2(fw,
 // optical depth at a radius: four scales of the same table give thousands of ringlets
 vec2 ringTau(float r, float fw) {
   vec4 a = ringTex(r, fw); float env = a.r;
-  float fine = exp(lane(r * 0.9, fw * 0.9) * 2.2 + lane(r * 4.7 + 0.2, fw * 4.7) * 2.0 + lane(r * 23.0 + 0.3, fw * 23.0) * 1.8 + lane(r * 117.0, fw * 117.0) * 1.6);
+  float fine = exp(lane(r * 0.9, fw * 0.9) * 2.2 + lane(r * 4.7 + 0.2, fw * 4.7) * 1.7 + lane(r * 23.0 + 0.3, fw * 23.0) * 1.0 + lane(r * 117.0, fw * 117.0) * 0.7);
   return vec2(env * env * 3.4 * fine, a.b);
 }
 
@@ -175,23 +176,26 @@ void main() {
       vec2 ta = ringTau(r, fr); float tau = ta.x, mu = max(abs(dn), 0.02), mu0 = abs(dot(uS, uN));
       vec2 ang = vec2(atan(dot(hp, Z), dot(hp, uAxisX.xyz)), r); float g1 = agNoise(vec2(ang.x * 220.0 + r * 900.0, r * 420.0)), g2 = agNoise(vec2(ang.x * 1500.0 - r * 3000.0, r * 2600.0));
       tau *= 1.0 + (g1 - 0.5) * 0.5 * smoothstep(0.006, 0.0008, fr) + (g2 - 0.5) * 0.7 * smoothstep(0.0012, 0.0002, fr);
-      ringA = 1.0 - exp(-tau / mu);
-      float cs = dot(d, uS), fwd = 0.9 * pow(max(cs, 0.0), 14.0) + 0.30 * pow(max(cs, 0.0), 3.0), back = 0.55 + 0.45 * pow(max(-cs, 0.0), 2.0);
+            float cs = dot(d, uS), fwd = 0.9 * pow(max(cs, 0.0), 14.0) + 0.30 * pow(max(cs, 0.0), 3.0), back = 0.55 + 0.45 * pow(max(-cs, 0.0), 2.0);
+      float near = smoothstep(1.3, 0.25, t); tau *= mix(1.0, 0.16, near); // the plane thins out where we are inside it
       float refl = mu0 / (mu0 + mu) * (1.0 - exp(-tau * (1.0 / mu + 1.0 / mu0)));
-      vec3 tone = mix(vec3(0.60, 0.40, 0.29), vec3(1.0, 0.88, 0.71), clamp(ta.y + lane(r * 2.3, fr * 2.3) * 1.1, 0.0, 1.0)); tone = mix(tone, vec3(0.74, 0.42, 0.28), smoothstep(1.62, 1.3, r) * 0.7);
+      vec3 tone = mix(vec3(0.46, 0.36, 0.31), vec3(0.86, 0.80, 0.70), clamp(ta.y + lane(r * 2.3, fr * 2.3) * 0.9, 0.0, 1.0)); tone = mix(tone, vec3(0.62, 0.36, 0.25), smoothstep(1.62, 1.3, r) * 0.7);
+      ringA = 1.0 - exp(-tau / mu);
       float ps = dot(hp, uS), pr = length(hp - uS * ps), sh = ps < 0.0 ? smoothstep(0.985, 1.012, pr) : 1.0;
       vec3 pen = mix(vec3(1.0, 0.28, 0.10), vec3(1.0), smoothstep(0.0, 0.8, sh));
-      ringC = tone * tone * (refl * (back * 0.95 + fwd * 2.4) + exp(-tau / mu0) * tau * fwd * 1.4) * sh * pen + tone * vec3(0.55, 0.16, 0.08) * 0.035 * ringA;
+      float spark = pow(agHash21(floor(vec2(ang.x * 5200.0, r * 5200.0))), 24.0) * smoothstep(0.0006, 0.0001, fr);
+      ringC = tone * tone * vec3(1.0, 0.90, 0.76) * (refl * (back * 0.62 + fwd * 1.9) * (0.72 + 0.56 * g1) + exp(-tau / mu0) * tau * fwd * 1.2 + spark * 0.5 * ringA) * sh * pen + tone * vec3(0.55, 0.16, 0.08) * 0.035 * ringA;
     }
   }
-  float behind = (1.0 - cover);
+  float behind = (1.0 - cover), bgHaze = 0.5;
   if (behind * (1.0 - ringA) > 0.01) {
     vec2 uv = vec2(atan(d.z, d.x) / 6.2831853 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.14159265 + 0.5); vec2 dx = dFdx(uv), dy = dFdy(uv); if (abs(dx.x) > 0.3) dx = vec2(0.0); if (abs(dy.x) > 0.3) dy = vec2(0.0);
-    vec4 du = textureGrad(tDust, uv, dx, dy); vec3 bg = du.rgb * du.rgb / 6.0 * 0.95;
+    vec4 du = textureGrad(tDust, uv, dx, dy); vec3 bg = du.rgb * du.rgb / 6.0 * 0.95; bgHaze = du.a;
     float gl = smoothstep(0.55, 0.98, dot(d, uS)); // eyes adapt to the glare: fewer stars near the star
     if (agCam.w < 0.5) { float s = px * 0.62; bg += (stars(d, 30.0, 0.07, s * 1.4, 1.0) * 2.4 + stars(d, 84.0, 0.10, s, 0.25 + du.a) + stars(d, 190.0, 0.20, s * 0.9, du.a * 1.2) * 0.40) * (1.0 - gl * 0.92); }
     col += bg * behind;
   }
+  { float hz = max(dot(d, uS), 0.0); col += HAZE(hz) * (0.70 + 0.6 * bgHaze) * behind; } // zodiacal dust: far trusses melt into it
   col += sun(d) * behind;
   col = mix(col, ringC, ringA) ;
   gl_FragColor = vec4(min(col, vec3(60.0)), 0.0);

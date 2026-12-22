@@ -5,34 +5,34 @@
 import * as THREE from 'three';
 import type { TrackRuntime as Track } from '../../core/types';
 
-interface Geo { near: THREE.BufferGeometry; far: THREE.BufferGeometry }
+interface Geo { near: THREE.BufferGeometry; far: THREE.BufferGeometry; tiny: THREE.BufferGeometry }
 export type Kit = Map<string, Geo>;
 
 /** Kit GLB → geometries with tightly packed attributes the batches can swallow. */
 export function readKit(root: THREE.Object3D): Kit {
-  const kit: Kit = new Map(), far = new Map<string, THREE.BufferGeometry>();
+  const kit: Kit = new Map(), lower: [string, 'far' | 'tiny', THREE.BufferGeometry][] = [];
   root.traverse((o) => {
     const m = o as THREE.Mesh; if (!m.isMesh) return; const s = m.geometry, g = new THREE.BufferGeometry(), n = s.getAttribute('position').count;
     const raw = (name: string) => { const a = s.getAttribute(name) as THREE.BufferAttribute & { data?: { array: ArrayLike<number> } }; return (a.data ? a.data.array : a.array) as Float32Array; };
     g.setAttribute('position', new THREE.BufferAttribute(raw('position'), 3)); g.setAttribute('normal', new THREE.BufferAttribute(raw('normal'), raw('normal').length / n, true)); g.setAttribute('uv', new THREE.BufferAttribute(raw('uv'), 2)); g.setAttribute('aCol', new THREE.BufferAttribute(raw('color'), 4, true));
     g.setIndex(s.getIndex()); g.computeBoundingSphere(); g.computeBoundingBox();
-    if (m.name.endsWith('_far')) far.set(m.name.slice(0, -4), g); else kit.set(m.name, { near: g, far: g });
+    const l = /^(.*)_(far|tiny)$/.exec(m.name); if (l) lower.push([l[1], l[2] as 'far', g]); else kit.set(m.name, { near: g, far: g, tiny: g });
   });
-  for (const [k, g] of far) kit.get(k)!.far = g; return kit;
+  for (const [k, lv, g] of lower) if (lv === 'far') { kit.get(k)!.far = g; kit.get(k)!.tiny = g; } for (const [k, lv, g] of lower) if (lv === 'tiny' && g.getIndex()!.count > 0) kit.get(k)!.tiny = g; return kit;
 }
 
 const _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _p = new THREE.Vector3();
 /** BatchedMesh with its own culling loop: about ten times cheaper than the stock one, which matters with four passes a frame. */
 export class Batch extends THREE.BatchedMesh {
-  count = 0; private sph: Float32Array; private gid: Uint16Array; private near: Uint16Array; private far: Uint16Array; private sw: Float32Array; private order: Uint32Array; private keys: Uint32Array; private starts: number[] = []; private counts: number[] = []; private spheres: THREE.Sphere[] = []; private tick = 0; private bytes = 4;
+  count = 0; private sph: Float32Array; private gid: Uint16Array; private near: Uint16Array; private far: Uint16Array; private min: Uint16Array; private sw: Float32Array; private order: Uint32Array; private keys: Uint32Array; private starts: number[] = []; private counts: number[] = []; private spheres: THREE.Sphere[] = []; private tick = 0; private bytes = 4;
   /** Smallest radius / distance that is drawn in the main view. */
-  tiny = 0.0016;
+  tiny = 0.0021;
   constructor(n: number, nv: number, ni: number, mat: THREE.Material, private lodScale: number) {
-    super(n, nv, ni, mat); this.sph = new Float32Array(n * 4); this.gid = new Uint16Array(n); this.near = new Uint16Array(n); this.far = new Uint16Array(n); this.sw = new Float32Array(n); this.order = new Uint32Array(n); this.keys = new Uint32Array(n); this.frustumCulled = false; this.sortObjects = false; this.perObjectFrustumCulled = false; this.matrixAutoUpdate = false;
+    super(n, nv, ni, mat); this.sph = new Float32Array(n * 4); this.gid = new Uint16Array(n); this.near = new Uint16Array(n); this.far = new Uint16Array(n); this.min = new Uint16Array(n); this.sw = new Float32Array(n); this.order = new Uint32Array(n); this.keys = new Uint32Array(n); this.frustumCulled = false; this.sortObjects = false; this.perObjectFrustumCulled = false; this.matrixAutoUpdate = false;
   }
   geo(g: THREE.BufferGeometry) { const id = this.addGeometry(g); this.bytes = (this.geometry.getIndex()!.array as Uint16Array).BYTES_PER_ELEMENT; const r = this.getGeometryRangeAt(id)!; this.starts[id] = r.start * this.bytes; this.counts[id] = r.count; this.spheres[id] = g.boundingSphere!; return id; }
-  put(near: number, far: number, m: THREE.Matrix4, seed: number, pic: number, lod: number) {
-    const i = this.addInstance(near); this.near[i] = near; this.far[i] = far; this.gid[i] = far; this.sw[i] = lod; this.order[i] = i; this.count = i + 1; this.setColorAt(i, _col.set(seed, pic, 0)); this.move(i, m); return i;
+  put(near: number, far: number, min: number, m: THREE.Matrix4, seed: number, pic: number, lod: number) {
+    const i = this.addInstance(near); this.near[i] = near; this.far[i] = far; this.min[i] = min; this.gid[i] = far; this.sw[i] = lod; this.order[i] = i; this.count = i + 1; this.setColorAt(i, _col.set(seed, pic, 0)); this.move(i, m); return i;
   }
   /** New position of an instance. */
   move(i: number, m: THREE.Matrix4) {
@@ -45,7 +45,7 @@ export class Batch extends THREE.BatchedMesh {
   /** Picks levels of detail and the drawing order. Cheap enough for every few frames. */
   update(cam: THREE.Vector3, force = false) {
     if (!force && this.tick++ % 5) return; const { sph, keys, order } = this, n = this.count;
-    for (let i = 0; i < n; i++) { const o = i * 4, dx = sph[o] - cam.x, dy = sph[o + 1] - cam.y, dz = sph[o + 2] - cam.z, r = sph[o + 3], d = Math.max(Math.sqrt(dx * dx + dy * dy + dz * dz) - r, 0); this.gid[i] = d < this.sw[i] * this.lodScale * (this.gid[i] === this.near[i] ? 1.08 : 1) ? this.near[i] : this.far[i]; keys[i] = (Math.min(d >> 2, 4095) << 14) | i; }
+    for (let i = 0; i < n; i++) { const o = i * 4, dx = sph[o] - cam.x, dy = sph[o + 1] - cam.y, dz = sph[o + 2] - cam.z, r = sph[o + 3], d = Math.max(Math.sqrt(dx * dx + dy * dy + dz * dz) - r, 0); const w = this.sw[i] * this.lodScale, was = this.gid[i]; this.gid[i] = d < w * (was === this.near[i] ? 1.06 : 1) ? this.near[i] : d < w * (was === this.min[i] ? 3.4 : 3.6) ? this.far[i] : this.min[i]; keys[i] = (Math.min(d >> 2, 4095) << 14) | i; }
     keys.subarray(0, n).sort(); for (let i = 0; i < n; i++) order[i] = keys[i] & 16383;
   }
   private cull(cam: THREE.Camera, tiny: number, flat: number) {
@@ -60,7 +60,7 @@ export class Batch extends THREE.BatchedMesh {
     t._multiDrawCount = k; t._mergedDrawCount = 0; t._multiDrawBytesPerElement = this.bytes; t._indirectTexture.needsUpdate = true;
   }
   override onBeforeRender = (_r: THREE.WebGLRenderer, _s: THREE.Scene, cam: THREE.Camera) => { this.cull(cam, (cam as THREE.PerspectiveCamera).fov > 80 ? 0.02 : this.tiny, 0); };
-  override onBeforeShadow = (_r: THREE.WebGLRenderer, _o: THREE.Object3D, _c: THREE.Camera, sc: THREE.Camera) => { this.cull(sc, 0, Math.max(0.3, (sc as THREE.OrthographicCamera).right * 0.007)); };
+  override onBeforeShadow = (_r: THREE.WebGLRenderer, _o: THREE.Object3D, _c: THREE.Camera, sc: THREE.Camera) => { this.cull(sc, 0, Math.max(0.3, (sc as THREE.OrthographicCamera).right * 0.011)); };
 }
 const _col = new THREE.Color();
 
@@ -73,14 +73,14 @@ export class Yard {
   /** Adds a piece. Returns its number, which is also its instance id in both batches. */
   put(n: string, m: THREE.Matrix4, o: PutOptions = {}) {
     const g = this.kit.get(n); if (!g) throw new Error(`perihelion: no piece ${n}`); const r = g.near.boundingSphere!.radius * m.getMaxScaleOnAxis(), k = this.items.length;
-    this.items.push({ n, m: m.clone(), seed: o.seed ?? ((k * 0.61803 + 0.137) % 1), pic: o.pic ?? 0, lod: o.lod ?? Math.min(60 + r * 2.6, 330), shadow: o.shadow ?? true, reflect: true }); return k;
+    this.items.push({ n, m: m.clone(), seed: o.seed ?? ((k * 0.61803 + 0.137) % 1), pic: o.pic ?? 0, lod: o.lod ?? Math.min(45 + r * 2, 260), shadow: o.shadow ?? true, reflect: true }); return k;
   }
   build(mat: THREE.Material, lodScale: number, name: string) {
     const make = (light: boolean) => {
       const used = new Map<THREE.BufferGeometry, number>(); let nv = 0, ni = 0; const need = (g: THREE.BufferGeometry) => { if (!used.has(g)) { used.set(g, -1); nv += g.getAttribute('position').count; ni += g.getIndex()!.count; } };
-      for (const it of this.items) { const g = this.kit.get(it.n)!; if (!light) need(g.near); need(g.far); }
-      const b = new Batch(this.items.length, nv, ni, mat, light ? 0 : lodScale), ids = new Map<THREE.BufferGeometry, number>(); for (const g of used.keys()) ids.set(g, b.geo(g));
-      for (const it of this.items) { const g = this.kit.get(it.n)!; const i = b.put(ids.get(light ? g.far : g.near)!, ids.get(g.far)!, it.m, it.seed, it.pic, it.lod); if (light && !it.shadow) b.hide(i); }
+      for (const it of this.items) { const g = this.kit.get(it.n)!; if (!light) need(g.near); need(g.far); need(g.tiny); }
+      const b = new Batch(this.items.length, nv, ni, mat, lodScale), ids = new Map<THREE.BufferGeometry, number>(); for (const g of used.keys()) ids.set(g, b.geo(g));
+      for (const it of this.items) { const g = this.kit.get(it.n)!; const i = b.put(ids.get(light ? g.far : g.near)!, ids.get(g.far)!, ids.get(g.tiny)!, it.m, it.seed, it.pic, it.lod); if (light && !it.shadow) b.hide(i); }
       b.name = name + (light ? 'Light' : ''); if (light) { b.layers.set(2); b.layers.enable(3); b.castShadow = true; } else { b.layers.set(1); } b.receiveShadow = !light; return b;
     };
     return { main: make(false), light: make(true) };

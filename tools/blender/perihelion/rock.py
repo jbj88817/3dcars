@@ -62,6 +62,9 @@ def big(h):
         d = g.normal(size=3); d /= np.linalg.norm(d); c = C + d * ax * 1.02; rr = g.uniform(9, 34); L = np.linalg.norm(P - c, axis=-1); out = smax(out, rr - L, 4); out = out - np.exp(-((L - rr * 1.08) / (rr * .16)) ** 2) * rr * .07
     near = cKDTree(pos); dist, k = near.query(P.reshape(-1, 3), workers=-1); d = P.reshape(-1, 3) - pos[k]; x = (d * r[k]).sum(1).reshape(R.shape); y = (d * u[k]).sum(1).reshape(R.shape); al = np.linalg.norm(d - r[k] * (d * r[k]).sum(1)[:, None] - u[k] * (d * u[k]).sum(1)[:, None], axis=1).reshape(R.shape); hw = w[k].reshape(R.shape) / 2; sk = s[k].reshape(R.shape)
     rough = np.abs(noise(P, 1 / 13, 8)) * 3.2 + np.abs(noise(P, 1 / 30, 9)) * 7 + np.abs(noise(P, 1 / 5.5, 10)) * .8
+    def blocks(c, seed):                                                                    # quarry faces: every block was cut to its own depth
+        i = [np.floor(P[..., a] / c[a] + .35 * np.floor(P[..., (a + 1) % 3] / c[(a + 1) % 3]) * (a != 1)).astype(int) % 64 for a in range(3)]; return np.random.default_rng(seed).random((64, 64, 64)).astype('f4')[i[0], i[1], i[2]]
+    rough = blocks((17, 10.5, 15), 31) ** 1.6 * 7.5 + blocks((6.2, 4.4, 5.4), 32) ** 2 * 3.2 + np.abs(noise(P, 1 / 30, 9)) * 3.5 + noise(P, 1 / 4.2, 10) * .45 + .4
     mouth = np.exp(-((sk - 4085) / 26) ** 2) * 9 + np.exp(-((sk - 4425) / 34) ** 2) * 13       # flared mouths
     bx, by = np.abs(x) - (hw + 5.5 + mouth), np.abs(y - 4.8) - (8.8 + mouth * .6); box = np.hypot(np.maximum(bx + 5, 0), np.maximum(by + 5, 0)) + np.minimum(np.maximum(bx + 5, by + 5), 0) - 5; tun = np.hypot(np.maximum(box, 0), al) + np.minimum(box, 0) - rough * np.clip((y + 6) / 8, .15, 1)
     # the pit: a terraced cavern on the inside of the chicane, and shafts towards the star
@@ -77,7 +80,7 @@ def big(h):
     cell = np.floor((V[T].mean(1) - org) / (ax * 2.44) * np.array([5, 1, 3]) - 1e-6).astype(int); key = cell[:, 0] * 3 + cell[:, 2]; inner = vein[T].mean(1) > .5; key = key * 2 + inner
     for kk in np.unique(key):
         t = T[key == kk]; uq, inv = np.unique(t, return_inverse=True); a = V[uq]
-        if len(t) > 50: names.append(write(f'rock_{kk}', a, N[uq], inv.reshape(-1, 3), ao[uq], vein[uq], [[.30 if kk % 2 else .12, .22 if kk % 2 else .6], [.03, 2.2]]))
+        if len(t) > 50: names.append(write(f'rock_{kk}', a, N[uq], inv.reshape(-1, 3), ao[uq], vein[uq], [[.5 if kk % 2 else .12, .16 if kk % 2 else .6], [.03, 2.2]]))
     # anchors for the mining kit: floor and wall points in track space
     def sd(p): return map_coordinates(D, ((np.asarray(p) - org) / h).reshape(-1, 1), order=1, mode='nearest')[0]
     def march(p, v, L=70):
@@ -104,7 +107,7 @@ def loose(i, h=.62):
 
 
 if __name__ == '__main__':
-    os.makedirs(TMP, exist_ok=True); h = float(sys.argv[1]) if len(sys.argv) > 1 else 2.2
+    os.makedirs(TMP, exist_ok=True); h = float(sys.argv[1]) if len(sys.argv) > 1 else 1.8
     for f in os.listdir(TMP):
         if f.startswith(('rock_', 'loose_')): os.remove(os.path.join(TMP, f))
     names = big(h) + [loose(i) for i in range(3)]
