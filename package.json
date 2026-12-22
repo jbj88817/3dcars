@@ -5,12 +5,14 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:offline": "tsc --noEmit && node tools/offline.mjs",
     "preview": "vite preview",
     "check": "tsc --noEmit",
     "track": "node tools/track.mjs",
     "shot": "node tools/shot.mjs",
     "sim": "node tools/sim.mjs",
-    "e2e": "node tools/e2e.mjs && node tools/e2e-devices.mjs"
+    "e2e": "node tools/e2e.mjs && node tools/e2e-devices.mjs",
+    "e2e:offline": "node tools/e2e-offline.mjs"
   },
   "author": "",
   "license": "ISC",

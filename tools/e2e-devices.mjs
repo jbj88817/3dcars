@@ -18,7 +18,7 @@ const server = await createServer({ root: ROOT, logLevel: 'silent', server: { po
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
 let failed = 0; const ok = (c, m) => { if (c) console.log('ok  ', m); else { failed++; console.log('FAIL', m); } };
 const kill = setTimeout(() => { console.log('FAIL timeout'); browser.close().finally(() => process.exit(1)); }, 600000);
-const url = (q = '&seed=5') => `http://127.0.0.1:${port}/?${q.slice(1)}`; // any automation parameter (seed, skip, …) turns auto-pause off
+const base = process.argv.includes('--url') ? process.argv[process.argv.indexOf('--url') + 1] : `http://127.0.0.1:${port}/`, url = (q = '&seed=5') => `${base}?${q.slice(1)}`; // any automation parameter (seed, skip, …) turns auto-pause off
 const open = async (q, opt = {}, before) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...opt }), page = await ctx.newPage(), errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
@@ -115,7 +115,7 @@ await step('time trial ghost', async () => {
   const g = await p.evaluate(() => { const r = window.__ag.race; return { cars: r.cars.length, ghost: !!(r.ghost ?? window.__ag.app.stage.ghost ?? window.__ag.app.stage.ghostCar) }; }); ok(g.ghost, `ghost on the road (${JSON.stringify(g)})`); clean(s.errors, 'trial'); await s.ctx.close();
 });
 
-await step('two-round grand prix', async () => {
+if (val('url')) console.log('two-round grand prix: skipped, it swaps in test circuits from the source, which a finished build does not have'); else await step('two-round grand prix', async () => {
   // two temporary circuits registered in the page only: one with an environment module, one whose module crashes while building
   const s = await open('&seed=5'); await s.ready(); const p = s.page;
   await p.evaluate(async () => {

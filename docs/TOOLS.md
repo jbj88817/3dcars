@@ -71,6 +71,14 @@ Runs the real game with AI at the wheel and prints KB per frame by file and func
   photo capture, key remapping, the countdown after a pause, a full time trial and its ghost, a whole championship with the same eight names from grid to podium, old and broken
   saves and missing WebGL. Pictures land in `shots/e2e` and `shots/devices`.
 
+## The offline build: `npm run build:offline`, `npm run e2e:offline`
+- `tools/offline.mjs` writes `dist/offline/AFTERGLOW-GP/` and the ZIP: one classic script, styles with the fonts inside, and every asset as `data/<path>.js` with base64 in it. `src/core/assets.ts` adds those scripts on demand, because
+  browsers refuse `fetch` and module scripts on `file://`. The audio worklet comes from a `data:` address there. Only this script touches `dist/offline`; `npm run build` leaves other folders in `dist` alone.
+- `node tools/e2e-offline.mjs [--browser msedge] [--shots] [--compare <web build>]` unpacks the ZIP into a folder with an awkward name and plays from there: title, garage, every circuit with sound, a Grand Prix to the podium, saves after a
+  reload and a restart, no network, no data file unused. `--compare` adds the load times of a web build.
+- `e2e.mjs` and `e2e-devices.mjs` take `--url file:///…/index.html` to play any finished build.
+- Those load times are with the shaders already compiled. The very first start on a computer takes about 10 s (measured by making every shader unique), and the picture stands still meanwhile.
+
 ## Contracts worth knowing
 - `VehicleState.quat` already contains road surface, ramp slope, air attitude, trick spins and hit spins. `roll`, `pitch`, `heave` are only the body on its
   suspension: roll > 0 leans right, pitch > 0 nose up, heave > 0 up (metres).

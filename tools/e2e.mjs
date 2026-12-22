@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Plays the real game through the real interface with real key events, headless.
- *   node tools/e2e.mjs [--shots] [--plain] [--mode single|trial|gp] [--keys-only-seconds 25]
+ *   node tools/e2e.mjs [--shots] [--plain] [--mode single|trial|gp] [--keys-only-seconds 25] [--url file:///…/index.html]
  * Title → menu → mode → garage → circuit → loading → intro → race (a keyboard bot drives: accelerates, steers, drifts, uses items) → pause → settings →
  * resume → photo mode → finish → results → menu. Fails on console errors, dead ends or a car that does not move.
  */
@@ -21,7 +21,7 @@ const kill = setTimeout(() => { console.log('FAIL timeout'); browser.close().fin
 try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 } }); const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
-  await page.goto(`http://127.0.0.1:${port}/?seed=5${has('plain') ? '&plain=1' : ''}`); await page.waitForFunction(() => window.__ag?.ready, null, { timeout: 90000 });
+  await page.goto(`${val('url', `http://127.0.0.1:${port}/`)}?seed=5${has('plain') ? '&plain=1' : ''}`); await page.waitForFunction(() => window.__ag?.ready, null, { timeout: 90000 });
   const st = () => page.evaluate(() => { const a = window.__ag, r = a.race, c = r?.cars[r.playerIndex]; return { screen: a.app.screen, mode: r?.mode, phase: r?.phase, time: r?.time, len: r?.track.length, ...(c && { s: c.s, x: c.x, V: c.V, kmh: Math.round(c.speed * 3.6), rank: c.rank, lap: c.lap, item: c.item, drift: c.drift, charge: c.driftCharge, boost: c.boostTime, tiers: [...c.stat.tiers], walls: c.stat.wall, falls: c.stat.fall, items: c.stat.items, progress: c.progress, finished: c.finished }) }; });
   let shotN = 0; const shot = async (n) => { if (has('shots')) await page.screenshot({ path: join(out, `${String(shotN++).padStart(2, '0')}-${n}.png`) }); };
   const press = async (k, wait = 420) => { await page.keyboard.press(k); await page.waitForTimeout(wait); };
