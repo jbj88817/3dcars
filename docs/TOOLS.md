@@ -29,7 +29,7 @@ node tools/shot.mjs --track proving --s 900 --params "car=aurelle&livery=x&plain
 | Parameter | Meaning |
 | --- | --- |
 | `track=<id>` | load this track's race directly (`mode`, `car`, `livery`, `diff=cadet\|pro\|apex`, `laps`, `seed` refine it) |
-| `mode=single\|gp\|trial\|attract` | `attract` = AI race with cinematic cameras |
+| `mode=single\|gp\|trial\|attract\|versus` | `attract` = AI race with cinematic cameras; `versus` = two players, split screen (`car2`, `livery2` for the second) |
 | `skip=1` | no intro sweep, straight to the countdown |
 | `demo=1` | AI drives the player's car |
 | `cam=chase\|far\|hood\|cine\|top\|free:x,y,z,tx,ty,tz` | camera |

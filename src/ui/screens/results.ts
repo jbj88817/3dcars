@@ -60,6 +60,7 @@ ${foot([['ok', 'Select', 'ok']])}</section>`);
       cx.theme(def);
       r.ev.textContent = `${trackName(def)}, ${res.gp ? `round ${res.gp.round} of ${res.gp.rounds}` : MODE_NAME[res.mode]}, ${DIFF[app.setup.difficulty].name} class`;
       if (isTrial) r.big.innerHTML = `<span class="num rs-time">${fmtTime(me?.time)}</span>`;
+      else if (res.mode === 'versus' && me) r.big.innerHTML = `<span class="rs-dnf">${esc([...res.rows].sort((a, b) => a.rank - b.rank).find((x) => x.isPlayer)!.name)} wins</span>`;
       else r.big.innerHTML = me && finished(me.time) ? `<span class="rs-n">${me.rank}</span><sup>${ordinal(me.rank)}</sup>` : '<span class="rs-dnf">Not finished</span>';
       el.classList.toggle('is-trial', isTrial);
       const calls: string[] = [];

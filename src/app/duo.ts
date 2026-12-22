@@ -70,7 +70,7 @@ export class Duo {
     for (let i = 0; i < stage.visuals.length; i++) stage.visuals[i].group.visible = true;
   }
 
-  display(mph: boolean) { if (this.active) this.hud.update(this.race, mph); }
+  display(mph: boolean, seats: () => [string, string], racing: boolean) { this.hud.quiet(!racing); if (this.active && racing) this.hud.update(this.race, mph, this.race.time < 0 ? seats() : null); }
   dispose(quality: Quality) { this.show(false, quality); this.hud.dispose(); }
 }
 
@@ -80,7 +80,8 @@ const CSS = `
 .duo .half { position: absolute; overflow: hidden; } .duo.side .half { top: 0; bottom: 0; width: 50%; } .duo.side .half + .half { right: 0; }
 .duo.stack .half { left: 0; right: 0; height: 50%; } .duo.stack .half + .half { bottom: 0; }
 .duo .cut { position: absolute; background: var(--ink); } .duo.side .cut { left: calc(50% - 1.5px); top: 0; bottom: 0; width: 3px; } .duo.stack .cut { top: calc(50% - 1.5px); left: 0; right: 0; height: 3px; }
-.duo .shade { position: absolute; left: 0; right: 0; bottom: 0; height: 22rem; background: linear-gradient(to top, rgb(var(--ink-rgb) / .62), transparent); }
+.duo.quiet .half { display: none; }
+.duo .shade { position: absolute; inset: 0; background: linear-gradient(to top, rgb(var(--ink-rgb) / .62), transparent 22rem), linear-gradient(to bottom, rgb(var(--ink-rgb) / .5), transparent 14rem); }
 .duo .pos { position: absolute; left: 3.2rem; bottom: 2.6rem; display: flex; align-items: flex-start; font-family: var(--display); line-height: .82; } .duo .pos b { font-size: 12rem; letter-spacing: -.03em; } .duo .pos span { font-size: 3.4rem; margin-left: .6rem; }
 .duo .spd { position: absolute; right: 3.2rem; bottom: 2.6rem; text-align: right; line-height: .9; } .duo .spd b { font-size: 8.4rem; } .duo .spd span { display: block; font-size: 1.8rem; opacity: .82; margin-top: .4rem; }
 .duo .top { position: absolute; left: 3.2rem; right: 3.2rem; top: 2.8rem; display: flex; justify-content: space-between; align-items: baseline; text-shadow: 0 0 1.2rem rgb(var(--ink-rgb) / .7); } .duo .top b { font-size: 4.6rem; line-height: 1; } .duo .top .who { font: 400 2.4rem/1 var(--display); } .duo .top .lab { margin-right: .8rem; }
@@ -88,7 +89,7 @@ const CSS = `
 .duo .item .disc { border-radius: 50%; background: var(--c); color: var(--ink); } .duo .item.roll { opacity: .9; } .duo .item.roll::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: .5rem solid var(--paper); border-right-color: transparent; animation: duoSpin .45s linear infinite; } .duo .item .n { position: absolute; right: -2.2rem; bottom: 0; font-size: 3.4rem; }
 .duo .drift { position: absolute; left: 50%; bottom: 14rem; width: 21rem; margin-left: -10.5rem; height: 1rem; display: flex; gap: .4rem; opacity: 0; } .duo .drift.on { opacity: 1; } .duo .drift i { flex: 1; background: rgb(var(--ink-rgb) / .6); overflow: hidden; } .duo .drift i::after { content: ''; display: block; height: 100%; background: var(--t); transform-origin: left; transform: scaleX(var(--v, 0)); }
 .duo .drift i:nth-child(1) { --t: #5cc8ff; } .duo .drift i:nth-child(2) { --t: #ffb347; } .duo .drift i:nth-child(3) { --t: #ff4fa3; }
-.duo .say { position: absolute; left: 0; right: 0; top: 24%; text-align: center; font: 400 6.4rem/1 var(--display); text-shadow: 0 0 2rem rgb(var(--ink-rgb) / .8); } .duo .say small { display: block; font: 500 2.4rem/1.3 var(--text); margin-top: 1rem; }
+.duo .say { position: absolute; left: 0; right: 0; top: 24%; text-align: center; font: 400 6.4rem/1 var(--display); text-shadow: 0 0 2rem rgb(var(--ink-rgb) / .8); } .duo .say small { display: block; width: fit-content; margin: 1.6rem auto 0; padding: .9rem 1.8rem; font: 500 2.4rem/1.2 var(--text); background: rgb(var(--ink-rgb) / .78); text-shadow: none; } .duo .say small:empty { display: none; }
 .duo .warn { position: absolute; left: 50%; bottom: 16.4rem; transform: translateX(-50%); padding: .8rem 1.6rem; background: var(--danger); color: #fff; font: 600 2rem/1 var(--text); white-space: nowrap; opacity: 0; } .duo .warn.on { opacity: 1; }
 @keyframes duoSpin { to { transform: rotate(1turn); } }`;
 
@@ -106,12 +107,12 @@ class Half {
     const d = q('disc'), s = q('say'); this.c.disc = new Cell((v) => { d.innerHTML = v ? itemDisc(v as keyof typeof ITEMS) : ''; }); this.c.say = new Cell((v) => { s.innerHTML = v; });
     this.bars = [...q('drift').children].map((e) => new Cell((v) => { (e as HTMLElement).style.setProperty('--v', v); }));
   }
-  update(race: Race, c: Car, o: Car, mph: boolean) {
+  update(race: Race, c: Car, o: Car, mph: boolean, help: string) {
     const s = this.c; s.lap.set(`${clamp(c.lap, 1, race.laps)}/${race.laps}`); s.pos.set(c.rank); s.suf.set(ordinal(c.rank)); s.spd.set(Math.round(Math.abs(c.speed) * (mph ? 2.23694 : 3.6))); s.unit.set(mph ? 'mph' : 'km/h');
     const roll = c.itemRoll > 0; s.itemOn.set(roll ? 'on roll' : c.item ? 'on' : ''); s.disc.set(roll ? '' : c.item ?? ''); s.n.set(!roll && c.item && c.itemCount > 1 ? `×${c.itemCount}` : '');
     s.driftOn.set(c.drift ? 'on' : ''); if (c.drift) for (let i = 0; i < 3; i++) this.bars[i].set(Math.round(clamp(c.driftCharge - i, 0, 1) * 40) / 40);
     const t = race.time, gap = Math.round(Math.abs(c.progress - o.progress)); s.warnOn.set(c.threat > 0 && c.threat < 2.5 ? 'on' : ''); if (c.threat > 0) s.warn.set('Incoming');
-    s.say.set(c.finished ? `${c.rank}${ordinal(c.rank)}<small>${o.finished ? '' : 'Waiting for the other player'}</small>` : c.wrongWay ? 'Wrong way' : race.phase === 'countdown' && t > -3 ? String(Math.ceil(-t)) : t >= 0 && t < 1 ? 'Go' : c.lap === race.laps && race.laps > 1 && c.progress - (race.laps - 1) * race.track.length < 220 ? `Final lap<small>${gap < 9 ? 'Side by side' : `${gap} m ${c.progress > o.progress ? 'ahead of' : 'behind'} the other player`}</small>` : '');
+    s.say.set(c.finished ? `${c.rank}${ordinal(c.rank)}<small>${o.finished ? '' : 'Waiting for the other player'}</small>` : c.wrongWay ? 'Wrong way' : race.phase === 'countdown' ? `${Math.min(3, Math.ceil(-t))}<small>${help}</small>` : t >= 0 && t < 1 ? 'Go' : c.lap === race.laps && race.laps > 1 && c.progress - (race.laps - 1) * race.track.length < 220 ? `Final lap<small>${gap < 9 ? 'Side by side' : `${gap} m ${c.progress > o.progress ? 'ahead of' : 'behind'} the other player`}</small>` : '');
   }
 }
 class DuoHud {
@@ -123,7 +124,9 @@ class DuoHud {
     const ui = root.querySelector<HTMLElement>('.agp:not(.duo)'); if (ui) this.el.style.cssText = ui.style.cssText;
   }
   show(on: boolean) { this.el.classList.toggle('on', on); }
+  /** Behind a menu only the dividing line stays. */
+  quiet(v: boolean) { if (v !== this.hushed) { this.hushed = v; this.el.classList.toggle('quiet', v); } } private hushed = false;
   layout(side: boolean) { this.el.classList.toggle('side', side); this.el.classList.toggle('stack', !side); }
-  update(race: Race, mph: boolean) { const [a, b] = race.cars; this.halves[0].update(race, a, b, mph); this.halves[1].update(race, b, a, mph); }
+  update(race: Race, mph: boolean, help: [string, string] | null) { const [a, b] = race.cars; this.halves[0].update(race, a, b, mph, help?.[0] ?? ''); this.halves[1].update(race, b, a, mph, help?.[1] ?? ''); }
   dispose() { this.el.remove(); }
 }

@@ -126,9 +126,10 @@ export function modeView(cx: Ctx): View {
     ['single', 'One circuit, seven rivals, three laps.'],
     ['trial', 'You, the road and the ghost of your best run.'],
   ];
+  if (!matchMedia('(pointer: coarse)').matches) modes.push(['versus', 'Two players on one screen. Share the keyboard or plug in gamepads.']);
   const { el, r } = tpl(`<section class="scr mode"><i class="scrim bottom"></i>
 <h1 class="hd">Race</h1>
-<div class="md-cols">${modes.map(([id, t], i) => `<div class="md" data-r="m_${id}" style="--i:${i}"><i class="tr"></i><h2>${MODE_NAME[id]}</h2><p>${t}</p><div class="md-rec" data-r="rec_${id}"></div></div>`).join('')}</div>
+<div class="md-cols" style="--n:${modes.length}">${modes.map(([id, t], i) => `<div class="md" data-r="m_${id}" style="--i:${i}"><i class="tr"></i><h2>${MODE_NAME[id]}</h2><p>${t}</p><div class="md-rec" data-r="rec_${id}"></div></div>`).join('')}</div>
 <div class="md-diff" data-r="diff"><span class="lab">Speed class</span><div class="seg" data-r="seg">${DIFFS.map((d) => `<span data-d="${d}">${DIFF[d].name}</span>`).join('')}<i class="seg-h"></i></div><p data-r="dt"></p></div>
 ${foot([['ok', 'Choose car', 'ok'], ['leftright', 'Mode'], ['back', 'Back', 'back']])}</section>`);
   let mode: GameMode = 'gp';

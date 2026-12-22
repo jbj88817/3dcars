@@ -101,6 +101,12 @@ export class Input {
   }
   private remember(h: Hand, p: Gamepad) { if (h.prev.length !== p.buttons.length) h.prev = p.buttons.map((q) => q.pressed); else for (let i = 0; i < p.buttons.length; i++) h.prev[i] = p.buttons[i].pressed; }
 
+  /** How each of the two plays, for the countdown. */
+  seats(): [string, string] {
+    let n = 0; for (const g of navigator.getGamepads?.() ?? []) if (g?.connected) n++;
+    return n > 1 ? ['First gamepad', 'Second gamepad'] : n ? ['Keyboard', 'Gamepad'] : ['W A S D, drift Space, item E', 'Arrows, drift right Shift, item Enter'];
+  }
+
   /** Two players, once per frame while racing. */
   pollTwo(dt: number, one: DriverInput, two: DriverInput) {
     let p: Gamepad | null = null, q: Gamepad | null = null; for (const g of navigator.getGamepads?.() ?? []) if (g?.connected) { if (!p) p = g; else if (!q) q = g; }

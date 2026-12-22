@@ -3,7 +3,7 @@
  * Everything around the race that tools/e2e.mjs does not touch, headless:
  *   node tools/e2e-devices.mjs [--shots] [--only touch]
  * gamepad (menus, driving, dead zone, rumble, unplug → pause), touch driving on a phone-sized screen, blur → pause, quality and volume settings kept over a
- * reload, photo filter and capture, a time trial against its own ghost, a two-round Grand Prix with good and crashing track modules, a broken save, no WebGL.
+ * reload, two players on one screen, photo filter and capture, a time trial against its own ghost, a two-round Grand Prix with good and crashing track modules, a broken save, no WebGL.
  */
 import { createServer as net } from 'node:net';
 import { mkdirSync } from 'node:fs';
@@ -49,6 +49,25 @@ await step('gamepad', async () => {
   await p.evaluate(() => { window.__pad.axes[0] = 0.9; window.__btn(5, 1); }); ok(await until(p, () => window.__ag.race.cars[window.__ag.race.playerIndex].drift === 1, 800), 'shoulder button drifts'); await p.waitForTimeout(300); ok((await p.evaluate(() => window.__rumble.length)) > 0, `rumbles (${await p.evaluate(() => window.__rumble.length)} effects)`);
   await p.evaluate(() => { window.__pad.axes[0] = 0; window.__btn(5, 0); window.__on = false; const e = new Event('gamepaddisconnected'); e.gamepad = window.__pad; dispatchEvent(e); }); await p.waitForTimeout(400); ok((await screen(p)) === 'pause', 'unplugging pauses');
   await p.evaluate(() => { window.__on = true; }); await tap(1, 600); ok((await screen(p)) === 'race', 'plugged back in, B resumes'); clean(s.errors, 'gamepad'); await s.ctx.close();
+});
+
+await step('versus', async () => {
+  const s = await open('&seed=5'); await s.ready(); const p = s.page, key = async (k, w = 450) => { await p.keyboard.press(k); await p.waitForTimeout(w); }, cars = () => p.evaluate(() => window.__ag.race.cars.slice(0, 2).map((c) => ({ V: c.V, yaw: c.yaw, steer: c.input.steer, drift: c.input.drift, name: c.info.name, me: c.info.isPlayer, finished: c.finished, car: c.info.carId, paint: c.info.livery.id })));
+  const q0 = await p.evaluate(() => window.__ag.app.engine.quality), stars = await p.evaluate(() => JSON.stringify([window.__ag.app.save.bestLap, window.__ag.app.save.bestRank, window.__ag.app.save.stars]));
+  await key('Enter', 900); await key('Enter', 900); ok((await screen(p)) === 'mode', 'mode screen'); await pic(p, 'versus-mode'); for (let i = 0; i < 3; i++) await key('ArrowRight', 250); await key('Enter', 1500); await key('Enter', 1000); await key('Enter', 500);
+  ok(await until(p, () => window.__ag.app.screen === 'race', 60000) && (await p.evaluate(() => window.__ag.race.mode)) === 'versus', 'reached through the menus'); let c = await cars();
+  ok(c[0].me && c[1].me && c[0].car !== c[1].car && c[0].paint !== c[1].paint, `two people, different cars (${c.map((x) => `${x.name} ${x.car}/${x.paint}`).join(', ')})`); await p.waitForTimeout(900); await pic(p, 'versus-count');
+  await until(p, () => window.__ag.race.phase === 'racing', 15000); await p.keyboard.down('KeyW'); await p.waitForTimeout(1500); c = await cars(); ok(c[0].V > 25 && c[1].V < 5, `W drives only the first car (${c.map((x) => Math.round(x.V * 3.6)).join(' / ')} km/h)`);
+  await p.keyboard.down('ArrowUp'); await p.waitForTimeout(1200); await p.keyboard.down('ArrowLeft'); await p.keyboard.down('ShiftRight'); await p.keyboard.down('KeyD'); await p.waitForTimeout(150); c = await cars(); ok(c[1].V > 20 && c[1].steer < -0.3 && c[0].steer > 0.3 && c[1].drift && !c[0].drift, `both steer at the same time (${c.map((x) => x.steer.toFixed(2)).join(' / ')}), right Shift drifts only the second`);
+  await p.keyboard.up('ArrowLeft'); await p.keyboard.up('ShiftRight'); await p.keyboard.up('KeyD'); await p.waitForTimeout(500); await pic(p, 'versus-race');
+  await p.setViewportSize({ width: 800, height: 900 }); await p.waitForTimeout(500); await pic(p, 'versus-tall'); await p.setViewportSize({ width: 1280, height: 720 }); await p.waitForTimeout(200);
+  await key('Escape', 500); ok((await screen(p)) === 'pause', 'pause'); await pic(p, 'versus-pause'); await p.evaluate(() => window.__ag.app.go('photo')); await p.waitForTimeout(500); ok(await p.evaluate(() => !document.querySelector('.duo.on')), 'photo mode has the whole screen'); await key('Escape', 500); await p.evaluate(() => window.__ag.app.go('race')); await p.waitForTimeout(400); ok(await p.evaluate(() => !!document.querySelector('.duo.on')), 'back to two halves');
+  await p.keyboard.up('KeyW'); await p.keyboard.up('ArrowUp'); await p.evaluate(() => { const r = window.__ag.race; r.setAuto(0, true); r.setAuto(1, true); let n = 0; while (!r.cars[0].finished && !r.cars[1].finished && n++ < 120 * 400) r.step(); }); await p.waitForTimeout(300); await pic(p, 'versus-first');
+  ok((await screen(p)) === 'race', 'the race goes on for the one still driving'); await p.evaluate(() => { const r = window.__ag.race; let n = 0; while (!(r.cars[0].finished && r.cars[1].finished) && n++ < 120 * 60) r.step(); });
+  ok(await until(p, () => window.__ag.app.screen === 'results', 9000), 'results when both are home'); await p.waitForTimeout(2500); await pic(p, 'versus-results'); const end = await p.evaluate(() => ({ people: window.__ag.app.results.rows.filter((r) => r.isPlayer).map((r) => `${r.name} ${r.rank}`), q: window.__ag.app.engine.quality, stars: JSON.stringify([window.__ag.app.save.bestLap, window.__ag.app.save.bestRank, window.__ag.app.save.stars]), split: !!document.querySelector('.duo.on') }));
+  ok(end.people.length === 2 && !end.split && end.q === q0, `both in the table (${end.people.join(', ')}), full screen and quality back (${end.q})`); ok(end.stars === stars, 'no records or stars for a shared race');
+  await p.evaluate(() => window.__ag.app.restart()); await p.waitForTimeout(400); ok(await until(p, () => window.__ag.app.screen === 'race', 30000) && await p.evaluate(() => document.querySelectorAll('.duo').length === 1 && !!document.querySelector('.duo.on')), 'rematch'); await p.evaluate(() => window.__ag.app.quit()); await p.waitForTimeout(1500);
+  ok((await screen(p)) === 'menu' && await p.evaluate(() => !document.querySelector('.duo')), 'quit cleans up'); clean(s.errors, 'versus'); await s.ctx.close();
 });
 
 await step('touch', async () => {

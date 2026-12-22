@@ -316,6 +316,7 @@ export class App implements AppApi {
     this.loading = 1; this.audio.setRace(race); this.started = true; this.fx.fade = skipIntro ? 0 : 1; this.setScreen('race');
   }
   private endDuo() { const d = this.duo; if (!d) return; this.duo = null; this.input.split = false; d.dispose(this.quality); this.resize(); }
+  private seats = () => this.input.seats();
   /** Split only while both are racing; menus over the race keep it, photo mode and the results take the whole screen. */
   private splitView(on: boolean) { const d = this.duo; if (d && d.active !== on) { d.show(on, this.quality); this.resize(); } }
   private applyCamParam() {
@@ -446,7 +447,7 @@ export class App implements AppApi {
     else if (this.stage?.race && (this.started || this.race!.mode === 'attract' || this.screen === 'loading')) {
       const halted = this.screen === 'pause' || this.screen === 'photo' || this.screen === 'loading' || (this.screen === 'settings' && this.inRace);
       this.world(halted ? 0 : this.screen === 'race' ? dt * this.timeScale(real) : dt, true, real); this.fade(real, this.screen === 'loading' ? 1 : 0); 
-      if (this.duo?.active) { this.duo.display(this.save.settings.units === 'mph'); this.duo.draw(this.stage.rig.state.camera, this.fx, halted ? 0 : dt, this.time); } else this.draw(this.stage.rig.state.camera, halted ? 0 : dt);
+      if (this.duo?.active) { this.duo.display(this.save.settings.units === 'mph', this.seats, this.screen === 'race'); this.duo.draw(this.stage.rig.state.camera, this.fx, halted ? 0 : dt, this.time); } else this.draw(this.stage.rig.state.camera, halted ? 0 : dt);
     }
     if (cam) this.audio.update(real, cam);
   }
@@ -472,7 +473,7 @@ export class App implements AppApi {
     if (!this.params.cam && race.mode !== 'attract' && this.results) { this.focusT -= dt; if (this.focusT <= 0) { this.focusT = 11 + (race.steps % 7); const near = race.order[(race.steps >> 3) % Math.min(5, race.cars.length)]; if (near !== this.focusCar) { this.focusCar = near; rig.snap(); stage.trackCars(near); } } }
     if (race.mode === 'attract' && race.cars[race.order[0]].progress > race.laps * race.track.length && !this.relaunching) { this.relaunching = true; this.fx.fade = 1; void this.attract(stage.def.id).finally(() => { this.relaunching = false; }); }
     this.view.update(dt, race.cars, stage.visuals, this.focusCar, rig.state.camera, rig.mode);
-    stage.updateVisuals(dt, this.time, this.focusCar, rig.state.camera, this.fx, false); this.view.hide(stage.visuals); this.ghostCar?.update(dt, this.time, rig.state.camera);
+    stage.updateVisuals(dt, this.time, this.focusCar, rig.state.camera, this.fx, false); this.director?.light(race); this.view.hide(stage.visuals); this.ghostCar?.update(dt, this.time, rig.state.camera);
     // frame effects
     const fx = this.fx, st = this.save.settings; fx.speedFx = rig.state.speedFx; fx.boost += ((race.mode === 'attract' ? 0 : me.boostVis) - fx.boost) * damp(10, dt);
     fx.flash *= Math.exp(-real * 9); fx.glitch = Math.max(me.empTime > 0 && race.mode !== 'attract' ? 0.35 * (st.reduceFlash ? 0.3 : 1) : 0, fx.glitch * Math.exp(-real * 3.5)); fx.focus = rig.state.focus;

@@ -41,7 +41,7 @@
 .mn-me p { margin: .8rem 0 1.4rem; font-size: 1.8rem; }
 
 /* ───────── mode ───────── */
-.md-cols { position: absolute; left: var(--mx); right: var(--mx); bottom: 14.6rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4rem; }
+.md-cols { position: absolute; left: var(--mx); right: var(--mx); bottom: 14.6rem; display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 4rem; }
 .md { position: relative; padding: 2.2rem 2rem 0 0; }
 .md::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: currentColor; opacity: .5; }
 .md > .tr { left: 0; top: -.6rem; bottom: auto; right: 0; }

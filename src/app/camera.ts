@@ -108,9 +108,10 @@ export class CameraRig {
     // lean into corners a touch
     this.latSm += ((c.latG / c.p.lat) - this.latSm) * damp(4, dt);
     cam.rotateZ(-this.latSm * 0.022 * flip);
-    const fovT = set.fov + 10 * k * k * k + this.boostPull * 9 + (far ? -3 : 0) - c.slipstream * 2.5;
+    const narrow = clamp((1.5 - cam.aspect) / 0.6, 0, 1); // half a split screen, a phone held upright: a wider lens and the car nearer the middle
+    const fovT = set.fov + 10 * k * k * k + this.boostPull * 9 + (far ? -3 : 0) - c.slipstream * 2.5 + narrow * 6;
     this.fov = fresh ? fovT : this.fov + (fovT - this.fov) * damp(5, dt); cam.fov = this.fov + this.punchX * 5;
-    this.frame(c, far ? -0.2 : -0.24, far ? -0.42 : -0.46, 0.3);
+    this.frame(c, far ? -0.2 : -0.24, far ? -0.42 : -0.46, 0.3 - narrow * 0.14);
     this.shake(c, k, set.shake, 1);
   }
 
