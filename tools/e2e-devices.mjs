@@ -3,7 +3,8 @@
  * Everything around the race that tools/e2e.mjs does not touch, headless:
  *   node tools/e2e-devices.mjs [--shots] [--only touch]
  * gamepad (menus, driving, dead zone, rumble, unplug → pause), touch driving on a phone-sized screen, blur → pause, quality and volume settings kept over a
- * reload, two players on one screen, photo filter and capture, a time trial against its own ghost, a two-round Grand Prix with good and crashing track modules, a broken save, no WebGL.
+ * reload, two players on one screen, photo filter and capture, a time trial against its own ghost, a two-round Grand Prix with good and crashing track modules, a whole four-round championship with
+ * the same eight names from the first grid to the podium, an old save, a broken save, no WebGL.
  */
 import { createServer as net } from 'node:net';
 import { mkdirSync } from 'node:fs';
@@ -16,7 +17,7 @@ const { createServer } = await import('vite');
 const server = await createServer({ root: ROOT, logLevel: 'silent', server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null } }); await server.listen();
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
 let failed = 0; const ok = (c, m) => { if (c) console.log('ok  ', m); else { failed++; console.log('FAIL', m); } };
-const kill = setTimeout(() => { console.log('FAIL timeout'); browser.close().finally(() => process.exit(1)); }, 420000);
+const kill = setTimeout(() => { console.log('FAIL timeout'); browser.close().finally(() => process.exit(1)); }, 600000);
 const url = (q = '&seed=5') => `http://127.0.0.1:${port}/?${q.slice(1)}`; // any automation parameter (seed, skip, …) turns auto-pause off
 const open = async (q, opt = {}, before) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...opt }), page = await ctx.newPage(), errors = [];
@@ -133,6 +134,29 @@ await step('two-round grand prix', async () => {
   ok(await until(p, () => window.__ag.app.screen === 'podium', 10000), 'podium after the last round'); await p.waitForTimeout(1500); await pic(p, 'gp-podium');
   const e = await p.evaluate(() => window.__env); ok(e.built === 1 && e.updates > 10 && e.disposed === 1, `environment built once, updated, disposed once (${JSON.stringify(e)})`);
   const rest = s.errors.filter((t) => !/broken environment/.test(t)); clean(rest, 'grand prix');
+});
+
+await step('championship names', async () => {
+  // the real circuits, all four rounds and every lap driven by the sim (the player's car on autopilot, fast forward): who starts the first race must be who stands on the podium
+  const s = await open('&seed=11&q=low'); await s.ready(); const p = s.page; await p.waitForTimeout(500);
+  await p.evaluate(() => { const a = window.__ag.app; void a.startRace({ ...a.setup, mode: 'gp', difficulty: 'pro' }); }); let first = ''; const order = [], points = {};
+  for (let round = 1; round <= 4; round++) {
+    await until(p, () => window.__ag.app.screen === 'race', 90000);
+    const g = await p.evaluate(() => { const r = window.__ag.race; return { track: r.track.def.id, laps: r.laps, names: r.cars.map((c) => c.info.name), who: r.cars.map((c) => `${c.info.name}/${c.info.code}/${c.spec.id}/${c.info.livery.id}`).join(' ') }; });
+    order.push(g.track); first ||= g.who; ok(new Set(g.names).size === 8 && g.who === first, `round ${round} on ${g.track}: ${round === 1 ? g.names.join(', ') : 'the same eight, same cars and paints'}`); await pic(p, `cup-grid${round}`);
+    const laps = await p.evaluate(async () => { const r = window.__ag.race, i = r.playerIndex; r.setAuto(i, true); let n = 0; while (!r.cars.every((c) => c.finished) && n++ < 400) { for (let k = 0; k < 120; k++) r.step(); await new Promise((f) => setTimeout(f)); } return r.cars[i].lapTimes.length; });
+    ok(await until(p, () => window.__ag.app.screen === 'results', 30000), `round ${round}: ${laps} laps driven, results`); const q = await p.evaluate(() => { const v = window.__ag.app.results; return { gp: v.gp, rows: v.rows.map((w) => ({ name: w.name, points: w.points, total: w.total })) }; });
+    for (const w of q.rows) points[w.name] = (points[w.name] ?? 0) + w.points; ok(new Set(q.rows.map((w) => w.name)).size === 8 && q.rows.every((w) => g.names.includes(w.name) && w.total === points[w.name]), `round ${round} table: same eight names, totals add up (${q.rows.slice(0, 3).map((w) => `${w.name} ${w.total}`).join(', ')})`);
+    await p.waitForTimeout(2600); await p.keyboard.press('Enter'); await p.waitForTimeout(1400); await pic(p, `cup-standings${round}`);
+    const text = await p.evaluate(() => document.body.innerText.toLowerCase()); ok(g.names.filter((n) => text.includes(n.toLowerCase())).length === 8, `round ${round} standings show all eight`); await p.keyboard.press('Enter');
+  }
+  ok(await until(p, () => window.__ag.app.screen === 'podium', 15000), 'podium'); await p.waitForTimeout(5000); await pic(p, 'cup-podium');
+  const best = Object.entries(points).sort((a, b) => b[1] - a[1]).slice(0, 3), text = await p.evaluate(() => document.body.innerText.toLowerCase()); ok(best.every(([n]) => text.includes(n.toLowerCase())), `on the podium: ${best.map(([n, v]) => `${n} ${v}`).join(', ')}`); ok(new Set(order).size === 4, `four different circuits (${order.join(', ')})`); clean(s.errors, 'championship'); await s.ctx.close();
+});
+
+await step('old save', async () => {
+  const s = await open('&seed=5', {}, () => { if (sessionStorage.getItem('put')) return; sessionStorage.setItem('put', '1'); localStorage.setItem('afterglow.save', JSON.stringify({ version: 2, stars: 9, bestLap: { 'meridian:pro': 60 }, bestTotal: { 'meridian:pro': 180 }, bestRank: { 'meridian:pro': 2 }, medals: { 'meridian:pro': 3 }, settings: { fov: 80 } })); localStorage.setItem('afterglow.ghost.meridian:pro', '{}'); });
+  await s.ready(); const v = await s.page.evaluate(() => ({ ...window.__ag.app.save, ghost: localStorage.getItem('afterglow.ghost.meridian:pro') })); ok(!Object.keys(v.bestTotal).length && !Object.keys(v.bestLap).length && v.ghost === null, 'times and ghosts from older circuits and rules are dropped'); ok(v.stars === 9 && v.medals['meridian:pro'] === 3 && v.bestRank['meridian:pro'] === 2 && v.settings.fov === 80, 'stars, medals, places and settings stay'); clean(s.errors, 'old save'); await s.ctx.close();
 });
 
 await step('broken save and no WebGL', async () => {
