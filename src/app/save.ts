@@ -2,7 +2,8 @@
 import type { SaveData, Settings } from '../core/types';
 import type { GhostData } from '../sim/ghost';
 
-const KEY = 'afterglow.save', GHOST = 'afterglow.ghost.', VERSION = 2;
+/** Raise `TIMES` whenever a circuit's length or the handling changes: best times and ghosts from before cannot be compared. Medals, ranks and stars stay earned. */
+const TIMES = 3, KEY = 'afterglow.save', GHOST = `afterglow.ghost${TIMES}.`, OLD_GHOST = /^afterglow\.ghost(\d*)\./, VERSION = 3;
 
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'auto', renderScale: 1, motionBlur: 0.6, cameraShake: 0.7, fov: 62, master: 0.8, music: 0.7, sfx: 0.9,
@@ -29,7 +30,7 @@ function migrate(raw: unknown): SaveData {
   const kb = r.settings?.keys; if (kb && typeof kb === 'object' && !Array.isArray(kb)) d.settings.keys = kb; // checked key by key when it is read, see Bindings in input.ts
   if (!['auto', 'low', 'medium', 'high', 'ultra'].includes(d.settings.quality)) d.settings.quality = 'auto';
   if (typeof r.stars === 'number') d.stars = Math.max(0, r.stars);
-  d.bestRank = rec(r.bestRank); d.bestLap = rec(r.bestLap); d.bestTotal = rec(r.bestTotal);
+  d.bestRank = rec(r.bestRank); if ((r.version ?? 0) >= TIMES) { d.bestLap = rec(r.bestLap); d.bestTotal = rec(r.bestTotal); }
   d.medals = rec(r.medals) as SaveData['medals']; d.cups = rec(r.cups) as SaveData['cups'];
   if (typeof r.lastCar === 'string') d.lastCar = r.lastCar;
   if (typeof r.lastLivery === 'string') d.lastLivery = r.lastLivery;
@@ -38,6 +39,7 @@ function migrate(raw: unknown): SaveData {
 }
 
 export function loadSave(): SaveData {
+  try { for (const k of Object.keys(localStorage)) { const m = OLD_GHOST.exec(k); if (m && +(m[1] || 0) !== TIMES) localStorage.removeItem(k); } } catch { /* no storage */ }
   try { const s = localStorage.getItem(KEY); return s ? migrate(JSON.parse(s)) : fresh(); } catch { return fresh(); }
 }
 export function writeSave(d: SaveData): void {

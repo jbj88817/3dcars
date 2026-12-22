@@ -70,6 +70,8 @@ export const FEEL = {
   nearGap: 0.95, nearSpeed: 4.5, nearKick: 3.5, nearTime: 0.45,
   // air
   airLat: 15, airGuide: 0.75, stick: 9,
+  /** Half-pipes and the outside of pipes hold a car at least this hard, m/s²: nobody floats off the inner wall for seconds. */
+  pipeHold: 13,
   // walls
   wallBounce: 0.22, wallLoss: 0.5, wallScrape: 9,
   /** `grind` (0..1) grows with every knock and every second along the wall and fades away from it. Up to `grindFree` it costs nothing extra: a brush is forgiven, leaning on the barrier is not. */

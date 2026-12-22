@@ -80,6 +80,16 @@ export function runSolo(def: TrackDef, difficulty: Difficulty, cfg: { drift: num
   return { time: c.finishTime, laps: c.lapTimes, walls: c.stat.wall, falls: c.stat.fall, tiers: c.stat.tiers, drift: c.stat.drift, pads: c.stat.pads, ghostBytes: g.d.length, ghostEnd: gh?.progressAt(c.finishTime), length: track.length };
 }
 
+/** One flying lap without drifting, per 100 m: seconds, mean speed, share of time braking and lifting, mean place across the road, line speed. AI against person, to find corners one of them drives badly. */
+export function profile(def: TrackDef, spec: CarSpec, who: 'ai' | 'human', drift = false, difficulty: Difficulty = 'pro') {
+  const track = getTrack(def), race = createRace({ track, bus: createBus(), mode: 'trial', difficulty, laps: 3, entries: entries([spec], 1), seed: 1 }), c = race.cars[0], d = race.drivers[0], L = track.length;
+  race.setAuto(0, who === 'ai'); d.cfg.drift = drift ? 1 : 0; d.cfg.pace = 1; d.cfg.wobble = 0; d.who = { ...d.who, side: 0, precision: 1, mistakes: 0.01 }; d.nextMistake = 1e9; d.off = d.offT = 0;
+  const h = createHuman(race, 0, { ...HUMANS.expert, drift }, 1), bins = Array.from({ length: Math.ceil(L / 100) }, (_, i) => { const l = track.line(i * 100 + 50, 999); return { t: 0, v: 0, b: 0, l: 0, x: 0, n: 0, lv: l.speed, k: track.kappaAt(i * 100 + 50), wall: 0 }; }); let k = 0;
+  for (; k < 120 * 400 && !race.allDone; k++) { if (who === 'human' && !(k & 1)) h.frame(); race.step(); if (c.progress > L && c.progress < 3 * L) { const b = bins[Math.min(bins.length - 1, Math.floor((((c.s % L) + L) % L) / 100))]; b.t += STEP / 2; b.v += c.V; b.b += c.input.brake; b.l += 1 - c.input.throttle; b.x += c.x; b.n++; if (c.wallT < 0.02) b.wall++; } }
+  for (const b of bins) if (b.n) { b.v /= b.n; b.b /= b.n; b.l /= b.n; b.x /= b.n; }
+  return bins;
+}
+
 export interface Sample { t: number; s: number; x: number; h: number; V: number; yaw: number; beta: number; phi: number; omega: number; drift: number; charge: number; roll: number; pitch: number; boost: number; latG: number; grounded: boolean }
 /** Scripted inputs on a given stretch of road: `f(t)` returns the controls. */
 export function trace(track: TrackRuntimeEx, spec: CarSpec, difficulty: Difficulty, s0: number, v0: number, x0: number, T: number, f: (t: number, c: Car, r: Race) => { throttle?: number; brake?: number; steer?: number; drift?: boolean }): Sample[] {
@@ -134,4 +144,10 @@ export function hitCost(def: TrackDef, difficulty: Difficulty, spec: CarSpec, it
   };
   const a = run(false), b = run(true), k = 120 * 9, target = b.at[k]; let j = 0; while (j < a.at.length && a.at[j] < target) j++;
   return { lost: (k - j) * STEP, low: b.low };
+}
+
+/** One car alone on autopilot, flawless: for looking at how the AI takes a corner. */
+export function raceFor(def: TrackDef, spec: CarSpec, difficulty: Difficulty = 'pro') {
+  const race = createRace({ track: getTrack(def), bus: createBus(), mode: 'trial', difficulty, laps: 3, entries: entries([spec], 1), seed: 1 }), d = race.drivers[0]; race.setAuto(0, true);
+  d.cfg.drift = 0; d.cfg.pace = 1; d.cfg.wobble = 0; d.who = { ...d.who, side: 0, precision: 1, mistakes: 0.01 }; d.nextMistake = 1e9; d.off = d.offT = 0; return race;
 }

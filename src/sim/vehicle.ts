@@ -138,6 +138,8 @@ export function startRespawn(w: World, c: Car) {
   w.bus.emit('respawn', { car: c.info.id });
 }
 const RESPAWN = 1.9;
+/** Roads bent more than this across (1/m) count as pipes. */
+const PIPE = 0.008;
 /** Fades the speed from `hitKeep` to `hitEnd` over the spin. */
 const STUN_DRAG = Math.log(FEEL.hitKeep / FEEL.hitEnd) / FEEL.hitTime;
 
@@ -149,7 +151,8 @@ export function lateralLimit(track: TrackRuntimeEx, c: Car): number {
   track.frameAt(c.s, F);
   const grav = F.flags & TrackFlag.Grav, a = F.curl * c.x, px = F.pitch * Math.cos(a) - F.kappa * Math.sin(a);
   const ny = F.u.y * Math.cos(a) - F.r.y * Math.sin(a);
-  return c.p.lat * aero(c) * gripScale((grav ? GRAVITY * 1.4 : GRAVITY * ny) + c.V * c.V * Math.max(grav ? 0 : -9, px));
+  const load = (grav ? GRAVITY * 1.4 : GRAVITY * ny) + c.V * c.V * Math.max(grav ? 0 : -9, px);
+  return c.p.lat * aero(c) * gripScale(!grav && Math.abs(F.curl) > PIPE ? Math.max(load, FEEL.pipeHold) : load);
 }
 
 /** Path bend of a drift for a steer value measured into the corner (-1 wide .. 1 tight), × lateral limit. */
@@ -191,7 +194,8 @@ export function stepCar(w: World, c: Car, dt: number) {
   const V = c.V, aV = Math.abs(V);
   let phi = c.yaw - c.beta;                       // velocity direction against the tangent
   const sDot = (V * Math.cos(phi)) / metric;
-  const load = gN + V * V * (grav ? Math.max(0, px) : px) / metric;
+  const pipe = !grav && Math.abs(F.curl) > PIPE && !(flags & TrackFlag.Gap);
+  let load = gN + V * V * (grav ? Math.max(0, px) : px) / metric; if (pipe) load = Math.max(load, FEEL.pipeHold);
   const grip = gripScale(load);
   const latMax = p.lat * grip * aero(c);
   const onGround = c.grounded || c.hopT > 0;
@@ -315,6 +319,7 @@ export function stepCar(w: World, c: Car, dt: number) {
   let an = -gN - (V * V * cp * cp * px) / metric;
   if (grav) an = -GRAVITY * 1.4 - V * V * Math.abs(px);
   else if (c.grounded && c.hopT === 0) an -= FEEL.stick;
+  if (pipe) an = Math.min(an, -FEEL.pipeHold);
   if (c.hopT > 0) an = -FEEL.hopG;
   c.vh += an * dt; c.h += c.vh * dt;
   const wasGrounded = c.grounded;
