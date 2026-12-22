@@ -103,7 +103,7 @@ export function populate(w: World, kit: Kit) {
   const ribs = (s0: number, n: number, sd: number, step = 7.5) => { for (let i = 0; i < n; i++) { const q = i / Math.max(1, n - 1); taken.push([s0 + i * step, sd, 4.5, 7]); prop.put('fin', w.side(s0 + i * step, sd, 1.15, -0.1, { scale: 0.86 + 0.34 * Math.sin(Math.PI * (0.15 + 0.7 * q)) }), WHITE(0.5), 62, 620); } };
   const sails = (s0: number, n: number, sd: number, k = 0) => { for (let i = 0; i < n; i++) { taken.push([s0 + i * 13, sd, 11, 10]); prop.put('shade', w.side(s0 + i * 13, sd, 1.15, -0.1), tint(SAILS[(i + k) % 4], R() * 0.99), 60, 900); } };
   const run = (a: number, b: number, k0 = 0, gap = 26) => { let s = a, k = k0; while (s < b - 30) { const sd = sunSd(s); if (k % 3 === 2) { sails(s + 6, 3, sd, k); s += 39 + gap; } else { const n = Math.min(7, Math.floor((b - s) / 7.5)); ribs(s, n, sd); s += n * 7.5 + gap; } k++; } };
-  run(S('t1x', 84), S('e1', 0), 0); run(S('e1', 40), S('helixIn', -20), 1); run(S('helixIn', 24), S('helixIn', 210), 0); run(S('helixIn', 330), S('helixOut', 40), 2, 30); run(S('crest', 84), S('crest', 160), 0, 20); run(S('run', -76), S('jump.lip', -110), 2, 20);
+  run(S('t1x', 84), S('e1', 0), 0); run(S('e1', 40), S('helixIn', -20), 1); run(S('helixIn', 24), S('helixIn', 210), 0); run(S('helixIn', 330), S('helixIn', 386), 0); run(S('helixIn', 405), S('helixOut', 40), 3, 30); run(S('crest', 84), S('crest', 160), 0, 20); run(S('run', -76), S('jump.lip', -110), 2, 20);
   for (const [s, sd] of PODS(S)) big.put('pod', w.side(s, sd, 0.75, 0.1), WHITE(0.5), 60, 1100);
 
   // ───────── C. viaduct esses between the sail towers ─────────
