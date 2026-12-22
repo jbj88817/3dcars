@@ -25,7 +25,7 @@ export class CameraRig {
   private f: TrackFrame; private yaw = 0; private x = 0; private hh = 0; private dist = 8; private fov = 62; private up = new THREE.Vector3(0, 1, 0);
   private trauma = 0; private dip = 0; private dipV = 0; private t = 0; private fresh = true; private lastS = 0; private lastX = 0; private back = 0;
   private shot: Shot | null = null; private rng = createRng(7); private look = new THREE.Vector3(); private probe = new THREE.Vector3(); private finishT = 0; private boostPull = 0; private fyaw = 0; private fpitch = 0; private heroes: number[] = [];
-  private latSm = 0; private punchX = 0; private punchV = 0;
+  private latSm = 0; private punchX = 0; private punchV = 0; private fallT = 0; private fallSide = 1;
 
   constructor(private track: TrackRuntimeEx, seed = 7) {
     this.f = track.makeFrame(); this.rng = createRng(seed);
@@ -49,13 +49,15 @@ export class CameraRig {
     this.t += dt;
     if (Math.abs(this.track.delta(this.lastS, v.s)) > 60 + Math.abs(v.V) * dt * 2) this.fresh = true;
     this.lastS = v.s;
+    const drop = c.falling && c.respawnStage !== 2 && (this.mode === 'chase' || this.mode === 'far' || this.mode === 'hood');
+    if (!drop && this.fallT > 0) { this.fallT = 0; this.fresh = true; } // the rescue drone has the car: cut, do not fly there
     const k = clamp01(v.V / top);
     this.trauma = Math.max(0, this.trauma - dt * 1.7);
     this.dipV += (-this.dip * 150 - this.dipV * 15) * dt; this.dip += this.dipV * dt;
     this.punchV += (-this.punchX * 85 - this.punchV * 12) * dt; this.punchX = clamp(this.punchX + this.punchV * dt, -0.6, 1.4);
     this.state.focus.copy(c.pos).addScaledVector(n.set(0, 1, 0).applyQuaternion(c.quat), 0.5);
     let fx = smoothstep(0.55, 1.1, v.V / top) * 0.75 + c.boostVis * 0.35 + c.slipstream * 0.12;
-    switch (this.mode) {
+    if (drop) { this.fall(dt, c); fx = 0; } else switch (this.mode) {
       case 'chase': case 'far': this.chase(dt, c, k, set); break;
       case 'hood': this.hood(dt, c, k, set); break;
       case 'cine': this.cine(dt, race, c); fx *= 0.45; break;
@@ -111,30 +113,46 @@ export class CameraRig {
     const narrow = clamp((1.5 - cam.aspect) / 0.6, 0, 1); // half a split screen, a phone held upright: a wider lens and the car nearer the middle
     const fovT = set.fov + 10 * k * k * k + this.boostPull * 9 + (far ? -3 : 0) - c.slipstream * 2.5 + narrow * 6;
     this.fov = fresh ? fovT : this.fov + (fovT - this.fov) * damp(5, dt); cam.fov = this.fov + this.punchX * 5;
-    this.frame(c, far ? -0.2 : -0.24, far ? -0.42 : -0.46, 0.3 - narrow * 0.14);
+    this.frame(c, far ? -0.2 : -0.24, far ? -0.42 : -0.46, 0.3 - narrow * 0.14, 0.47 + narrow * 0.3);
     this.shake(c, k, set.shake, 1);
   }
 
   /**
    * Composition: whatever the road does, the middle of the car stays between `hi` and `lo` (-1 = bottom edge, 1 = top edge) and within
    * ±`side` of the centre. Inside that window the aim is free to look into corners and up loops; towards the edges it is eased, not clipped.
+   * However far the tail hangs out in a drift, the whole body stays within ±`body`: the speedometer and the position number live outside of that.
    */
-  private frame(c: Car, hi: number, lo: number, side: number) {
+  private frame(c: Car, hi: number, lo: number, side: number, body: number) {
     const cam = this.state.camera, th = Math.tan(THREE.MathUtils.degToRad(cam.fov * 0.5)), tw = th * cam.aspect;
     b.copy(c.pos).addScaledVector(n.set(0, 1, 0).applyQuaternion(c.trick ? cam.quaternion : c.quat), c.spec.size[1] * 0.5).sub(cam.position).applyQuaternion(q.copy(cam.quaternion).invert());
     const z = Math.max(0.5, -b.z), y = b.y / z / th, x = b.x / z / tw, mid = (hi + lo) / 2, half = (hi - lo) / 2;
-    const ty = mid + half * Math.tanh((y - mid) / half), tx = side * Math.tanh(x / side);
+    const ty = mid + half * Math.tanh((y - mid) / half); let tx = side * Math.tanh(x / side);
     let up1 = Math.atan(y * th) - Math.atan(ty * th);
     // tight loops bring tall cars close: the bottom of the near end keeps clear of the lower edge too
     b.set(0, 0, (this.back ? -0.5 : 0.5) * c.spec.size[2]).applyQuaternion(c.quat).add(c.pos).sub(cam.position).applyQuaternion(q);
     const low = Math.abs(n.set(1, 0, 0).applyQuaternion(c.quat).applyQuaternion(q).y) * c.spec.size[0] * 0.5; // the lower corner when car and camera roll differently
     const e1 = Math.atan(-0.93 * th) - (Math.atan((b.y - low) / Math.max(0.5, -b.z)) - up1); up1 -= 0.5 * (e1 + Math.sqrt(e1 * e1 + 4e-5));
+    let l = 0, rr = 0; for (let i = 0; i < 4; i++) { b.set((i & 1 ? 0.5 : -0.5) * c.spec.size[0], 0.3, (i & 2 ? 0.5 : -0.5) * c.spec.size[2]).applyQuaternion(c.quat).add(c.pos).sub(cam.position).applyQuaternion(q); const o = b.x / Math.max(0.5, -b.z) / tw - x; l = Math.max(l, -o); rr = Math.max(rr, o); }
+    const over = tx + rr - body, under = -tx + l - body; tx += 0.5 * (under + Math.sqrt(under * under + 4e-4) - over - Math.sqrt(over * over + 4e-4));
     cam.rotateX(up1); cam.rotateY(Math.atan(tx * tw) - Math.atan(x * tw));
+  }
+
+  /** Off the road: the camera follows a little way out, stays up at road height and watches the car drop. */
+  private fall(dt: number, c: Car) {
+    const { track } = this, cam = this.state.camera, v = c.view;
+    if (this.fallT === 0) { this.look.copy(cam.position).add(a.set(0, 0, -12).applyQuaternion(cam.quaternion)); this.fallSide = Math.sign(v.x) || 1; }
+    this.fallT += dt;
+    // behind the car and well above it, higher than the signs along the edge: nothing between the lens and the car
+    const w = track.widthAt(v.s) / 2, wide = Math.abs(v.x) > w * 0.7;
+    track.toWorld(v.s - 8, wide ? v.x - this.fallSide * 3.5 : this.x * 0.5, 3.2 + 3.2 * smoothstep(0, 0.2, this.fallT) + 0.45 * Math.min(0, v.h), a, n);
+    cam.position.lerp(a, damp(9, dt)); if (cam.position.distanceToSquared(a) > 900) cam.position.copy(a);
+    this.look.lerp(c.pos, damp(14, dt)); this.up.lerp(UP, damp(4, dt)).normalize(); cam.up.copy(this.up); cam.lookAt(this.look);
+    cam.fov += (46 - cam.fov) * damp(4, dt); this.fov = cam.fov;
   }
 
   private shake(c: Car, k: number, amount: number, scale: number) {
     const cam = this.state.camera, tr = this.trauma * this.trauma;
-    const rough = (c.grounded ? smoothstep(0.75, 1.15, c.view.V / c.p.top) * 0.0016 : 0) + this.boostPull * 0.0022 + (c.wallT < 0.12 ? 0.004 : 0) + c.slipstream * 0.0016;
+    const rough = (c.grounded ? smoothstep(0.75, 1.15, c.view.V / c.p.top) * 0.0016 : 0) + this.boostPull * 0.0022 + (c.wallT < 0.12 ? 0.004 + 0.014 * c.grind : 0) + c.slipstream * 0.0016;
     const s = amount * scale; if (s <= 0) return;
     cam.rotateX((this.noise(1, 38) * rough + this.noise(2, 24) * tr * 0.045) * s); cam.rotateY((this.noise(3, 33) * rough + this.noise(4, 21) * tr * 0.045) * s); cam.rotateZ((this.noise(5, 29) * rough * 0.7 + this.noise(6, 19) * tr * 0.06) * s);
     void k;

@@ -133,11 +133,14 @@ export function spinOut(w: World, c: Car, time: number, keep: number): boolean {
 export function startRespawn(w: World, c: Car) {
   if (c.respawnTime > 0) return;
   endDrift(w, c, false);
-  c.respawnTime = RESPAWN; c.respawnStage = 1; c.stat.fall++; c.boostTime = 0; c.boostKind = null; c.boostMul = 1; c.stunTime = 0; c.spin = 0; c.trick = 0; c.trickAngle = 0; c.lead = 0;
+  c.respawnTime = c.h < -0.4 ? RESPAWN : DRONE + 0.02; c.respawnStage = 1; // called for help on the road: no fall to watch
+  c.stat.fall++; c.boostTime = 0; c.boostKind = null; c.boostMul = 1; c.stunTime = 0; c.spin = 0; c.trick = 0; c.trickAngle = 0; c.lead = 0;
   c.photons = Math.max(0, c.photons - 2);
   w.bus.emit('respawn', { car: c.info.id });
 }
 const RESPAWN = 1.9;
+/** The part of it in which the drone sets the car down. */
+export const DRONE = 1.25;
 /** Roads bent more than this across (1/m) count as pipes. */
 const PIPE = 0.008;
 /** Fades the speed from `hitKeep` to `hitEnd` over the spin. */
@@ -428,7 +431,7 @@ function stepRespawn(w: World, c: Car, dt: number) {
   if (c.respawnStage === 1) {
     c.vh -= GRAVITY * dt; c.h += c.vh * dt; c.V *= 1 - 1.2 * dt;
     const d = ((c.V * Math.cos(c.yaw)) / 1) * dt; c.s = track.wrap(c.s + d); c.progress += d;
-    if (t < 1.25) {
+    if (t < DRONE) {
       // the drone drops the car on solid road; a missed jump continues behind the gap
       c.respawnStage = 2;
       let s = c.safeS;
@@ -439,7 +442,7 @@ function stepRespawn(w: World, c: Car, dt: number) {
       snap(c);
     }
   } else {
-    const u = clamp01(t / 1.25);
+    const u = clamp01(t / DRONE);
     c.h = track.rampHeight(c.s, c.x) + 0.9 * clamp01(u * 5) + 3.6 * u * u; c.grounded = false; c.heave = 0; c.pitch = 0; c.roll = 0;
     c.airPitch = 0; c.surfPitch = 0;
     c.gravLock = 1;

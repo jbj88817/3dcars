@@ -9,6 +9,7 @@ import { createRecorder, loadGhost, type GhostRecorder } from '../sim/ghost';
 import type { Entry, Race } from '../sim/race';
 import { ROSTER, type Racer } from '../sim/roster';
 import { STEP } from '../sim/tuning';
+import { DRONE } from '../sim/vehicle';
 import type { CamMode } from './camera';
 import { Duo, newFx } from './duo';
 import { ClearView } from './clearview';
@@ -150,7 +151,7 @@ export class App implements AppApi {
     b.on('finish', (e) => {
       if (this.duo) { this.duoFinish(e.car); return; }
       if (e.car === this.race?.playerIndex && this.screen !== 'title') { this.race!.setAuto(e.car, true); this.stage!.rig.setMode(this.params.cam === 'cine' ? 'cine' : 'finish'); this.endT = 5; this.fx.boost = 0; } });
-    b.on('respawn', (e) => { if (seat(e.car) === 0) this.fadeT = 0.5; });
+    b.on('respawn', (e) => { if (seat(e.car) === 0) this.fadeT = Math.max(0.36, this.race!.cars[e.car].respawnTime - DRONE + 0.2); });
     b.on('go', () => { if (this.stage?.rig.mode === 'intro') this.stage.rig.setMode(this.camMode); });
   }
   /** The race is over when both have arrived, or a while after the first one did. */
@@ -456,7 +457,7 @@ export class App implements AppApi {
     else if (this.stage?.race && (this.started || this.race!.mode === 'attract' || this.screen === 'loading')) {
       const hold = this.resumeIn > 0; if (hold) { this.resumeIn = Math.max(0, this.resumeIn - real); if (!this.resumeIn) this.audio.setPaused(false); const c = this.race!.cars; c[0].input.item = c[0].input.respawn = false; if (this.duo) c[1].input.item = c[1].input.respawn = false; }
       const halted = hold || this.screen === 'pause' || this.screen === 'photo' || this.screen === 'loading' || (this.screen === 'settings' && this.inRace);
-      this.world(halted ? 0 : this.screen === 'race' ? dt * this.timeScale(real) : dt, true, real); this.fade(real, this.screen === 'loading' ? 1 : 0); 
+      this.world(halted ? 0 : this.screen === 'race' ? dt * this.timeScale(real) : dt, true, real); this.fade(real, this.screen === 'loading' || (this.fadeT > 0.18 && this.fadeT < 0.37) ? 1 : 0); // a blink over the cut from a fall to the rescue 
       if (this.duo?.active) { this.duo.draw(this.stage.rig.state.camera, this.fx, halted ? 0 : dt, this.time); } else this.draw(this.stage.rig.state.camera, halted ? 0 : dt);
     }
     if (cam) this.audio.update(real, cam);

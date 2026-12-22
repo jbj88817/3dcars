@@ -50,7 +50,7 @@ export class Duo {
     const { engine, stage, race } = this, two = this.rig.state.camera, R = engine.renderer, [a, b] = this.rects, plain = !engine.setViews;
     if (plain) R.setViewport(a.x, a.y, a.w, a.h); engine.useView?.(0); engine.render(one, fx1, dt, time);
     // the same instant again, seen by the second player: scenery, effects and see-through cars follow the camera, nothing advances
-    engine.useView?.(1); for (let i = 0; i < stage.visuals.length; i++) { const c = race.cars[i], v = stage.visuals[i]; v.group.visible = !(c.respawnTime > 0 && c.respawnStage === 1 && c.h < -8); }
+    engine.useView?.(1); for (let i = 0; i < stage.visuals.length; i++) { const c = race.cars[i], v = stage.visuals[i]; v.group.visible = !(c.respawnTime > 0 && c.respawnStage === 1 && c.h < -40); }
     this.view.update(dt, race.cars, stage.visuals, 1, two, this.rig.mode); this.view.hide(stage.visuals);
     if (this.lookBuf && stage.env.lookAt) engine.setLook(stage.env.lookAt(stage.track.project(two.position, race.cars[1].s).s, this.lookBuf)); else engine.setLook(stage.env.look);
     engine.updateReflections(race.cars[1].pos);
