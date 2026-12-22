@@ -187,9 +187,7 @@ export class Road implements RoadView {
       const a = list[i], b = list[i + 1]; if (b - a < 0.05) continue;
       const mid = T.frameAt((a + b) / 2, T.makeFrame()), fl = mid.flags;
       if (fl & TrackFlag.Gap) continue;
-      const tube = mid.curl * mid.width > TAU * 0.985, norail = !!(fl & TrackFlag.NoRail);
-      // hard-light roads may contain solid sections: `custom` zones tagged 'deck'
-      const deck = T.features.zones.some((z) => z.kind === 'custom' && z.tag === 'deck' && T.wrap(mid.s - z.s0) < z.s1 - z.s0), clear = (hard && !deck) || !!(fl & TrackFlag.Glass);
+      const tube = mid.curl * mid.width > TAU * 0.985, norail = !!(fl & TrackFlag.NoRail), clear = this.seeThrough((a + b) / 2);
       const n = Math.max(1, Math.round((b - a) / LEN));
       for (let k = 0; k < n; k++) {
         const s0 = a + ((b - a) * k) / n, s1 = a + ((b - a) * (k + 1)) / n;
@@ -257,10 +255,16 @@ export class Road implements RoadView {
     });
   }
 
-  /** Close the cross-section where the road is cut (gaps). */
+  /** Glass zones and hard light, which may contain solid sections: `custom` zones tagged 'deck'. */
+  private seeThrough(s: number): boolean {
+    const T = this.track; if (T.flagsAt(s) & TrackFlag.Glass) return true;
+    return this.style.kind === 'hardlight' && !T.features.zones.some((z) => z.kind === 'custom' && z.tag === 'deck' && T.wrap(s - z.s0) < z.s1 - z.s0);
+  }
+
+  /** Close the cross-section where the road is cut: at gaps, and where a solid deck meets glass that shows its end. */
   private caps(g: Geo, s0: number, s1: number, a: number, b: number, tube: boolean, clear: boolean) {
-    const T = this.track, open = (s: number) => !!(T.flagsAt(s) & TrackFlag.Gap);
-    for (const [s, dir, edge] of [[s0, -1, s0 === a], [s1, 1, s1 === b]] as [number, number, boolean][]) {
+    const T = this.track, open = (s: number) => !!(T.flagsAt(s) & TrackFlag.Gap) || (!clear && this.seeThrough(s));
+    for (const [s, dir, edge] of [[s0, -1, s0 - a < 1e-6], [s1, 1, b - s1 < 1e-6]] as [number, number, boolean][]) {
       if (!edge || !open(s + dir * 0.7)) continue;
       const fr = T.frameAt(s - dir * 0.01, T.makeFrame()), hw = fr.width / 2, n = tube ? 40 : 14, base = g.n, tn: number[] = [], ex = tube ? 0 : 0.62;
       for (let j = 0; j <= n; j++) for (const top of [0, 1]) {
