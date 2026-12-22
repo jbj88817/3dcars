@@ -143,7 +143,7 @@ export class PodiumSet implements StageSet {
     // cubic Bezier for the eye
     const B = (p0: number, p1: number, p2: number, p3: number) => q * q * q * p0 + 3 * q * q * k * p1 + 3 * q * k * k * p2 + k * k * k * p3; const drift = smoothstep(MOVE - 1, MOVE + 3, t);
     cam.position.set(B(-5.4, -5.2, -1.8, 0.12) + Math.sin(a) * 0.42 * drift, B(1.92, 3.9, 2.5, 1.34) + (1 - Math.cos(a * 0.8)) * 0.05 * drift, B(18.4, 16.0, 12.4, 11.5) + Math.sin(a * 0.7) * 0.14 * drift);
-    cam.up.set(0, 1, 0); cam.lookAt(lerp(-0.6, 0.02, k), lerp(2.35, cam.position.y, smoothstep(0.35, 1, k)), 0); setLens(cam, lerp(25, 33.5, k), lerp(0, 0.03, k), lerp(0, -0.02, smoothstep(0.35, 1, k))); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    cam.up.set(0, 1, 0); cam.lookAt(lerp(-0.6, 0.02, k), lerp(2.35, cam.position.y, smoothstep(0.35, 1, k)), 0); setLens(cam, lerp(25, 33.5, k), lerp(0, -0.006, k), lerp(0, -0.02, smoothstep(0.35, 1, k))); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   }
   frameFx(fx: FrameFx) { fx.focus = this.focus; fx.speedFx = 0; fx.boost = 0; fx.dof.enabled = this.quality !== 'low'; const k = ease(clamp01(this.t / MOVE)); fx.dof.focusDistance = this.camera.position.distanceTo(this.focus) - lerp(0, 1.0, k); fx.dof.aperture = lerp(0.20, 0.0, k); }
   dispose() { for (const c of this.cars3) c.visual.dispose(); this.mirror?.dispose(); this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); } }); for (const f of this.faces) f.tex.dispose(); }
