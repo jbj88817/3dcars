@@ -228,9 +228,25 @@ export interface VehicleState {
   finished: boolean;
   finishTime: number;
   wrongWay: boolean;
-  /** Seconds until the nearest homing missile hits, 0 = none. */
+  /** Seconds until the nearest homing missile hits, 0 = none. Missiles only; for the rest see `threats`. */
   threat: number;
+  /** Every kind of danger on its own. Always there on cars of a real race; optional so that hand-made stand-ins stay valid. */
+  threats?: Threats;
+  /** 0..1 how hard the car leans on a wall right now: drives shake, sparks and sound. A brush stays near 0. */
+  grind?: number;
+  /** Seconds in which no weapon can hit this car again (after a hit). */
+  immune?: number;
+  /** 0..1 before the start: throttle held too long, the motor is hot. Costs a little at GO. */
+  overheat?: number;
+  /** Off the road and going down, or being carried back: no tips, no item prompts. */
+  falling?: boolean;
+  /** In the air with room for a trick: the moment to show the trick tip. */
+  canTrick?: boolean;
 }
+
+export type ThreatKind = 'missile' | 'emp' | 'comet' | 'mine';
+/** Seconds until each danger arrives, 0 = none. `missile`, `emp` and `comet` come from behind, `mine` lies ahead in the car's path. `…X`: metres to the right (+) or left (-) of the car. */
+export interface Threats { missile: number; emp: number; comet: number; mine: number; missileX: number; cometX: number; mineX: number }
 
 export interface MissileState { id: number; alive: boolean; owner: number; target: number; pos: THREE.Vector3; quat: THREE.Quaternion; s: number; x: number; h: number }
 export interface MineState { id: number; alive: boolean; owner: number; pos: THREE.Vector3; up: THREE.Vector3; armed: boolean; age: number }
@@ -486,6 +502,22 @@ export interface Settings {
   rumble: boolean;
   /** Accessibility: tone down flashes, strobing and full-screen pulses. Optional so older saves stay valid. */
   reduceFlash?: boolean;
+  /** Keys changed by the player, by action. Written by `AppApi.keys`, absent = defaults. */
+  keys?: Partial<Record<KeyAction, string[]>>;
+}
+
+export type KeyAction = 'gas' | 'brake' | 'left' | 'right' | 'drift' | 'item' | 'look' | 'respawn';
+/** Keyboard remapping. Keys are `KeyboardEvent.code`. Menus keep their own fixed keys; the shared keyboard of `versus` does too. */
+export interface KeyBindings {
+  /** The keys of an action, the one to show in prompts first. */
+  get(a: KeyAction): readonly string[];
+  /** The next key goes only to `done` and does nothing else; Escape gives null. Returns a function that stops waiting. */
+  capture(done: (code: string | null) => void): () => void;
+  /** Makes `code` the main key of an action, saved at once. Returns the action that lost this key, if any. */
+  set(a: KeyAction, code: string): KeyAction | null;
+  reset(): void;
+  /** Anything different from the defaults? */
+  readonly changed: boolean;
 }
 
 export interface SaveData {
@@ -541,6 +573,8 @@ export interface AppApi {
   results: RaceResults | null;
   /** 0..1 while loading. */
   loading: number;
+  /** Seconds until the world moves again after a pause, 3 counting down to 0; 0 or absent = running. `screen` is already 'race' while it counts. */
+  resumeIn?: number;
   stats(): { fps: number; gpuMs: number; calls: number; tris: number };
   go(screen: Screen): void;
   /** Garage preview: which car/livery the 3D turntable shows. */
@@ -560,6 +594,7 @@ export interface AppApi {
   carOnScreen?(car: number, out: { x: number; y: number }): boolean;
   /** `versus`: what each of the two players holds right now ("Keyboard", "First gamepad", "W A S D, …"). */
   seats?(): [string, string];
+  keys?: KeyBindings;
 }
 
 export interface GameUI {

@@ -16,7 +16,7 @@ import { fallbackEngine, safeCars } from './fallback';
 import { GarageStage } from './garage';
 import { Director } from './stages/director';
 import { GhostCar } from './ghostcar';
-import { Input, type NavAction } from './input';
+import { Bindings, Input, type NavAction } from './input';
 import type { Modules } from './modules';
 import type { Params } from './params';
 import { loadGhostData, loadSave, saveGhostData, writeSave } from './save';
@@ -49,6 +49,9 @@ export class App implements AppApi {
   results: RaceResults | null = null;
   loading = 0;
   readonly input = new Input();
+  readonly keys = new Bindings(() => this.save.settings, () => writeSave(this.save));
+  /** After a pause the world waits this long, so nobody is thrown into a corner. */
+  resumeIn = 0;
   readonly engine: RenderEngine;
   readonly fx: FrameFx = newFx();
   /** Second player and split screen, only in `versus`. */
@@ -84,7 +87,7 @@ export class App implements AppApi {
     this.engine = engine; if (params.auto) (engine as unknown as { dynamicScale?: boolean }).dynamicScale = false;
     this.audio = mod.createAudio(); this.audio.bind(this.bus); this.applyVolumes();
     if (params.ui) try { this.ui = mod.createUI(uiRoot, this as never); } catch (e) { console.error('ui:', e); }
-    this.input.settings = this.save.settings;
+    this.input.settings = this.save.settings; this.input.binds = this.keys;
     this.input.onNav = (a) => this.nav(a); this.input.onPause = () => { if (this.screen === 'race') this.go('pause'); };
     this.input.onCamera = () => this.cycleCamera();
     this.input.onGesture = () => { if (!this.unlocked0 && !params.mute) { this.unlocked0 = true; this.audio.unlock().catch(() => {}); } };
@@ -169,7 +172,7 @@ export class App implements AppApi {
 
   // ── screens ──
   private setScreen(s: Screen) {
-    this.screen = s;
+    this.screen = s; if (s !== 'race') this.resumeIn = 0;
     this.input.release();
     this.input.mode = s === 'race' ? 'race' : s === 'photo' ? 'photo' : s === 'loading' || s === 'boot' ? 'none' : 'menu';
     this.audio.setPaused(s === 'pause' || s === 'photo');
@@ -338,7 +341,7 @@ export class App implements AppApi {
     g.round++; this.setup = { ...this.setup, trackId: g.order[g.round] }; void this.launch(this.setup, false);
   }
   restart() { const s = this.lastSetup ?? this.setup; if (this.gp && this.results) { this.beginGp(this.setup); void this.launch(this.setup, false); return; } void this.launch(s, true); }
-  resume() { if (!this.race || this.race.mode === 'attract') return; if (this.screen === 'photo') this.leavePhoto(); this.acc = 0; this.setScreen('race'); }
+  resume() { if (!this.race || this.race.mode === 'attract') return; if (this.screen === 'photo') this.leavePhoto(); this.acc = 0; this.resumeIn = this.race.phase === 'racing' ? 3 : 0; this.setScreen('race'); if (this.resumeIn) this.audio.setPaused(true); }
   quit() { this.gp = null; this.results = null; this.setup = { ...this.setup, mode: this.setup.mode === 'attract' ? 'single' : this.setup.mode, laps: undefined }; this.leaveGarage(); this.fx.fade = 1; this.audio.setRace(null); this.setScreen('menu'); void this.attract(this.stage?.def.id ?? this.tracks[0].id); }
 
   // ── results ──
@@ -451,7 +454,8 @@ export class App implements AppApi {
     const cam = this.inGarage && this.garage ? this.garage.camera : this.stage?.rig?.state.camera;
     if (this.inGarage && this.garage) { this.time += dt; this.garage.update(dt, this.time); this.fade(real, this.garage.loaded ? 0 : 1); this.garage.frameFx(this.fx); this.draw(this.garage.camera, dt); }
     else if (this.stage?.race && (this.started || this.race!.mode === 'attract' || this.screen === 'loading')) {
-      const halted = this.screen === 'pause' || this.screen === 'photo' || this.screen === 'loading' || (this.screen === 'settings' && this.inRace);
+      const hold = this.resumeIn > 0; if (hold) { this.resumeIn = Math.max(0, this.resumeIn - real); if (!this.resumeIn) this.audio.setPaused(false); const c = this.race!.cars; c[0].input.item = c[0].input.respawn = false; if (this.duo) c[1].input.item = c[1].input.respawn = false; }
+      const halted = hold || this.screen === 'pause' || this.screen === 'photo' || this.screen === 'loading' || (this.screen === 'settings' && this.inRace);
       this.world(halted ? 0 : this.screen === 'race' ? dt * this.timeScale(real) : dt, true, real); this.fade(real, this.screen === 'loading' ? 1 : 0); 
       if (this.duo?.active) { this.duo.draw(this.stage.rig.state.camera, this.fx, halted ? 0 : dt, this.time); } else this.draw(this.stage.rig.state.camera, halted ? 0 : dt);
     }

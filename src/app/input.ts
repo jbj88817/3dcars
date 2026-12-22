@@ -1,22 +1,56 @@
 /** Keyboard, gamepad and touch merged into one DriverInput, plus menu navigation events and rumble. */
-import type { DriverInput, Settings } from '../core/types';
+import type { DriverInput, KeyAction, KeyBindings, Settings } from '../core/types';
 import { clamp, clamp01 } from '../core/math';
+import { keySteer } from '../sim/keys';
 import { touchInput } from '../ui/touch';
 
 export type NavAction = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'alt';
 export interface FreeCam { x: number; y: number; z: number; yaw: number; pitch: number; zoom: number; fast: boolean }
 
-const KEYS = {
+type KeyMap = Record<KeyAction, string[]>;
+const KEYS: KeyMap = {
   gas: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
   drift: ['ShiftLeft', 'ShiftRight', 'Space'], item: ['KeyE', 'Enter'], look: ['KeyQ'], respawn: ['KeyR'],
 };
-type KeyMap = typeof KEYS;
 /** Two people on one keyboard. */
 const KEYS_LEFT: KeyMap = { gas: ['KeyW'], brake: ['KeyS'], left: ['KeyA'], right: ['KeyD'], drift: ['ShiftLeft', 'Space'], item: ['KeyE'], look: ['KeyQ'], respawn: ['KeyR'] };
 const KEYS_RIGHT: KeyMap = { gas: ['ArrowUp'], brake: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], drift: ['ShiftRight', 'Slash', 'Numpad0'], item: ['Enter', 'Period', 'NumpadEnter'], look: ['Comma'], respawn: ['Backspace'] };
 const NAV: Record<string, NavAction> = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Enter: 'ok', Space: 'ok', Escape: 'back', Backspace: 'back', Tab: 'alt', KeyF: 'alt',
 };
+
+/** Keys the browser or the system needs, or that never arrive cleanly. */
+const TABOO = /^(Control|Alt|Meta|OS|F\d+$|CapsLock|ContextMenu|NumLock|ScrollLock|PrintScreen|Fn|Unidentified$|$)/;
+
+/** The player's own keys on top of the defaults. `stored` is what goes into the save. */
+export class Bindings implements KeyBindings {
+  map: KeyMap = structuredClone(KEYS);
+  constructor(private stored: () => Settings, private save: () => void) { this.load(); }
+  /** Read the save again. Anything odd in it falls back to the default of that action. */
+  load() { const k = this.stored().keys; for (const a of Object.keys(KEYS) as KeyAction[]) { const v = k?.[a]; this.map[a] = Array.isArray(v) && v.length && v.every((c) => typeof c === 'string' && !TABOO.test(c) && c !== 'Escape') ? v.slice(0, 3) : [...KEYS[a]]; } }
+  get(a: KeyAction) { return this.map[a]; }
+  has(code: string) { for (const a in this.map) if (this.map[a as KeyAction].includes(code)) return true; return false; }
+  get changed() { return (Object.keys(KEYS) as KeyAction[]).some((a) => this.map[a].join() !== KEYS[a].join()); }
+  set(a: KeyAction, code: string): KeyAction | null {
+    if (TABOO.test(code) || code === 'Escape') return null;
+    let lost: KeyAction | null = null; const old = this.map[a][0];
+    for (const b of Object.keys(KEYS) as KeyAction[]) if (b !== a && this.map[b].includes(code)) { lost = b; this.map[b] = this.map[b].filter((c) => c !== code); if (!this.map[b].length) this.map[b] = [old]; } // never without a key: it takes over the one that came free
+    this.map[a] = [code, ...this.map[a].filter((c) => c !== code && c !== old)];
+    this.write(); return lost;
+  }
+  reset() { this.map = structuredClone(KEYS); this.write(); }
+  private write() { const s = this.stored(); if (this.changed) s.keys = structuredClone(this.map); else delete s.keys; this.save(); }
+  capture(done: (code: string | null) => void): () => void {
+    let live = true; const eat = (e: Event) => { e.preventDefault(); e.stopImmediatePropagation(); };
+    const stop = () => { if (!live) return; live = false; removeEventListener('keydown', down, true); };
+    const down = (e: KeyboardEvent) => {
+      eat(e); if (e.repeat || (e.code !== 'Escape' && TABOO.test(e.code))) return; stop();
+      const up = (u: KeyboardEvent) => { if (u.code === e.code) { eat(u); removeEventListener('keyup', up, true); } }; addEventListener('keyup', up, true); // letting go does nothing either
+      done(e.code === 'Escape' ? null : e.code);
+    };
+    addEventListener('keydown', down, true); return stop;
+  }
+}
 
 export class Input {
   /** Receives menu actions while a menu is up. */
@@ -27,6 +61,7 @@ export class Input {
   onGesture: () => void = () => {};
   mode: 'menu' | 'race' | 'photo' | 'none' = 'menu';
   settings!: Settings;
+  binds!: Bindings;
   /** Which device was used last. */
   device: 'keyboard' | 'gamepad' | 'touch' = 'keyboard';
   readonly free: FreeCam = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, zoom: 0, fast: false };
@@ -57,13 +92,13 @@ export class Input {
     if (e.ctrlKey || e.metaKey || e.altKey) { if (!on) this.down.delete(e.code); return; }
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'Backspace'].includes(e.code)) e.preventDefault();
     if (!on) { this.down.delete(e.code); return; }
-    this.onGesture(); this.device = 'keyboard';
+    this.onGesture(); this.device = 'keyboard'; const bound = this.mode === 'race' && !this.split && this.binds.has(e.code); if (bound) e.preventDefault();
     const first = !this.down.has(e.code); this.down.add(e.code);
     if (this.mode === 'race') {
       if (!first || e.repeat) return;
       this.fresh.add(e.code);
-      if (e.code === 'KeyC') this.onCamera();
-      else if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
+      if (e.code === 'Escape') this.onPause(); else if (bound) return; // a key the player has chosen does only that
+      else if (e.code === 'KeyC') this.onCamera(); else if (e.code === 'KeyP') this.onPause();
     } else if (this.mode === 'menu') { const a = NAV[e.code]; if (a && (first || !['ok', 'back', 'alt'].includes(a))) this.onNav(a); }
     else if (this.mode === 'photo' && first) {
       // WASD fly the camera, so only the arrows and the function keys drive the panel
@@ -80,11 +115,8 @@ export class Input {
   }
 
   private keys(h: Hand, map: KeyMap, dt: number, out: DriverInput) {
-    // keyboard steering ramps like a thumb on a stick: quick in, quicker back through the centre
-    const want = (this.held(map.right) ? 1 : 0) - (this.held(map.left) ? 1 : 0);
-    // bites at once, then eases towards full lock: taps give small corrections, holding gives the full turn
-    if (want && h.steer * want < 0.32) h.steer = want * 0.32;
-    const k = h.steer, near = Math.abs(k) < 0.72; h.steer += (want - k) * (1 - Math.exp(-(want === 0 ? 15 : near ? 13 : 7.5) * dt)); if (Math.abs(want - h.steer) < 0.01) h.steer = want;
+    // keyboard steering ramps like a thumb on a stick
+    h.steer = keySteer(h.steer, (this.held(map.right) ? 1 : 0) - (this.held(map.left) ? 1 : 0), dt);
     out.steer = h.steer; out.throttle = this.held(map.gas) ? 1 : 0; out.brake = this.held(map.brake) ? 1 : 0; out.drift = this.held(map.drift); out.lookBack = this.held(map.look);
     for (const c of map.item) if (this.fresh.has(c)) h.item = true; for (const c of map.respawn) if (this.fresh.has(c)) h.respawn = true;
   }
@@ -111,7 +143,7 @@ export class Input {
   pollTwo(dt: number, one: DriverInput, two: DriverInput) {
     let p: Gamepad | null = null, q: Gamepad | null = null; for (const g of navigator.getGamepads?.() ?? []) if (g?.connected) { if (!p) p = g; else if (!q) q = g; }
     if (p && !q) { q = p; p = null; } // a single pad belongs to player two, player one has the keyboard
-    const [a, b] = this.hands; this.keys(a, q ? KEYS : KEYS_LEFT, dt, one);
+    const [a, b] = this.hands; this.keys(a, q ? this.binds.map : KEYS_LEFT, dt, one);
     if (q) { two.steer = two.throttle = two.brake = 0; two.drift = two.lookBack = false; this.stick(b, q, two); this.remember(b, q); } else this.keys(b, KEYS_RIGHT, dt, two);
     if (p) { this.stick(a, p, one); this.remember(a, p); }
     this.done(a, one); this.done(b, two); this.fresh.clear();
@@ -126,7 +158,7 @@ export class Input {
     if (touchInput.active && (touchInput.steer || touchInput.drift || touchInput.item)) this.device = 'touch';
 
     if (this.mode === 'race') {
-      this.keys(h, KEYS, dt, out); if (p) this.stick(h, p, out);
+      this.keys(h, this.binds.map, dt, out); if (p) this.stick(h, p, out);
       if (touchInput.active) {
         if (Math.abs(touchInput.steer) > Math.abs(out.steer)) out.steer = touchInput.steer;
         out.throttle = Math.max(out.throttle, touchInput.throttle); out.brake = Math.max(out.brake, touchInput.brake); out.drift ||= touchInput.drift;

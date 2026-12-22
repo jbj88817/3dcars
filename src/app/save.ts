@@ -26,6 +26,7 @@ function migrate(raw: unknown): SaveData {
   if (r.settings && typeof r.settings === 'object') for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
     const v = r.settings[k]; if (typeof v === typeof DEFAULT_SETTINGS[k]) (d.settings as unknown as Record<string, unknown>)[k] = v;
   }
+  const kb = r.settings?.keys; if (kb && typeof kb === 'object' && !Array.isArray(kb)) d.settings.keys = kb; // checked key by key when it is read, see Bindings in input.ts
   if (!['auto', 'low', 'medium', 'high', 'ultra'].includes(d.settings.quality)) d.settings.quality = 'auto';
   if (typeof r.stars === 'number') d.stars = Math.max(0, r.stars);
   d.bestRank = rec(r.bestRank); d.bestLap = rec(r.bestLap); d.bestTotal = rec(r.bestTotal);
