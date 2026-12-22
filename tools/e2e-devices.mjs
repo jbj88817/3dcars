@@ -3,7 +3,7 @@
  * Everything around the race that tools/e2e.mjs does not touch, headless:
  *   node tools/e2e-devices.mjs [--shots] [--only touch]
  * gamepad (menus, driving, dead zone, rumble, unplug → pause), touch driving on a phone-sized screen, blur → pause, quality and volume settings kept over a
- * reload, photo filter and capture, a time trial against its own ghost, the podium, a broken save, no WebGL.
+ * reload, photo filter and capture, a time trial against its own ghost, a two-round Grand Prix with good and crashing track modules, a broken save, no WebGL.
  */
 import { createServer as net } from 'node:net';
 import { mkdirSync } from 'node:fs';
@@ -80,6 +80,27 @@ await step('time trial ghost', async () => {
   await p.goto(url('&track=proving&mode=trial&skip=1&seed=5&cam=far')); await s.ready(); await until(p, () => window.__ag.app.screen === 'race', 60000); await until(p, () => window.__ag.race.phase === 'racing', 15000); await p.keyboard.down('KeyW'); await p.waitForTimeout(700); await p.keyboard.up('KeyW'); // roll slowly: the ghost comes past
   ok(await until(p, () => { const r = window.__ag.race, c = r.cars[r.playerIndex], g = r.ghost, d = g.visible ? r.track.project(g.pos).s - c.s : -1; return d > 12 && d < 60; }, 9000), 'ghost overtakes a slow car'); await pic(p, 'trial-ghost');
   const g = await p.evaluate(() => { const r = window.__ag.race; return { cars: r.cars.length, ghost: !!(r.ghost ?? window.__ag.app.stage.ghost ?? window.__ag.app.stage.ghostCar) }; }); ok(g.ghost, `ghost on the road (${JSON.stringify(g)})`); clean(s.errors, 'trial'); await s.ctx.close();
+});
+
+await step('two-round grand prix', async () => {
+  // two temporary circuits registered in the page only: one with an environment module, one whose module crashes while building
+  const s = await open('&seed=5'); await s.ready(); const p = s.page;
+  await p.evaluate(async () => {
+    const reg = await import('/src/tracks/index.ts'), fb = await import('/src/app/fallback.ts'), base = reg.trackDefs.find((t) => t.id === 'proving'); window.__env = { built: 0, updates: 0, disposed: 0 };
+    const alpha = { ...base, id: 'alpha', name: 'ALPHA' }, beta = { ...base, id: 'beta', name: 'BETA' }; reg.trackDefs.push(alpha, beta);
+    reg.trackModules.alpha = async () => ({ def: alpha, build: async (ctx) => { const e = await fb.fallbackEnvironment(ctx), u = e.update.bind(e), d = e.dispose.bind(e); window.__env.built++; e.update = (...a) => { window.__env.updates++; u(...a); }; e.dispose = () => { window.__env.disposed++; d(); }; return e; } });
+    reg.trackModules.beta = async () => ({ def: beta, build: async () => { throw new Error('test: broken environment'); } });
+    const a = window.__ag.app; a.tracks = [alpha, beta]; a.setup = { ...a.setup, mode: 'gp', trackId: 'alpha' }; void a.startRace(a.setup);
+  });
+  for (const round of [1, 2]) {
+    ok(await until(p, () => window.__ag.app.screen === 'race', 60000), `round ${round} on ${await p.evaluate(() => window.__ag.app.stage.def.name)}`); await p.waitForTimeout(900); await pic(p, `gp-round${round}`);
+    await p.evaluate(() => { const r = window.__ag.race; while (r.phase === 'intro' || r.phase === 'countdown') r.step(); for (let i = 0; i < 2400; i++) r.step(); const c = r.cars[r.playerIndex], L = r.track.length, d = L * r.laps - 160 - c.progress; for (let k = c.lapTimes.length; k < r.laps - 1; k++) c.lapTimes.push(60); c.maxLap = c.lap = r.laps; c.progress += d; c.s = r.track.wrap(c.s + d); r.place(r.playerIndex, c.s, 80); });
+    await p.keyboard.down('KeyW'); const done = await until(p, () => window.__ag.app.screen === 'results', 25000); await p.keyboard.up('KeyW'); const g = await p.evaluate(() => { const q = window.__ag.app.results; return { gp: q?.gp, me: q?.rows.find((r) => r.isPlayer) }; });
+    ok(done && g.gp?.round === round && g.gp.rounds === 2, `results after round ${round}: place ${g.me?.rank}, ${g.me?.total} points`); await p.waitForTimeout(2600); await pic(p, `gp-results${round}`); await p.keyboard.press('Enter');
+  }
+  ok(await until(p, () => window.__ag.app.screen === 'podium', 10000), 'podium after the last round'); await p.waitForTimeout(1500); await pic(p, 'gp-podium');
+  const e = await p.evaluate(() => window.__env); ok(e.built === 1 && e.updates > 10 && e.disposed === 1, `environment built once, updated, disposed once (${JSON.stringify(e)})`);
+  const rest = s.errors.filter((t) => !/broken environment/.test(t)); clean(rest, 'grand prix');
 });
 
 await step('broken save and no WebGL', async () => {
