@@ -112,7 +112,7 @@ export function buildLife(ctx: EnvContext, w: World, kit: Kit, parent: THREE.Gro
   const ships = ([[-0.6, 640, 175, 460, 0.05], [0.9, 1500, 230, 900, 0.03], [2.6, 420, 150, 620, 0.04]] as const).map(([a, r, y, d, sp]) => ({ id: mv.put('airship', I, tint('#ffffff', 0.4), 420, 9000), a, r, y, d, sp }));
   // maglev: city → over the boulevard → past the spire → out over the sea
   const rail = new THREE.CatmullRomCurve3([[-900, 21, 120], [-420, 21, -20], [-120, 21, -96], [30, 21, -112], [260, 20, -200], [520, 20, -310], [800, 20, -372], [1060, 20, -352], [1400, 20, -420], [2000, 20, -620], [2900, 20, -760], [4200, 20, -800]].map(([x, y, z]) => new V(x, y, z))), RL = (rail.arcLengthDivisions = 600, rail.getLength());
-  for (let d = 12; d < RL - 12; d += 24) { const u = d / RL; rail.getPointAt(u, p); const t = rail.getTangentAt(u); w.big.put('guideway', w.w(p.x, p.y, p.z, (Math.atan2(-t.x, -t.z) * 180) / Math.PI), new THREE.Vector4(1, 1, 1, 0.5), 160, 2600); }
+  for (let d = 12; d < RL - 12; d += 24) { const u = d / RL; rail.getPointAt(u, p); const t = rail.getTangentAt(u); w.big.put(w.free(p.x, p.z, 2.5) ? 'guideway' : 'guideway_span', w.w(p.x, p.y, p.z, (Math.atan2(-t.x, -t.z) * 180) / Math.PI), new THREE.Vector4(1, 1, 1, 0.5), 160, 2600); }
   const trains = [0, 1].map((k) => ({ ids: [0, 1, 2, 3].map(() => mv.put('maglev', I, tint('#ffffff', 0.4), 220, 3500)), u0: k * 0.5, dir: k ? -1 : 1 }));
   const taxis = Array.from({ length: Math.round(9 * hi) }, (_, i) => ({ id: mv.put('drone', I, tint('#ffffff', 0.4), 1e9, 700), a: R() * 6.28, r: 90 + 240 * R(), x: [120, 420, 930, 700][i % 4], z: [-420, -520, -510, -200][i % 4], y: 46 + 50 * R(), v: (0.05 + 0.05 * R()) * (i % 2 ? 1 : -1) }));
   mv.build(parent);

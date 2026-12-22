@@ -108,10 +108,11 @@ void main() {
   } else if (m == 2) { // golden glass skin
     vec2 pn = vec2(1.75, 3.9), c = vU / pn, id = floor(c), f = fract(c); float fade = 1.0 - smoothstep(0.15, 0.6, max(fw.x / pn.x, fw.y / pn.y));
     float mul = max(agLine((fract(c.x + 0.5) - 0.5) * pn.x, 0.045, fw.x), max(agLine((fract(c.y + 0.5) - 0.5) * pn.y, 0.09, fw.y), agLine((f.y - 0.24) * pn.y, 0.035, fw.y)));
-    vec2 tl = (agHash22(id + vTag * 61.0) - 0.5) * vec2(0.055, 0.035) * fade; N = normalize(N + tl.x * normalize(cross(vec3(0, 1, 0), N) + 1e-4) + vec3(0, tl.y, 0));
+    vec2 tl = (agHash22(id + vTag * 61.0) - 0.5) * vec2(0.030, 0.022) * fade; N = normalize(N + tl.x * normalize(cross(vec3(0, 1, 0), N) + 1e-4) + vec3(0, tl.y, 0));
     float nv = max(dot(N, V), 0.02), F = pow(1.0 - nv, 5.0), h = agHash21(id * 1.7 + vTag * 37.0);
-    float gold = smoothstep(2.9, 3.0, vI.r + vI.g + vI.b); vec3 F0 = mix(mix(vec3(0.50, 0.27, 0.085), vec3(0.62, 0.40, 0.18), h * fade), vI.rgb * (0.34 + 0.12 * h * fade), 1.0 - gold), rf = skyRefl(reflect(-V, N), 0.06);
-    vec3 inside = vec3(0.085, 0.040, 0.014) * (0.5 + h) + vec3(1.0, 0.50, 0.17) * (step(0.80, h) * 0.38 * fade + 0.07 * (1.0 - fade));
+    float gold = smoothstep(2.9, 3.0, vI.r + vI.g + vI.b); vec3 F0 = mix(mix(vec3(0.54, 0.31, 0.11), vec3(0.62, 0.38, 0.16), h * fade), vI.rgb * (0.38 + 0.08 * h * fade), 1.0 - gold), rf = skyRefl(reflect(-V, N), 0.06);
+    float fl = agHash21(vec2(floor(c.x / 6.0), id.y) + vTag * 91.0), lit = step(0.72, fl) * step(0.25, h) * (0.55 + 0.45 * h); // offices light up in runs along a floor
+    vec3 inside = vec3(0.085, 0.040, 0.014) * (0.75 + 0.5 * h) + vec3(1.0, 0.46, 0.15) * (lit * (0.10 + 0.30 * smoothstep(0.24, 0.95, f.y)) * fade + 0.045 * (1.0 - fade));
     float thru = pow(max(dot(-V, L), 0.0), 3.0); inside *= mix(vec3(0.45, 0.6, 0.7), vec3(1.0), gold); inside += sun * mix(vI.rgb * vI.rgb * 0.30, vec3(0.50, 0.21, 0.05), gold) * (0.035 + 0.20 * thru) * (0.6 + 0.4 * f.y); // low sun shines through both skins
     vec3 H = normalize(L + V); spec = sun * sh * max(nl, 0.0) * ggx(max(dot(N, H), 0.0), 0.012) * 0.02 * F0;
     vec3 c0 = inside * (1.0 - F) + rf * mix(F0, vec3(1.0), F);
@@ -140,7 +141,7 @@ void main() {
     else if (t >= 250.0) c = vec3(1.0, 0.68, 0.36) * 7.0;
     gl_FragColor = vec4(c, 0.0); return;
   } else if (m == 8) { // cloth: flags use the atlas, sails the instance colour
-    alb = vI.rgb; if (abs(vTag - 0.502) < 0.004 && vI.w < 1.0) { float k = floor(seed * 8.0); alb = texture(tSigns, vec2((384.0 + 208.0 * (k + clamp(vU.x, 0.01, 0.99))) / 2048.0, 896.0 / 2048.0 * clamp(vU.y, 0.01, 0.99))).rgb; }
+    alb = vI.rgb; if (abs(vTag - 0.502) < 0.004 && vI.w < 1.0) { float k = floor(seed * 8.0), ux = dFdx(vU.x) * dFdy(vU.y) - dFdx(vU.y) * dFdy(vU.x) < 0.0 ? 1.0 - vU.x : vU.x; alb = textureGrad(tSigns, vec2((384.0 + 208.0 * (k + clamp(ux, 0.01, 0.99))) / 2048.0, 896.0 / 2048.0 * clamp(vU.y, 0.01, 0.99)), dFdx(vU) * vec2(0.1016, 0.4375), dFdy(vU) * vec2(0.1016, 0.4375)).rgb; }
     else { float seam = agLine((fract(vU.y * 9.0) - 0.5) / 9.0, 0.002, fw.y); alb *= 1.0 - 0.25 * seam; }
     rough = 0.7; trans = 0.75; tcol = alb * 1.2 + vec3(0.06, 0.03, 0.0);
   } else if (m == 9) { // pools
@@ -190,7 +191,7 @@ flat varying float vMat; flat varying float vTag; flat varying vec4 vI;
 float leafAlpha(out vec4 t) {
   t = vec4(0.10, 0.17, 0.03, 1.0);
   if (vMat < 17.5 && vTag > 0.385) { // frond: u across, v metres along
-    float x = abs(vU.x - 0.5) * 2.0, y = vU.y * 7.0 - x * 2.6, f = abs(fract(y) - 0.5) * 2.0, w = fwidth(y);
+    float x = abs(vU.x - 0.5) * 2.0, y = vU.y * 11.0 - x * 5.2, f = abs(fract(y) - 0.5) * 2.0, w = fwidth(y);
     float gap = mix(0.30 + 0.62 * x * x, 0.0, smoothstep(0.3, 1.1, w)); t.rgb = mix(vec3(0.085, 0.145, 0.025), vec3(0.20, 0.235, 0.05), x * 0.6 + 0.4 * fract(vTag * 17.0)); t.rgb = mix(t.rgb, vec3(0.30, 0.26, 0.10), smoothstep(0.10, 0.03, x)); t.rgb *= 0.8 + 0.3 * f;
     return x < 0.07 ? 1.0 : smoothstep(gap - 0.10 - w * 0.5, gap + 0.10 + w * 0.5, 1.0 - f + 0.5 * step(f, 0.0));
   }

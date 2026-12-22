@@ -192,6 +192,15 @@ def guideway():
     return join(m)
 
 
+@piece('guideway_span', reach=4, lods=(1.0,), ground=0)
+def guideway_span():
+    """Beam without a pier, for the crossing over the road: a shallow arch below carries it."""
+    m = [box_uv(prism([(-.95, 0), (.95, 0), (1.15, -.35), (.55, -1.9), (-.55, -1.9), (-1.15, -.35)], 'y', -12.02, 12.02, r=.12, mat=IVORY))]
+    for s in (-1, 1):
+        m.append(rib(np.array([(1.2 * s, -12, -1.2), (1.35 * s, 0, -1.0), (1.2 * s, 12, -1.2)]), .22, .5, up=(1, 0, 0), n=8))
+    return join(m)
+
+
 @piece('airship', reach=8, lods=(1.0, .35), ground=0)
 def airship():
     """132 m airship: ribbed ivory envelope, golden keel gallery, tail fins."""

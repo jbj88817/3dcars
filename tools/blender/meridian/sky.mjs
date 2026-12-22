@@ -100,6 +100,14 @@ vec4 clouds(vec3 rd, float jit) {
 float cirrus(vec3 d) { if (d.y < 0.03) return 0.0; vec2 q = d.xz / (d.y + 0.10) * 1.15; float a = 0.62, ca = cos(a), sa = sin(a); q = mat2(ca, -sa, sa, ca) * q;
   vec2 w = q + 0.55 * vec2(fbm(vec3(q * 0.7, 1.0), 4), fbm(vec3(q * 0.7, 9.0), 4)); float s = fbm(vec3(w.x * 0.9, w.y * 5.5, 3.0), 6), m = fbm(vec3(w * 0.55, 20.0), 4), r = fbm(vec3(w.x * 4.0, w.y * 22.0, 6.0), 5);
   return smoothstep(0.44, 0.86, s * 0.62 + r * 0.38) * smoothstep(0.42, 0.66, m) * smoothstep(0.03, 0.20, d.y); }
+// low evening bars round the sun: x = colour mix (thin, glowing rim -> mauve core), y = cover
+vec2 bars(vec3 d) {
+  float e = asin(clamp(d.y, 0.0, 1.0)), da = atan(d.x, -d.z) - atan(SUN.x, -SUN.z); da = atan(sin(da), cos(da)); if (e < 0.012 || e > 0.42) return vec2(0.0);
+  float w = exp(-da * da / 0.9), wob = 0.020 * (fbm(vec3(da * 3.0, 4.0, 8.0), 3) - 0.5); float y = (e + wob + da * 0.018) * 34.0 / (0.55 + e * 2.6);
+  float big = fbm(vec3(da * 2.1 + 7.0, y * 0.75, 31.0), 3), s = fbm(vec3(da * 4.6, y * 2.1, 12.0), 5), t = fbm(vec3(da * 15.0, y * 7.0, 3.0), 4);
+  float v = s * 0.62 + t * 0.20 + big * 0.30 - 0.055 * smoothstep(0.17, 0.40, e); float c = smoothstep(0.555, 0.70, v) * w * smoothstep(0.012, 0.05, e) * smoothstep(0.42, 0.30, e);
+  return vec2(smoothstep(0.15, 0.85, c), c);
+}
 vec3 dirAt(vec2 uv) {
   if (uMode < 0.5) { float az = uv.x * 6.2831853, el = uv.y * uv.y * 1.0821041; return vec3(sin(az) * cos(el), sin(el), -cos(az) * cos(el)); }
   float a = uView.x, e = uView.y, f = uView.z; vec3 F = vec3(sin(a) * cos(e), sin(e), -cos(a) * cos(e)), Rr = normalize(cross(F, vec3(0, 1, 0))), U = cross(Rr, F); vec2 n = (uv * 2.0 - 1.0) * vec2(f * uView.w, f); return normalize(F + Rr * n.x + U * n.y);
@@ -112,9 +120,10 @@ void main() {
     vec2 px = gl_FragCoord.xy + uTile.xy - 0.5 + (vec2(i, j) + 0.5) / float(S); vec3 d = dirAt(px / uTile.zw);
     if (uMode > 0.5 && d.y < 0.0) { acc += vec4(vec3(0.02, 0.10, 0.11), 1.0); continue; }
     vec3 c = skyc(d); float ci = cirrus(d), mu = max(dot(d, SUN), 0.0); c = mix(c, vec3(1.35, 0.76, 0.52) * (0.62 + 0.9 * pow(mu, 5.0)), ci * 0.55);
+    vec2 br = bars(d); vec3 bc = mix(vec3(2.1, 1.02, 0.42) * (0.55 + 1.5 * pow(mu, 24.0)), mix(vec3(0.54, 0.31, 0.33), vec3(0.80, 0.37, 0.19), pow(mu, 18.0)), br.x); c = mix(c, bc, br.y * 0.80);
     vec4 k = clouds(d, h31(vec3(floor(gl_FragCoord.xy + uTile.xy), float(i + j * 2)))); c = c * k.a + k.rgb;
     if (uMode > 0.5) c += vec3(1.0, 0.8, 0.5) * 30.0 * smoothstep(0.99965, 0.99975, dot(d, SUN)) * k.a;
-    acc += vec4(c, k.a * (1.0 - ci * 0.5));
+    acc += vec4(c, k.a * (1.0 - ci * 0.5) * (1.0 - br.y * 0.75));
   }
   acc /= float(S * S); vec3 c = acc.rgb;
   if (uMode > 0.5) { c *= 0.95; c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14); o = vec4(pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0); }

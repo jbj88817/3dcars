@@ -62,7 +62,7 @@ export function buildSite(T: TrackRuntime, S: (mark: string, m?: number) => numb
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) f(j * NX + i, X0 + i * CELL - x, Z0 + j * CELL - z);
   };
   const tun: Site['tun'] = [S('mouth', -232), S('mouth', -60), S('out', -60), S('out', -30)];
-  const gA = S('out', -20), gB = S('h2', 40), bA = S('jump.land', -14), bB = S('mouth', -26);
+  const gA = S('out', -20), gB = S('h2', 40), bA = S('jump.land'), bB = S('mouth', -26);
   for (let s = 0; s < T.length; s += 2.5) {
     T.frameAt(s, fr); const { x, z } = fr.pos, hw = fr.width / 2, y = fr.pos.y - Math.abs(fr.r.y) * hw * 0.9, fx = fr.t.x, fz = fr.t.z;
     const side = (dx: number, dz: number) => Math.abs(-dx * fz + dz * fx), along = (dx: number, dz: number) => dx * fx + dz * fz;
@@ -84,13 +84,14 @@ export function buildSite(T: TrackRuntime, S: (mark: string, m?: number) => numb
   void v;
   const cityP: P2[] = [[130, 950], [70, 720], [104, 560], [70, 440], [96, 392], [40, 352], [-46, 300], [-78, 200], [-56, 110], [-14, 40], ...edge, [452, -640], [486, -730], [640, -880], [900, -1010], [1260, -1130], [1500, -1300], [-1400, -1300], [-1400, 950]];
   const isles = ISLES.map(([x, z, a, b, r, q]) => [x, z, a, b, Math.cos((r * Math.PI) / 180), Math.sin((r * Math.PI) / 180), q]);
+  T.frameAt(bA, fr); const lx = fr.pos.x, lz = fr.pos.z, lfx = fr.t.x, lfz = fr.t.z; // the landing bastion stands clear of the mole behind it
   const cA = S('canyon', -30), cB = S('canyonX', 24);
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
     const k = j * NX + i, x = X0 + i * CELL, z = Z0 + j * CELL, n1 = fbm2(x * 0.011, z * 0.011), n2 = fbm2(x * 0.035 + 40, z * 0.035);
     const lc = polySdf(cityP, x, z);
     // garden peninsula hugs the road
     let lg = Math.max(84 - hug[k], 118 - len((x - 1960) * 0.85, z - 236), 120 - len((x - 1700) * 0.55, (z - 455) * 1.1), 112 - len((x - 1390) * 0.6, z - 505)) + (n1 - 0.5) * 44 + (n2 - 0.5) * 12;
-    const lb = 34 - brk[k] + (n1 - 0.5) * 10;
+    const lb = 34 - brk[k] + (n1 - 0.5) * 10 - 3 * Math.max(0, (lx - x) * lfx + (lz - z) * lfz);
     let li = -1e3, ih = 0; for (const [ix, iz, a, b, c, s, hh] of isles) { const px = (x - ix) * c + (z - iz) * s, pz = -(x - ix) * s + (z - iz) * c, q = len(px / a, pz / b), l = (1 - q) * b + (n1 - 0.5) * 22 + (n2 - 0.5) * 7; if (l > li) { li = l; ih = hh; } }
     // sea bed: bright shallows in the bay, a deep channel, falling away to the east and south
     const bay = ss(1130, 1000, x + n1 * 60) * ss(-900, -660, z + n1 * 90) * ss(520, 340, z), far = Math.min(1, len(Math.max(0, x - 900), (z + 100) * 0.7) / 1500);

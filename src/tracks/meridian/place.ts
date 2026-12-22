@@ -60,9 +60,9 @@ export function populate(w: World, kit: Kit) {
   big.put('gantry', w.at(start, 0, 0), WHITE(0.5)); prop.put('timing_tower', w.side(start - 33, 1, 5, 0, { yaw: 180 }), WHITE(0.5), 200); prop.put('timing_tower', w.side(start + 122, -1, 7, 0), WHITE(0.5), 200);
   // rib colonnade between the sun and the road: this is what flickers
   w.each(A1 - 196, A1 + 12, 11, (s, i) => big.put('sickle', w.side(s, 1, 3.4, 0, { scale: 1.08 + 0.1 * Math.sin(i * 0.7) }), WHITE(0.5), 140, 900));
-  w.each(A1 - 196, A1 - 10, 22, (s) => { palm(s, 1, 9.5, 0.1); prop.put('planter', w.side(s + 11, 1, 9.6, 0.1), WHITE(0.5), 60, 260); });
-  w.each(A0 + 4, start - 132, 14, (s) => { palm(bul(s), -1, 5.5 + 3 * R(), 0.1); }); w.each(A0 + 10, start - 132, 28, (s) => prop.put('planter', w.side(bul(s), -1, 3, 0.1), WHITE(0.5), 60, 260));
-  w.each(start + 134, A1 + 40, 15, (s) => palm(s, -1, 6 + 4 * R(), 0.1)); w.each(start + 140, A1, 30, (s) => { prop.put('planter', w.side(s, -1, 3, 0.1), WHITE(0.5), 60, 260); lamp(s + 12, -1, 2.2); });
+  w.each(A1 - 196, A1 - 10, 22, (s) => { palm(s, 1, 9.5, 0.1); prop.put('planter', w.side(s + 11, 1, 9.6, 0.1, { yaw: 90 }), WHITE(0.5), 60, 260); });
+  w.each(A0 + 4, start - 132, 14, (s) => { palm(bul(s), -1, 5.5 + 3 * R(), 0.1); }); w.each(A0 + 10, start - 132, 28, (s) => prop.put('planter', w.side(bul(s), -1, 3, 0.1, { yaw: 90 }), WHITE(0.5), 60, 260));
+  w.each(start + 134, A1 + 40, 15, (s) => palm(s, -1, 6 + 4 * R(), 0.1)); w.each(start + 140, A1, 30, (s) => { prop.put('planter', w.side(s, -1, 3, 0.1, { yaw: 90 }), WHITE(0.5), 60, 260); lamp(s + 12, -1, 2.2); });
   big.put('arch_b', w.at(bul(A0 + 58), 0, 0), WHITE(0.5), 160); big.put('arch_a', w.at(start - 150, 0, 0), WHITE(0.5), 160); big.put('arch_b', w.at(A1 - 214, 0, 0, { scale: 1.02 }), WHITE(0.5), 160);
   // first row of the city: hanging gardens, one after another, never the same rhythm
   const row = ['terrace_a', 'terrace_d', 'terrace_b', 'terrace_a', 'terrace_c', 'terrace_d', 'terrace_b', 'terrace_a', 'terrace_d'];
@@ -97,6 +97,9 @@ export function populate(w: World, kit: Kit) {
   // ───────── C. viaduct esses between the sail towers ─────────
   const C0 = S('t1x', 40), C1 = S('helixIn');
   w.each(C0 + 30, C1 + 20, 52, (s) => pier(w, s)); w.each(C0 + 10, C1, 34, (s, i) => lamp(s, i % 2 ? 1 : -1, 1.0));
+  // ivory keel under every high deck, a light line along each edge
+  const keel = (sd: number) => (s: number, hw: number): Pt[] => { const e = ss(C0 - 26, C0 + 6, s) * ss(S('jump.lip', -4), S('jump.lip', -40), s); return [{ x: sd * (hw + 0.55), h: -0.45, m: IVORY }, { x: sd * (hw + 1.25), h: -0.62, m: IVORY }, { x: sd * (hw + 1.3), h: -0.95, m: LAMP }, { x: sd * (hw + 1.22), h: -1.07, m: IVORY, tag: 20 }, { x: sd * hw * 0.62, h: -1.2 - 1.15 * e, m: IVORY, tag: 20, ao: 0.8 }, { x: sd * hw * 0.42, h: -1.25 - 1.25 * e, m: BRASS, ao: 0.8 }, { x: sd * hw * 0.39, h: -1.25 - 1.27 * e, m: IVORY, tag: 20, ao: 0.7 }, { x: 0, h: -1.3 - 1.5 * e, ao: 0.65 }]; };
+  w.sweep.run(C0 - 26, S('jump.lip', -3), 5, keel(1), 130, true); w.sweep.run(C0 - 26, S('jump.lip', -3), 5, keel(-1), 130, false);
   w.each(S('esses', -10), S('helixIn', -20), 62, (s, i) => big.put(i % 3 === 1 ? 'arch_b' : 'arch_a', w.at(s, 0, 0, { yaw: i % 2 ? 180 : 0, scale: 0.98 }), WHITE(0.5), 170));
   for (const [m, d, sd, off, k, yaw, sc] of [['esses', 40, 1, 66, 'sail_a', 200, 1], ['e1', -10, -1, 62, 'sail_b', 40, 1.12], ['e1', 92, 1, 74, 'sail_b', 160, 1.05], ['e2', 30, -1, 78, 'sail_a', 20, 0.96], ['helixIn', -30, 1, 70, 'sail_b', 230, 0.9]] as const) {
     const s = S(m, d); T.frameAt(s, fr); const x = fr.pos.x + fr.r.x * sd * off, z = fr.pos.z + fr.r.z * sd * off; big.put('sail_base', w.w(x, 0, z, yaw), WHITE(0.5), 170); big.put(k, w.w(x, 6, z, yaw, sc), WHITE(0.5), 210);
@@ -105,7 +108,7 @@ export function populate(w: World, kit: Kit) {
 
   // ───────── D. the spire and its helix ─────────
   const H = helix(T, S); big.put('spire', w.w(H.x, 6, H.z, 20), WHITE(0.5), 260); big.put('spire_base', w.w(H.x, 0, H.z), WHITE(0.5), 300);
-  w.each(S('helixIn', 30), S('helixOut', -10), 60, (s) => { T.frameAt(s, fr); const a = Math.atan2(-(fr.pos.z - H.z), fr.pos.x - H.x), hw = fr.width / 2, d = Math.hypot(fr.pos.x - H.x, fr.pos.z - H.z) - hw - 62; big.put('strut', w.w(H.x + Math.cos(a) * d, fr.pos.y - 0.2, H.z - Math.sin(a) * d, (a * 180) / Math.PI), WHITE(0.5), 260); });
+  w.each(S('helixIn', 30), S('helixOut', -10), 60, (s) => { T.frameAt(s, fr); const a = Math.atan2(-(fr.pos.z - H.z), fr.pos.x - H.x), hw = fr.width / 2, d = Math.hypot(fr.pos.x - H.x, fr.pos.z - H.z) - hw - 62; big.put('strut', w.w(H.x + Math.cos(a) * d, fr.pos.y - Math.abs(fr.r.y) * (hw + 1) - 0.15, H.z - Math.sin(a) * d, (a * 180) / Math.PI), WHITE(0.5), 260); });
   w.each(S('helixIn', 20), S('helixOut'), 30, (s) => lamp(s, -1, 1.0));
   for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.283, r = 58; veg.put('palm_a', w.w(H.x + Math.cos(a) * r, 2.6, H.z + Math.sin(a) * r, i * 77, 1.1), WHITE(1 + R() * 0.99), 46, 800); }
 
@@ -116,6 +119,8 @@ export function populate(w: World, kit: Kit) {
   w.each(S('run', -60), S('jump.lip', -36), 10.6, (s) => { board(s, 1, 1.2); board(s, -1, 1.2); });
   big.put('tusk', w.at(S('jump.lip', -6), 0, 0), WHITE(0.5), 260); big.put('tusk', w.at(S('jump.land', 16), 0, 0, { yaw: 180 }), WHITE(0.5), 260); big.put('arch_b', w.at(S('jump.lip', -96), 0, 0), WHITE(0.5), 170);
   { T.frameAt(S('jump.land', 40), fr); const x = fr.pos.x + fr.r.x * -44, z = fr.pos.z + fr.r.z * -44; big.put('lighthouse', w.w(x, 1, z, 0, 1.15), WHITE(0.5), 300); for (let i = 0; i < 22; i++) { const a = R() * 6.28, r = 9 + R() * 14; prop.put('rock', w.w(x + Math.cos(a) * r, 0.2 + R() * 1.2, z + Math.sin(a) * r, R() * 360, 1 + R() * 1.6), WHITE(R()), 70, 700); } }
+
+  bastion(w, S('jump.land', 1.5));
 
   // ───────── G. breakwater, trench, H. tunnel mouth ─────────
   const [t0, t1, t2, t3] = site.tun, wall = (a: number, b: number) => (s: number, hw: number, y: number): Pt[] => { const k = ss(a, a + 24, s) * ss(b + 0.1, b - 0.1, s), top = Math.max(y + 0.05, mix(y + 0.05, 4.2, k)); return [{ x: hw + 0.45, h: y - 3.4, abs: true, m: IVORY }, { x: hw + 0.9, h: top, abs: true, m: IVORY }, { x: hw + 1.6, h: top + 0.35, abs: true, m: IVORY }, { x: hw + 3.4, h: top + 0.35, abs: true, m: STONE }, { x: hw + 11, h: top - 0.2, abs: true, m: STONE }, { x: hw + 11, h: top - 7, abs: true }]; };
@@ -141,7 +146,7 @@ export function populate(w: World, kit: Kit) {
 
   // ───────── J. garden canyon ─────────
   for (const sd of [-1, 1]) for (let s = S('canyon', 14); s < S('canyonX', 6);) { const k = T.frameAt(s, fr).kappa * -sd, o = fr.width / 2 + 4.6; big.put('garden_wall', w.side(s, sd, 4.6 + 0.5 * Math.sin(s * 0.05), -0.75), WHITE(R() * 0.99), 75, 900); s += 17 / Math.max(0.72, 1 + k * o * 1.05); }
-  w.each(S('canyon', 22), S('canyonX', 2), 11.5, (s) => big.put('cage', w.at(s, 0, 0), WHITE(0.5), 90)); w.each(S('canyon', 18), S('canyonX'), 24, (s, i) => prop.put('planter', w.side(s, i % 2 ? 1 : -1, 2.1, -0.1), WHITE(0.5), 50, 200));
+  w.each(S('canyon', 22), S('canyonX', 2), 11.5, (s) => big.put('cage', w.at(s, 0, 0), WHITE(0.5), 90)); ridge(w, S('canyon', 17), S('canyonX', 7)); w.each(S('canyon', 18), S('canyonX'), 24, (s, i) => prop.put('planter', w.side(s, i % 2 ? 1 : -1, 1.7, -0.1, { yaw: 90 }), WHITE(0.5), 50, 200));
   const ledge = (sd: number) => (s: number, hw: number): Pt[] => { void s; return [{ x: sd * (hw + 0.6), h: -0.5, m: IVORY }, { x: sd * (hw + 0.6), h: 0.14, m: STONE }, { x: sd * (hw + 6.5), h: 0.18, m: STONE }]; };
   for (const [a, b] of [[S('canyon', 4), S('canyonX', 14)]]) { w.sweep.run(a, b, 5, ledge(1), 150, false); w.sweep.run(a, b, 5, ledge(-1), 150, true); }
 
@@ -193,14 +198,30 @@ export const sunGap = (a: number) => Math.abs(a + 0.56) < 0.34;
 export const STANDS = (start: number) => Array.from({ length: 11 }, (_, i) => start - 108 + i * 18.2);
 
 function pier(w: World, s: number) {
-  const f = w.T.frameAt(s, w.T.makeFrame()), y = f.pos.y; if (y < 7) return; const m = w.at(s, 0, 0).clone(), e = m.elements, x = e[12], z = e[14]; if (w.site.at(w.site.h, x, z) > y - 9 || !clearBelow(w, s)) return;
-  w.big.put('pier_top', m, WHITE(0.5), 120); const top = y - 14; if (top > 1) w.big.put('pier_shaft', w.at(s, 0, -14, { sy: top - 0.2 }), WHITE(0.5), 200); w.big.put('pier_foot', w.at(s, 0, Math.min(0, top), { abs: true }), WHITE(0.5), 120);
+  const f = w.T.frameAt(s, w.T.makeFrame()), dip = -Math.abs(f.r.y) * Math.min(9.6, f.width / 2) - 1.1, y = f.pos.y; if (y < 9) return; const m = w.at(s, 0, dip).clone(), e = m.elements, x = e[12], z = e[14]; if (w.site.at(w.site.h, x, z) > y - 9 || !clearBelow(w, s)) return;
+  w.big.put('pier_top', m, WHITE(0.5), 120); const top = y + dip - 14; if (top > 1) w.big.put('pier_shaft', w.at(s, 0, dip - 14, { sy: top - 0.2 }), WHITE(0.5), 200); w.big.put('pier_foot', w.at(s, 0, Math.min(0, top), { abs: true }), WHITE(0.5), 120);
 }
 /** No pier may land on a lower road. */
 function clearBelow(w: World, s: number) { const f = w.T.frameAt(s, w.T.makeFrame()), g = w.T.makeFrame(); for (let q = 0; q < w.T.length; q += 6) { if (Math.abs(w.T.delta(q, s)) < 60) continue; w.T.frameAt(q, g); if (g.pos.y < f.pos.y && Math.hypot(g.pos.x - f.pos.x, g.pos.z - f.pos.z) < 20) return false; } return true; }
 
 export function helix(T: TrackRuntime, S: Station) { const f = T.makeFrame(); let x = 0, z = 0, n = 0; const a = S('helixIn', 60), L = (S('helixOut', -60) - a) / 1.0; for (let i = 0; i < 200; i++) { T.frameAt(a + (L * i) / 200, f); const k = 1 / Math.max(1e-4, Math.abs(f.kappa)); x += f.pos.x + f.r.x * Math.sign(f.kappa) * k; z += f.pos.z + f.r.z * Math.sign(f.kappa) * k; n++; } return { x: x / n, z: z / n }; }
 export function hairpin(T: TrackRuntime, S: Station) { const f = T.makeFrame(), m = (S('hairA') + S('hairX')) / 2; T.frameAt(m, f); const R = 1 / Math.abs(f.kappa), sg = Math.sign(f.kappa), x = f.pos.x + f.r.x * sg * R, z = f.pos.z + f.r.z * sg * R; return { x, z, y: f.pos.y, r: R, a: Math.atan2(f.pos.z - z, f.pos.x - x) }; }
+
+/** Half-round bastion the jump lands on: scalloped ivory steps going down to the sea. */
+function bastion(w: World, s: number) {
+  const f = w.T.frameAt(s, w.T.makeFrame()), a = f.width / 2 + 9.5, b = 17, y = f.pos.y, n = 72, X = f.r.clone().setY(0).normalize(), F = f.t.clone().setY(0).normalize();
+  const steps: [number, number, number, number?][] = [[-a, -0.62, STONE], [0, -0.62, IVORY], [0.35, -0.8, IVORY], [0.35, -1.2, LAMP], [0.33, -1.32, IVORY, 1], [0.0, -2.3, STONE], [3.4, -2.35, IVORY], [3.7, -2.5, IVORY, 1], [3.3, -4.6, STONE], [7.6, -4.65, IVORY], [7.9, -4.8, IVORY, 1], [7.4, -14, STONE]];
+  const ring = ([o, h, , sc]: [number, number, number, number?]) => Array.from({ length: n + 1 }, (_, i) => { const t = (i / n) * Math.PI, k = o + (sc ? 0.42 * Math.abs(Math.sin(t * 18)) - 0.2 : 0), q = o < -5 ? 0.02 : 1; return f.pos.clone().addScaledVector(X, Math.cos(t) * (q * a + (o < -5 ? 0 : k))).addScaledVector(F, 3 - Math.sin(t) * (q * b + (o < -5 ? 0 : k))).setY(y + h); });
+  for (let i = 0; i + 1 < steps.length; i++) { const lo = steps[i + 1]; w.sweep.loft([ring(steps[i]), ring(lo)], steps[i][2] as number, 0, false); }
+  w.sweep.flush();
+}
+
+/** Backbone of the garden canyon, one curve over all ribs. */
+function ridge(w: World, a: number, b: number) {
+  const f = w.T.makeFrame(), n = Math.round((b - a) / 3), rows: THREE.Vector3[][] = [];
+  for (let i = 0; i <= n; i++) { w.T.frameAt(mix(a, b, i / n), f); const X = f.r.clone().setY(0).normalize(), e = i === 0 || i === n ? 0.1 : 0.46; rows.push(Array.from({ length: 11 }, (_, k) => { const t = (k / 10) * 6.28318; return f.pos.clone().addScaledVector(X, Math.cos(t) * e).add(new V(0, 16.95 + Math.sin(t) * e * 1.15, 0)); })); }
+  w.sweep.loft(rows, IVORY, 40, true); w.sweep.flush();
+}
 
 /** The Shell: a fluted ivory conch that carries the wall-ride and curls over it. Lofted along the banked road. */
 function shell(w: World) {
@@ -224,5 +245,5 @@ function shell(w: World) {
 /** Stay cables of the downhill viaduct. */
 function cables(w: World, at: number[]) {
   const f = w.T.makeFrame(), top = new V(), p = new V();
-  for (const s of at) { w.T.frameAt(s, f); top.copy(f.pos); top.y += 56; for (const sd of [-1, 1]) for (const d of [-44, -34, -24, 24, 34, 44]) { w.T.toWorld(s + d, sd * (w.hw(s + d) + 0.5), -0.3, p); const a = top.clone().setY(top.y - (44 - Math.abs(d)) * 0.35), n = p.clone().sub(a).normalize(), u = new V().crossVectors(n, UP).normalize(), v = new V().crossVectors(u, n); w.sweep.loft([a, p.clone()].map((c) => [0, 1, 2, 3, 0].map((q) => c.clone().addScaledVector(u, 0.09 * Math.cos(q * 1.5708)).addScaledVector(v, 0.09 * Math.sin(q * 1.5708)))), TRIM); } w.sweep.flush(); }
+  for (const s of at) { w.T.frameAt(s, f); top.copy(f.pos); top.y += 56; for (const sd of [-1, 1]) for (const d of [-44, -34, -24, 24, 34, 44]) { w.T.toWorld(s + d, sd * (w.hw(s + d) + 1.75), -0.3, p); const a = top.clone().setY(top.y - (44 - Math.abs(d)) * 0.35), n = p.clone().sub(a).normalize(), u = new V().crossVectors(n, UP).normalize(), v = new V().crossVectors(u, n); w.sweep.loft([a, p.clone()].map((c) => [0, 1, 2, 3, 0].map((q) => c.clone().addScaledVector(u, 0.09 * Math.cos(q * 1.5708)).addScaledVector(v, 0.09 * Math.sin(q * 1.5708)))), TRIM); } w.sweep.flush(); }
 }

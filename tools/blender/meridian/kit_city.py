@@ -518,11 +518,17 @@ def garden_wall():
     for a, s in ((4.95, 1.1), (9.75, 1.25), (13.95, 1.1), (17.0, 1.7)):
         i = np.argmin(np.abs(z - a - .5))
         path = np.stack([X[i] + (1.7 if a < 17 else .2), y], -1)
-        m.append(hedge(path[::-1], a, h=1.35 * s, seed=int(a * 10), dens=1.7, hang=3.0, mat=LEAF))
+        m.append(hedge(path[::-1], a, h=.86 * s, seed=int(a * 10), dens=3.0, hang=3.2, mat=LEAF))
         for j in range(3):
             yy = g.uniform(-8, 8)
             m.append(leaf_blob((np.interp(yy, y, X[i]) + 1.0, yy, a + .7), (1.2, 1.5, 1.2), int(a * 100) + j, 22, .62, FLOWER if j == 0 else LEAF, int(g.integers(0, 255))))
     m.append(strip_line(y, X[1] + .03, z[1] + .45))
+    # slender ribs carry the first ledge
+    for yy in np.arange(-8.05, 9, 2.3 if B.Q > .6 else 4.6):
+        zz = np.linspace(-1.2, 4.4, sg(10, 4) + 1)
+        i = [int(np.argmin(np.abs(z - min(q, 3.4)))) for q in zz]
+        xx = np.array([np.interp(yy, y, X[k]) for k in i]) + np.interp(zz, [-1, .4, 3.0, 4.4], [.50, .28, .30, 1.05])
+        m.append(rib(np.stack([xx, np.full(len(zz), yy), zz], -1), curve([(0, .30), (.35, .15), (.8, .10), (1, .02)])(np.linspace(0, 1, len(zz))), curve([(0, .55), (.35, .30), (.8, .2), (1, .03)])(np.linspace(0, 1, len(zz))), up=(1, 0, 0), n=8, sharp=.3))
     return join(m)
 
 

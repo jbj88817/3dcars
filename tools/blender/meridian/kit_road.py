@@ -82,9 +82,9 @@ def cage():
         m.append(rib(p, w, d, up=up, n=12, sharp=.5))
         a, b = int(len(p) * .16), int(len(p) * .8)
         m.append(strip(p[a:b], d[a:b], .05, .03, up[a:b]))
-    y = np.linspace(-4.55, 4.55, sg(12, 6) + 1)
-    z = 16.9 + .25 * np.cos(y / 4.55 * PI)
-    r = .42 + .24 * np.exp(-((y + 1.4) / 1.1) ** 2)
+    y = np.linspace(-3.4, .6, sg(12, 6) + 1)  # vertebra; the ridge itself is swept along the track
+    z = 16.95 + 0 * y
+    r = .30 + .42 * np.exp(-((y + 1.4) / .95) ** 2)
     m.append(rib(np.stack([y * 0, y, z], -1), r * .9, r, up=(0, 0, 1), n=10))
     # dorsal spike
     p = bez((0, -1.9, 17.2), (0, -2.4, 18.6), (0, -4.4, 20.2), n=8)
