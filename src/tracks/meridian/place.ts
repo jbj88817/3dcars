@@ -11,9 +11,9 @@ export const tint = (hex: string, w = 0.5) => { const c = new THREE.Color(hex); 
 const WHITE = (w: number) => new THREE.Vector4(1, 1, 1, w);
 
 export class World {
-  big: Batch; prop: Batch; veg: Batch; far: Batch; sweep: Sweeper; private fr; private m = new THREE.Matrix4(); private X = new V(); private Y = new V(); private Z = new V(); private P = new V(); R = rng(77);
+  big: Batch; prop: Batch; veg: Batch; low: Batch; far: Batch; sweep: Sweeper; private fr; private m = new THREE.Matrix4(); private X = new V(); private Y = new V(); private Z = new V(); private P = new V(); R = rng(77);
   constructor(readonly T: TrackRuntime, readonly S: Station, readonly site: Site, kit: Kit, readonly density: number) {
-    this.big = new Batch('big', kit, { layer: 0, shadow: true }); this.prop = new Batch('prop', kit, { layer: 1, shadow: true }); this.veg = new Batch('veg', kit, { layer: 1, shadow: true }); this.far = new Batch('far', kit, { layer: 0 }); this.sweep = new Sweeper(T); this.fr = T.makeFrame();
+    this.big = new Batch('big', kit, { layer: 0, shadow: true }); this.prop = new Batch('prop', kit, { layer: 1, shadow: true }); this.veg = new Batch('veg', kit, { layer: 1, shadow: true }); this.low = new Batch('low', kit, { layer: 1 }); this.far = new Batch('far', kit, { layer: 0 }); this.sweep = new Sweeper(T); this.fr = T.makeFrame();
   }
   hw(s: number) { return this.T.frameAt(s, this.fr).width / 2; }
   /** Matrix at a track position: local +X points to the right of the road (or to the road when side > 0 mirrors it), -Z forward. */
@@ -37,7 +37,7 @@ const GLASSES = ['#ffffff', '#ffffff', '#f3d6b0', '#f0b79a', '#dfe3e2', '#7fc4c0
 const PEAKS: [number, number, number][] = [[-330, -520, 330], [-120, -1010, 300], [-420, 160, 260]];
 
 export function populate(w: World, kit: Kit) {
-  const { T, S, site, big, prop, veg, far, R } = w, fr = T.makeFrame(), hi = w.density;
+  const { T, S, site, big, prop, veg, low, far, R } = w, fr = T.makeFrame(), hi = w.density;
   const lamp = (s: number, sd: number, off = 2.2) => prop.put('lamp', w.side(s, sd, off, 0), WHITE(0.5), 45, 520);
   const board = (s: number, sd: number, off = 1.7) => prop.put('board', w.side(s, sd, off, -0.1), WHITE(4 + R() * 0.99), 1e9, 420);
   const palm = (s: number, sd: number, off: number, h = 0, k = 1) => { if (R() > hi) return; const a = R() < 0.72; veg.put(a ? 'palm_a' : 'palm_b', w.side(s, sd, off, h, { yaw: R() * 360, scale: k * (0.88 + R() * 0.3) }), WHITE(1 + R() * 0.99), 46, 800); };
@@ -133,7 +133,7 @@ export function populate(w: World, kit: Kit) {
       for (const sd of [-1, 1]) { const y0 = fr.pos.y - Math.abs(fr.r.y) * hw - 0.8, n = 6, L: THREE.Vector3[] = [], C: THREE.Vector3[] = [], Rr: THREE.Vector3[] = []; for (let k = 0; k <= n; k++) { const u = k / n, y = mix(y0, top + 0.5, u), o = hw + 0.95 + 0.45 * u - 0.30 - 0.42 * Math.pow(u, 3), tk = mix(0.34, 0.14, u); L.push(at(sd * (hw + 1.6), y, -tk)); C.push(at(sd * o, y, 0)); Rr.push(at(sd * (hw + 1.6), y, tk)); }
         w.sweep.loft([L, C, Rr], i % 4 === 0 ? BRASS : IVORY, 60, sd < 0); }
       if (i % 5 === 4) w.sweep.flush(); }); w.sweep.flush();
-    w.each(a + 8, b, 2.7, (s, i) => { T.frameAt(s, fr); const hw = fr.width / 2, p = f(s, hw, fr.pos.y); if (p[1].h < fr.pos.y + 1.2 || R() > hi) return; for (const sd of [-1, 1]) veg.put((i >> 2) % 3 === 0 ? 'bush' : 'bush_f', w.at(s, sd * (hw + 2.7 + R() * 0.8), p[2].h - 0.1, { abs: true, yaw: R() * 360, scale: 1.0 + R() * 0.7 }), (i >> 2) % 3 === 1 ? tint('#ffd9ef', R() * 0.99) : WHITE(R() * 0.99), 40, 260); });
+    w.each(a + 8, b, 2.7, (s, i) => { T.frameAt(s, fr); const hw = fr.width / 2, p = f(s, hw, fr.pos.y); if (p[1].h < fr.pos.y + 1.2 || R() > hi) return; for (const sd of [-1, 1]) low.put((i >> 2) % 3 === 0 ? 'bush' : 'bush_f', w.at(s, sd * (hw + 2.7 + R() * 0.8), p[2].h - 0.1, { abs: true, yaw: R() * 360, scale: 1.0 + R() * 0.7 }), (i >> 2) % 3 === 1 ? tint('#ffd9ef', R() * 0.99) : WHITE(R() * 0.99), 40, 260); });
   }
   // light line at eye height leads into the dark
   const line = (sd: number) => (s: number, hw: number): Pt[] => { void s; return [{ x: sd * (hw + 0.98), h: 1.28, m: LAMP }, { x: sd * (hw + 0.99), h: 1.4, m: LAMP }]; };
@@ -180,7 +180,7 @@ export function populate(w: World, kit: Kit) {
   // sand islands: villas on stilts, palms, rocks
   ISLES.forEach(([x, z, a, b, r], i) => {
     const cs = Math.cos((r * Math.PI) / 180), sn = Math.sin((r * Math.PI) / 180), n = Math.round(a * b * 0.012 * hi) + 5;
-    for (let k = 0; k < n; k++) { const u = (R() * 2 - 1) * 0.8, v = (R() * 2 - 1) * 0.6, px = x + u * a * cs - v * b * sn, pz = z + u * a * sn + v * b * cs, y = w.ground(px, pz); if (y > 0.9 && w.free(px, pz, 5)) { if (R() < 0.12) veg.put('bush_f', w.w(px, y, pz, R() * 360, 1.5 + R()), WHITE(R() * 0.99), 60, 300); else palmAt(w, px, pz, 0.9 + R() * 0.35); } }
+    for (let k = 0; k < n; k++) { const u = (R() * 2 - 1) * 0.8, v = (R() * 2 - 1) * 0.6, px = x + u * a * cs - v * b * sn, pz = z + u * a * sn + v * b * cs, y = w.ground(px, pz); if (y > 0.9 && w.free(px, pz, 5)) { if (R() < 0.12) low.put('bush_f', w.w(px, y, pz, R() * 360, 1.5 + R()), WHITE(R() * 0.99), 60, 300); else palmAt(w, px, pz, 0.9 + R() * 0.35); } }
     for (let k = 0; k < 3; k++) { const an = R() * 6.28, px = x + Math.cos(an) * (a + 9) * cs - Math.sin(an) * (b + 9) * sn, pz = z + Math.cos(an) * (a + 9) * sn + Math.sin(an) * (b + 9) * cs; if (w.free(px, pz, 26) && w.ground(px, pz) < 0.4 && i < 12) big.put('villa', w.w(px, 4.6, pz, R() * 360, 1.1), WHITE(0.5), 130, 1400); }
   });
 
@@ -191,10 +191,10 @@ export function populate(w: World, kit: Kit) {
     if (s > S('hairA', -10) && s < S('hairX', 10) && site.at(site.dRoad, x, z) < 56) continue; if (s > S('canyon') && s < S('canyonX', 20) && site.at(site.dRoad, x, z) < 13) continue; if (Math.hypot(x - hp.x, z - hp.z) < 118) continue;
     const yN = w.ground(x + 3, z), sl = Math.abs(yN - y) / 3; if (sl > 0.9) continue; made++;
     const q = R(); if (l < 12) { if (q < 0.55) palmAt(w, x, z, 0.8 + R() * 0.45); else if (q < 0.7) prop.put('rock', w.w(x, y - 0.4, z, R() * 360, 0.4 + R() * 0.8), WHITE(R()), 50, 300); continue; }
-    if (f > 0.52 ? q < 0.42 : q < 0.14) veg.put('tree', w.w(x, y - 0.2, z, R() * 360, 0.75 + R() * 0.6), R() < 0.42 ? WHITE(1 + R() * 0.99) : tint(R() < 0.5 ? '#f3c14a' : '#e9d9ff', 1 + R() * 0.99), 55, 800); else if (q < 0.55) palmAt(w, x, z, 0.8 + R() * 0.45); else veg.put(R() < 0.4 ? 'bush_f' : 'bush', w.w(x, y - 0.1, z, R() * 360, 1.4 + R() * 1.8), R() < 0.5 ? WHITE(R() * 0.99) : tint('#ffd9ef', R() * 0.99), 40, 300);
+    if (f > 0.52 ? q < 0.42 : q < 0.14) veg.put('tree', w.w(x, y - 0.2, z, R() * 360, 0.75 + R() * 0.6), R() < 0.42 ? WHITE(1 + R() * 0.99) : tint(R() < 0.5 ? '#f3c14a' : '#e9d9ff', 1 + R() * 0.99), 55, 800); else if (q < 0.55) palmAt(w, x, z, 0.8 + R() * 0.45); else low.put(R() < 0.4 ? 'bush_f' : 'bush', w.w(x, y - 0.1, z, R() * 360, 1.4 + R() * 1.8), R() < 0.5 ? WHITE(R() * 0.99) : tint('#ffd9ef', R() * 0.99), 40, 300);
   }
   // flower beds follow the road through the gardens
-  for (const [a, b, off] of [[S('out', 0), S('hairA', -4), 3.4], [S('hairX', 6), S('canyon', 0), 3.4], [S('splitX', 0), S('h2', 20), 3.6]] as const) w.each(a, b, 3.1, (s, i) => { for (const sd of [-1, 1]) { if (R() > hi) continue; const m = Math.floor(i / 9 + (sd > 0 ? 0 : 2)) % 4; veg.put(m === 1 ? 'bush' : 'bush_f', w.side(s, sd, off + R() * 1.2, -0.7, { yaw: R() * 360, scale: 1.1 + R() * 0.7 }), m === 0 ? WHITE(R() * 0.99) : tint(['#ffffff', '#ffd9ef', '#ffcf6a', '#fff4e0'][m], R() * 0.99), 34, 230); } });
+  for (const [a, b, off] of [[S('out', 0), S('hairA', -4), 3.4], [S('hairX', 6), S('canyon', 0), 3.4], [S('splitX', 0), S('h2', 20), 3.6]] as const) w.each(a, b, 3.1, (s, i) => { for (const sd of [-1, 1]) { if (R() > hi) continue; const m = Math.floor(i / 9 + (sd > 0 ? 0 : 2)) % 4; low.put(m === 1 ? 'bush' : 'bush_f', w.side(s, sd, off + R() * 1.2, -0.7, { yaw: R() * 360, scale: 1.1 + R() * 0.7 }), m === 0 ? WHITE(R() * 0.99) : tint(['#ffffff', '#ffd9ef', '#ffcf6a', '#fff4e0'][m], R() * 0.99), 34, 230); } });
   // city greens
   for (let i = 0; i < 520 * hi; i++) { const x = mix(-330, 460, R()), z = mix(-900, 380, R()); if (site.at(site.city, x, z) < 0.95 || site.at(site.land, x, z) < 22 || !w.free(x, z, 30)) continue; if (R() < 0.6) palmAt(w, x, z, 1); else veg.put('tree', w.w(x, w.ground(x, z), z, R() * 360, 0.9 + R() * 0.5), WHITE(1 + R() * 0.99), 55, 800); }
   shell(w); void DARK; void FACADE; void TRIM; void WOOD;

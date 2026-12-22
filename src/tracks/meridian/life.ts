@@ -8,6 +8,15 @@ import { QUAY } from './site';
 
 const V = THREE.Vector3;
 
+/** A curve as a table of points at equal distances: reading it allocates nothing. */
+class Path {
+  readonly length: number; private n: number; private p: Float32Array;
+  constructor(c: THREE.CatmullRomCurve3, step = 6) { c.arcLengthDivisions = 600; c.updateArcLengths(); this.length = c.getLength(); this.n = Math.ceil(this.length / step); this.p = new Float32Array((this.n + 1) * 3); const v = new V(); for (let i = 0; i <= this.n; i++) c.getPointAt(i / this.n, v).toArray(this.p, i * 3); }
+  /** u 0..1 → position and unit direction. */
+  at(u: number, pos: THREE.Vector3, dir: THREE.Vector3) { const f = Math.min(0.99999, Math.max(0, u)) * this.n, i = Math.floor(f), k = f - i, a = i * 3, q = this.p, j = Math.min(this.n - 1, i + (k > 0.5 ? 1 : 0)) * 3, h = Math.max(0, i - (k > 0.5 ? 0 : 1)) * 3, w = k > 0.5 ? k - 0.5 : k + 0.5; pos.set(q[a] + (q[a + 3] - q[a]) * k, q[a + 1] + (q[a + 4] - q[a + 1]) * k, q[a + 2] + (q[a + 5] - q[a + 2]) * k);
+    const x0 = q[h + 3] - q[h], y0 = q[h + 4] - q[h + 1], z0 = q[h + 5] - q[h + 2], x1 = q[j + 3] - q[j], y1 = q[j + 4] - q[j + 1], z1 = q[j + 5] - q[j + 2]; dir.set(x0 + (x1 - x0) * w, y0 + (y1 - y0) * w, z0 + (z1 - z0) * w).normalize(); }
+}
+
 const SWARM_VERT = /* glsl */`
 #include <ag_common>
 attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;
@@ -112,14 +121,13 @@ export function buildLife(ctx: EnvContext, w: World, kit: Kit, parent: THREE.Gro
 
   // ───── movers ─────
   const mv = new Batch('movers', kit, { layer: 0, shadow: true }), I = new THREE.Matrix4();
-  const loops = [[[300, -430], [560, -500], [800, -330], [985, -160], [900, -40], [720, -20], [690, -200], [440, -210]], [[1180, -520], [1600, -260], [2300, -200], [2500, -700], [1900, -1000], [1300, -900]]].map((pts) => new THREE.CatmullRomCurve3(pts.map(([x, z]) => new V(x, 0, z)), true)), len = loops.map((l) => l.getLength());
-  loops.forEach((l) => { l.arcLengthDivisions = 300; l.updateArcLengths(); });
+  const loops = [[[300, -430], [560, -500], [800, -330], [985, -160], [900, -40], [720, -20], [690, -200], [440, -210]], [[1180, -520], [1600, -260], [2300, -200], [2500, -700], [1900, -1000], [1300, -900]]].map((pts) => new Path(new THREE.CatmullRomCurve3(pts.map(([x, z]) => new V(x, 0, z)), true)));
   const foils = [0, 1, 2].map((i) => ({ id: mv.put('hydrofoil', I, tint('#ff8a4c', 0.3 * i), 200, 4000), l: i === 2 ? 1 : 0, u: i * 0.47, v: 17 }));
   const liner = mv.put('liner', I, tint('#0f7f86', 2.4), 260, 5000);
   const ships = ([[-0.6, 640, 175, 460, 0.05], [0.9, 1500, 230, 900, 0.03], [2.6, 420, 150, 620, 0.04]] as const).map(([a, r, y, d, sp]) => ({ id: mv.put('airship', I, tint('#ffffff', 0.4), 420, 9000), a, r, y, d, sp }));
   // maglev: city → over the boulevard → past the spire → out over the sea
-  const rail = new THREE.CatmullRomCurve3([[-900, 21, 120], [-420, 21, -20], [-120, 21, -96], [30, 21, -112], [260, 20, -200], [520, 20, -310], [800, 20, -372], [1060, 20, -352], [1400, 20, -420], [2000, 20, -620], [2900, 20, -760], [4200, 20, -800]].map(([x, y, z]) => new V(x, y, z))), RL = (rail.arcLengthDivisions = 600, rail.getLength());
-  for (let d = 12; d < RL - 12; d += 24) { const u = d / RL; rail.getPointAt(u, p); const t = rail.getTangentAt(u); w.big.put(w.free(p.x, p.z, 2.5) ? 'guideway' : 'guideway_span', w.w(p.x, p.y, p.z, (Math.atan2(-t.x, -t.z) * 180) / Math.PI), new THREE.Vector4(1, 1, 1, 0.5), 160, 2600); }
+  const t = new V(), rail = new Path(new THREE.CatmullRomCurve3([[-900, 21, 120], [-420, 21, -20], [-120, 21, -96], [30, 21, -112], [260, 20, -200], [520, 20, -310], [800, 20, -372], [1060, 20, -352], [1400, 20, -420], [2000, 20, -620], [2900, 20, -760], [4200, 20, -800]].map(([x, y, z]) => new V(x, y, z)))), RL = rail.length;
+  for (let d = 12; d < RL - 12; d += 24) { rail.at(d / RL, p, t); w.big.put(w.free(p.x, p.z, 2.5) ? 'guideway' : 'guideway_span', w.w(p.x, p.y, p.z, (Math.atan2(-t.x, -t.z) * 180) / Math.PI), new THREE.Vector4(1, 1, 1, 0.5), 160, 2600); }
   const trains = [0, 1].map((k) => ({ ids: [0, 1, 2, 3].map(() => mv.put('maglev', I, tint('#ffffff', 0.4), 220, 3500)), u0: k * 0.5, dir: k ? -1 : 1 }));
   const taxis = Array.from({ length: Math.round(9 * hi) }, (_, i) => ({ id: mv.put('drone', I, tint('#ffffff', 0.4), 1e9, 700), a: R() * 6.28, r: 90 + 240 * R(), x: [120, 420, 930, 700][i % 4], z: [-420, -520, -510, -200][i % 4], y: 46 + 50 * R(), v: (0.05 + 0.05 * R()) * (i % 2 ? 1 : -1) }));
   mv.build(parent);
@@ -127,15 +135,15 @@ export function buildLife(ctx: EnvContext, w: World, kit: Kit, parent: THREE.Gro
   const wg = new THREE.PlaneGeometry(13, 95, 1, 8); wg.rotateX(-Math.PI / 2); wg.translate(0, 0.32, 47); { const u = wg.attributes.uv, q = wg.attributes.position; for (let i = 0; i < u.count; i++) { const f = (q.getZ(i) + 0.5) / 95; q.setX(i, q.getX(i) * (0.35 + f * 1.5)); u.setY(i, f); } }
   const wm = new THREE.ShaderMaterial({ name: 'mbWake', ...PREMULT, uniforms: { agEnv: ctx.shared.agEnv, agEnvLod: ctx.shared.agEnvLod }, vertexShader: 'varying vec3 vP; varying vec2 vUv; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vP = p.xyz; vUv = uv; gl_Position = projectionMatrix * viewMatrix * p; }', fragmentShader: WAKE_FRAG });
   const wakes = foils.map(() => { const m = new THREE.Mesh(wg, wm); m.layers.set(1); m.name = 'mb.wake'; m.renderOrder = 6; parent.add(m); return m; });
-  const Y = new V(0, 1, 0), t = new V(), q = new THREE.Quaternion(), one = new V(1, 1, 1), M = new THREE.Matrix4(), look = (dir: THREE.Vector3) => q.setFromAxisAngle(Y, Math.atan2(-dir.x, -dir.z));
+  const Y = new V(0, 1, 0), q = new THREE.Quaternion(), one = new V(1, 1, 1), M = new THREE.Matrix4(), look = (dir: THREE.Vector3) => q.setFromAxisAngle(Y, Math.atan2(-dir.x, -dir.z));
   let tick = 0;
   return {
     update(dt, time, cam) {
       void dt; tick++;
-      foils.forEach((f, i) => { const u = (f.u + (time * f.v) / len[f.l]) % 1; loops[f.l].getPointAt(u, p); loops[f.l].getTangentAt(u, t); look(t); p.y = 0.15 * Math.sin(time * 1.3 + i * 2); mv.move(f.id, M.compose(p, q, one)); wakes[i].position.copy(p); wakes[i].quaternion.copy(q); });
+      foils.forEach((f, i) => { loops[f.l].at((f.u + (time * f.v) / loops[f.l].length) % 1, p, t); look(t); p.y = 0.15 * Math.sin(time * 1.3 + i * 2); mv.move(f.id, M.compose(p, q, one)); wakes[i].position.copy(p); wakes[i].quaternion.copy(q); });
       { const a = Math.sin(time * 0.011 + 0.4); p.set(1090 + a * 230, 0, 17 - a * 6); q.setFromAxisAngle(Y, -Math.PI / 2 + 0.026); mv.move(liner, M.compose(p, q, one)); }
       for (const s of ships) { const a = s.a + time * s.sp * 0.12; p.set(1000 + Math.cos(a) * s.r, s.y + 3 * Math.sin(time * 0.2 + s.r), -120 + Math.sin(a) * s.d); t.set(-Math.sin(a) * s.r, 0, Math.cos(a) * s.d).normalize(); look(t); mv.move(s.id, M.compose(p, q, one)); }
-      for (const r of trains) for (let c = 0; c < 4; c++) { const d = (((r.u0 * RL + r.dir * time * 46 + c * 27.6) % RL) + RL) % RL; rail.getPointAt(Math.min(0.9995, d / RL), p); rail.getTangentAt(Math.min(0.9995, d / RL), t); if (c < 2) t.negate(); look(t); p.y += 0.25; mv.move(r.ids[c], M.compose(p, q, one)); }
+      for (const r of trains) for (let c = 0; c < 4; c++) { const d = (((r.u0 * RL + r.dir * time * 46 + c * 27.6) % RL) + RL) % RL; rail.at(d / RL, p, t); if (c < 2) t.negate(); look(t); p.y += 0.25; mv.move(r.ids[c], M.compose(p, q, one)); }
       for (const d of taxis) { const a = d.a + time * d.v; p.set(d.x + Math.cos(a) * d.r, d.y + 2 * Math.sin(time * 0.5 + d.a), d.z + Math.sin(a) * d.r); t.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(Math.sign(d.v)); look(t); mv.move(d.id, M.compose(p, q, one)); }
       const k = 0.6 + 0.4 * hi; mv.update(cam, k, tick < 3); boats.update(cam, k, tick < 3); crowdA[0].visible = crowdA[1].visible = cam.distanceToSquared(c1) < 420 * 420; crowdB.visible = cam.distanceToSquared(c2) < 420 * 420;
     },
