@@ -92,7 +92,7 @@ void main() {
   } else c = textureLod(tColor, uv, 0.0).rgb;
   c *= agMisc.w;                                    // exposure
   vec3 bl = textureLod(tBloom, uv, 0.0).rgb;
-  c = mix(c, c * (1.0 - 0.5 * film) + bl * 0.6 * film, film);
+  c = mix(c, c * (1.0 - 0.2 * film) + bl * 0.7 * film, film);
   c += bl * uBloom.x;
   c += textureLod(tStreak, vUv, 0.0).rgb * uBloom.y;
   c += bl * lens.w * uBloom.x * 0.9 * uBloom.z;     // dirt catches the glow

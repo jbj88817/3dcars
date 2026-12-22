@@ -327,12 +327,12 @@ vec3 enc(vec3 c) { c = max(c, vec3(0.0)) * agMisc.w; return c / (1.0 + max(c.r, 
 vec3 dec(vec3 c) { return c / max(1e-3, 1.0 - max(c.r, max(c.g, c.b))) / agMisc.w; }
 vec3 toY(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
 vec3 toC(vec3 c) { float t = c.x - c.z; return vec3(t + c.y, c.x + c.z, t - c.y); }
-vec3 hist(vec2 uv, vec2 res) {
+vec3 hist(vec2 uv, vec2 res) { // sharp (Catmull-Rom) in the compressed range: in linear light its negative lobes cut teeth into bright edges
   vec2 p = uv * res, c = floor(p - 0.5) + 0.5, f = p - c, f2 = f * f, f3 = f2 * f;
   vec2 w0 = -0.5 * f3 + f2 - 0.5 * f, w1 = 1.5 * f3 - 2.5 * f2 + 1.0, w3 = 0.5 * f3 - 0.5 * f2, w2 = 1.0 - w0 - w1 - w3, w12 = w1 + w2;
   vec2 a = (c - 1.0) / res, b = (c + w2 / w12) / res, d = (c + 2.0) / res;
-  vec3 s = texture(tHist, vec2(b.x, b.y)).rgb * w12.x * w12.y + texture(tHist, vec2(b.x, a.y)).rgb * w12.x * w0.y + texture(tHist, vec2(b.x, d.y)).rgb * w12.x * w3.y
-         + texture(tHist, vec2(a.x, b.y)).rgb * w0.x * w12.y + texture(tHist, vec2(d.x, b.y)).rgb * w3.x * w12.y;
+  vec3 s = enc(texture(tHist, vec2(b.x, b.y)).rgb) * w12.x * w12.y + enc(texture(tHist, vec2(b.x, a.y)).rgb) * w12.x * w0.y + enc(texture(tHist, vec2(b.x, d.y)).rgb) * w12.x * w3.y
+         + enc(texture(tHist, vec2(a.x, b.y)).rgb) * w0.x * w12.y + enc(texture(tHist, vec2(d.x, b.y)).rgb) * w3.x * w12.y;
   return s / (w12.x * w12.y + w12.x * w0.y + w12.x * w3.y + w0.x * w12.y + w3.x * w12.y);
 }
 void main() {
@@ -351,7 +351,7 @@ void main() {
   if (uReset > 0.5 || any(lessThan(prev, vec2(0.0))) || any(greaterThan(prev, vec2(1.0)))) { gl_FragColor = vec4(dec(max(toC(cur), vec3(0.0))), 1.0); return; }
   vec3 mu = m1 / 9.0, sg = sqrt(max(m2 / 9.0 - mu * mu, vec3(0.0)));
   float px = length(v.xy * res);
-  vec3 h = toY(enc(max(hist(prev, res), vec3(0.0))));
+  vec3 h = toY(max(hist(prev, res), vec3(0.0)));
   float gam = mix(1.35, 0.95, clamp(px * 0.12, 0.0, 1.0));
   vec3 e = sg * gam + 0.0015, dH = h - mu, r = abs(dH / e); float k = max(r.x, max(r.y, r.z));
   if (k > 1.0) h = mu + dH / k;
@@ -406,6 +406,7 @@ void main() {
     vec2 us = vs.xy * uRad.y + radial(uv, vs); float ls = min(length(us * res), lpx), d = abs(t) * lpx * 2.0;
     float zf = clamp(1.0 + (vc.z - vs.z) / (0.02 * min(vc.z, vs.z) + 0.05), 0.0, 1.0);  // sample in front
     float zb = clamp(1.0 - (vc.z - vs.z) / (0.02 * min(vc.z, vs.z) + 0.05), 0.0, 1.0);  // sample behind
+    if (vs.w > 0.4 && vc.w < 0.4 && vs.z < vc.z + 1.5) { zf = 1.0; zb = 0.0; } // a car next to road at the same distance is in front of it: no smear of its lights into the blur beside it
     float ww = zf * clamp(1.0 - d / max(ls, 1e-3), 0.0, 1.0) + zb * clamp(1.0 - d / max(lc, 1e-3), 0.0, 1.0)
              + (1.0 - smoothstep(0.95 * ls, 1.05 * ls + 0.01, d)) * (1.0 - smoothstep(0.95 * lc, 1.05 * lc + 0.01, d)) * 2.0;
     s += textureLod(tColor, uv, 0.0).rgb * ww; w += ww;
@@ -515,7 +516,7 @@ vec3 beads(vec2 uv, float t, float n) {
 void main() {
   vec2 uv = vUv * vec2(uRain.y, 1.0); vec3 s = vec3(0.0);
   if (uRain.x > 0.0) { float t = agTime.x * uRain.z; s = beads(uv, agTime.x, 13.0) + beads(uv + 3.7, agTime.x, 22.0) * 0.7 + drops(uv, t, 9.0, 1.0) + drops(uv + 0.31, t * 1.2, 14.0, 7.0) * 0.8; s *= uRain.x; }
-  float edge = smoothstep(0.15, 0.75, length(vUv - 0.5)); s *= 0.35 + 0.65 * edge;
+  s *= mix(0.05, 1.0, smoothstep(0.24, 0.52, length((vUv - vec2(0.5, 0.45)) * vec2(1.0, 0.85)))); // the air stream keeps the middle clear: the player's car and the road ahead are not refracted
   float dirt = pow(agFbm(uv * 6.0), 3.0) * 1.2 + smoothstep(0.62, 0.9, agNoise(uv * 23.0)) * 0.4;
   gl_FragColor = vec4(s.xy * 0.02, clamp(s.z, 0.0, 1.0), dirt);
 }

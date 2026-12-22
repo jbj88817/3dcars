@@ -167,7 +167,7 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
     const h = Math.max(0, car.h - 0.02);
     // on track the road shader draws contact shadows and glow itself; ours is for the garage, the grid and the podium
     const still = group.userData.pool ? 1 : 1 - clamp01((Math.abs(car.speed) - 6) / 10);
-    pu.uShade.value = still; pu.uBend.value = bend;
+    pu.uShade.value = still; pu.uBend.value = bend; pu.uCurl.value = group.userData.curl ?? 0;
     pool.visible = pool.material === poolMat && h < 2.4 && lod < 2; pool.position.y = -car.h; pu.uSize.value.w = h + lift;
     pu.uGlowC.value.copy(tier > 0 ? tc : tg); pu.uTailC.value.copy(BRAKE).lerp(tg, 1 - brake); pu.uJetC.value.copy(jet);
     pu.uAmt.value.set(((0.05 + 0.6 * tierHold) * still + (0.25 + 0.25 * still) * g) * lamp, (0.035 * still + brake * (0.3 + 0.3 * still)) * lamp, thrust * (0.15 + 0.45 * still), 0);

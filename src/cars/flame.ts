@@ -91,20 +91,21 @@ export function poolUniforms() {
     uRotor: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, /* x, z, radius, amount */
     uShade: { value: 1 },
     uBend: { value: 0 },                               /* curvature of the road along the car, + = rising ahead and behind */
+    uCurl: { value: 0 },                               /* the same across the car: tubes and half-pipes */
   };
 }
 export type PoolUniforms = ReturnType<typeof poolUniforms>;
 
 /** Light and contact shadow on the road in one quad. Premultiplied: darkens by alpha, then adds light. */
 export function poolMesh(u: PoolUniforms): THREE.Mesh {
-  const g = new THREE.PlaneGeometry(1, 1, 1, 16).rotateX(-Math.PI / 2);
+  const g = new THREE.PlaneGeometry(1, 1, 8, 16).rotateX(-Math.PI / 2);
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 6);
   const m = new THREE.ShaderMaterial({
     name: 'car-pool', uniforms: u, transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     vertexShader: /* glsl */`
-      uniform vec4 uSize; uniform float uBend, uShade; varying vec2 vP;
-      void main() { vP = position.xz * vec2(7.0, 12.0) + vec2(0.0, -0.6); vec4 mv = modelViewMatrix * vec4(vP.x, 0.02 + 0.5 * uBend * vP.y * vP.y, vP.y, 1.0);
+      uniform vec4 uSize; uniform float uBend, uCurl, uShade; varying vec2 vP;
+      void main() { vP = position.xz * vec2(7.0, 12.0) + vec2(0.0, -0.6); float a = uCurl * vP.x; vec4 mv = modelViewMatrix * vec4(vP.x * (1.0 - a * a / 6.0), 0.02 + 0.5 * uBend * vP.y * vP.y + 0.5 * a * vP.x * (1.0 - a * a / 12.0), vP.y, 1.0);
         mv.xyz *= 1.0 - mix(0.22, 0.04, uShade) / max(length(mv.xyz), 1.0); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: /* glsl */`
       uniform vec4 uSize, uAmt; uniform vec3 uGlowC, uTailC, uJetC, uHeadC; uniform vec4 uRotor[4]; uniform float uShade; varying vec2 vP;
