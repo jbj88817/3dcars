@@ -46,18 +46,20 @@ export const FEEL = {
   driftAngle: 0.31, driftAngleSteer: 0.19,
   driftDrag: 0.03,                    // speed lost per second at full angle, share
   driftBrake: 0.05,                   // and at full lock into the corner: tight costs speed
-  tier: [0.34, 0.72, 1.08] as const,    // seconds of ideal drifting per tier
+  tier: [0.33, 0.68, 0.98] as const,    // seconds of ideal drifting per tier
   /** Held past the last tier, the release lasts longer: share of its time per extra second, and the most. */
-  over: 0.6, overMax: 1.2,
+  over: 0.5, overMax: 1,
   /** Linked drifts: a slide begun within `linkTime` s of the last release starts with this share of its charge, but always below the first tier. */
   linkTime: 1.6, link: 0.6, linkMax: 0.95,
+  /** A drift boost is worth full time `spool` s after the last one, down to `spoolMin` right behind it: one good slide per bend beats pumping it with short ones. */
+  spool: 13, spoolMin: 0,
   // boosts: [seconds, top speed multiplier, instant kick m/s]
   boost: {
-    pad: [1.1, 1.22, 8], drift1: [0.8, 1.15, 5], drift2: [1.5, 1.19, 7], drift3: [2.4, 1.23, 10], surge: [1.9, 1.25, 11],
+    pad: [1.1, 1.22, 8], drift1: [1.6, 1.18, 9], drift2: [3, 1.22, 11], drift3: [3.9, 1.25, 12], surge: [1.9, 1.25, 11],
     slip: [1.2, 1.14, 5], trick: [0.85, 1.15, 5], start: [1.3, 1.18, 7], comet: [0.3, 1.3, 6],
   } as Record<string, readonly [number, number, number]>,
   /** A second boost on top of a running one adds this share of the shorter time, and no speed. */
-  boostStack: 0.75, boostMax: 4.5,
+  boostStack: 0.3, boostMax: 5.5,
   /** Nothing goes much faster than this × class speed (Pro 420, Apex 520 km/h): photons, tow, boost and slopes share it. */
   vCap: 1.3,
   boostAccel: 86,
@@ -77,6 +79,6 @@ export const FEEL = {
   /** Extra shove of the engine at low speed, so nobody crawls after the lights, a hit or a rescue. */
   launch: 0.85, launchTo: 62,
   /** Weapon hits: speed kept at the blow and at the end of the spin, seconds of spin, seconds nobody can hit the car again. */
-  hitKeep: 0.76, hitEnd: 0.45, hitTime: 1.05, hitSafe: 4,
+  hitKeep: 0.76, hitEnd: 0.45, hitTime: 1.15, hitSafe: 4,
   slope: 0.36,
 };

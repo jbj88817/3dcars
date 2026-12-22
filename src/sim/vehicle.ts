@@ -50,6 +50,8 @@ export interface Car extends VehicleState {
   linkQ: number; linkT: number;
   /** Seconds a full charge has been held. */
   overT: number;
+  /** Seconds since the last drift boost. */
+  spool: number;
   maxLap: number; lapStart: number;
   /** previous sim state for interpolation */
   prev: Float64Array; cur: Float64Array;
@@ -75,7 +77,7 @@ export function createCar(info: RacerInfo, spec: CarSpec, difficulty: Difficulty
     driftHeld: false, hopT: 0, hopDir: 0, driftArmed: false, driftTime: 0, exitT: 0, wallT: 9, wallSide: 0, scrapeEvt: 0,
     invuln: 0, spin: 0, spinV: 0, slipReady: 0, trickT: 0, trickDone: false, trickAngle: 0,
     safeS: 0, safeX: 0, fallT: 0, respawnStage: 0, rollV: 0, pitchV: 0, heaveV: 0, airPitch: 0, surfPitch: 0, latG: 0, longG: 0,
-    startRev: 0, overheat: 0, stall: 0, grind: 0, immune: 0, falling: false, canTrick: false, linkQ: 0, linkT: 0, overT: 0, threats: { missile: 0, emp: 0, comet: 0, mine: 0, missileX: 0, cometX: 0, mineX: 0 }, maxLap: 0, lapStart: 0,
+    startRev: 0, overheat: 0, stall: 0, grind: 0, immune: 0, falling: false, canTrick: false, linkQ: 0, linkT: 0, overT: 0, spool: 99, threats: { missile: 0, emp: 0, comet: 0, mine: 0, missileX: 0, cometX: 0, mineX: 0 }, maxLap: 0, lapStart: 0,
     prev: new Float64Array(POSE), cur: new Float64Array(POSE), view: { s: 0, x: 0, h: 0, yaw: 0, phi: 0, V: 0 }, autopilot: !info.isPlayer, wrongT: 0,
     stat: { wall: 0, fall: 0, hits: 0, air: 0, drift: 0, tiers: [0, 0, 0], pads: 0, items: 0, overtakes: 0, scrape: 0 },
   };
@@ -98,11 +100,11 @@ export function giveBoost(w: World, c: Car, kind: BoostKind, scale = 1) {
   if (c.empTime > 0 && kind !== 'comet') return;
   // boosts add up in time, not in speed: the stronger one sets the pace, the shorter one makes it last
   const left = c.boostTime;
-  c.boostTime = left > 0 ? Math.max(left, Math.min(FEEL.boostMax, Math.max(left, t) + Math.min(left, t) * FEEL.boostStack)) : t;
+  c.boostTime = left > 0 ? Math.max(left, Math.min(FEEL.boostMax, Math.max(left, t) + Math.min(left, t) * FEEL.boostStack)) : Math.min(FEEL.boostMax, t);
   c.boostMul = left > 0 ? Math.max(c.boostMul, mul) : mul;
   c.boostKind = kind;
   const target = boostTarget(c, c.topSpeed || c.p.top);
-  if (c.V < target) c.V = Math.min(target, c.V + B[2]);
+  if (c.V < target) c.V = Math.min(target, c.V + B[2] * Math.min(1, scale));
   w.bus.emit('boost', { car: c.info.id, kind });
 }
 
@@ -112,7 +114,10 @@ export function endDrift(w: World, c: Car, reward: boolean) {
   if (reward) { c.linkT = FEEL.linkTime; c.linkQ = Math.min(FEEL.linkMax, c.driftCharge * FEEL.link); } else c.linkT = 0;
   const over = c.overT; c.drift = 0; c.driftCharge = 0; c.overT = 0; c.driftArmed = false; c.exitT = 0.3; c.driftTime = 0;
   w.bus.emit('driftEnd', { car: c.info.id, tier });
-  if (tier > 0) { c.stat.tiers[tier - 1]++; giveBoost(w, c, (['drift1', 'drift2', 'drift3'] as const)[tier - 1], tier === 3 ? 1 + Math.min(FEEL.overMax, over * FEEL.over) : 1); }
+  if (tier > 0) {
+    c.stat.tiers[tier - 1]++; giveBoost(w, c, (['drift1', 'drift2', 'drift3'] as const)[tier - 1], (tier === 3 ? 1 + Math.min(FEEL.overMax, over * FEEL.over) : 1) * lerp(FEEL.spoolMin, 1, clamp01(c.spool / FEEL.spool)));
+    c.spool = 0;
+  }
 }
 
 /** Knock a car out. Returns false when it was immune. */
@@ -161,7 +166,7 @@ export function stepCar(w: World, c: Car, dt: number) {
 
   // ── timers ──
   c.invuln = dec(c.invuln, dt); c.empTime = dec(c.empTime, dt); c.shieldTime = dec(c.shieldTime, dt); c.exitT = dec(c.exitT, dt); c.stall = dec(c.stall, dt);
-  c.wallT += dt; c.scrapeEvt += dt; c.linkT = dec(c.linkT, dt); c.immune = c.stunTime > 0 || c.empTime > 0 ? 0 : c.invuln;
+  c.wallT += dt; c.scrapeEvt += dt; c.linkT = dec(c.linkT, dt); c.spool += dt; c.immune = c.stunTime > 0 || c.empTime > 0 ? 0 : c.invuln;
   if (c.wallT > 0.3) c.grind = Math.max(0, c.grind - FEEL.grindFade * dt);
   if (c.stunTime > 0) { c.stunTime = dec(c.stunTime, dt); c.spin += c.spinV * dt; if (c.stunTime === 0) { c.spin = 0; c.spinV = 0; } }
   if (c.boostTime > 0) { c.boostTime = dec(c.boostTime, dt); if (c.boostTime === 0) { c.boostKind = null; c.boostMul = 1; } }
