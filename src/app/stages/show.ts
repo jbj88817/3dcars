@@ -126,13 +126,13 @@ void main() { int i = int(vS.x + 0.5); float h = i == 0 ? uHead.x : i == 1 ? uHe
 /** Beams from the lamp heads. `uAim`: the point they share; `uFan`: 1 = spread out over the stands, 0 = all on that point. */
 export function floods(feet: V3[], shared: Record<string, THREE.IUniform>, u: { uAim: THREE.IUniform; uFan: THREE.IUniform; uK: THREE.IUniform }): THREE.Mesh {
   const n = feet.length, src = new THREE.CylinderGeometry(1, 1, 1, 24, 5, true).translate(0, 0.5, 0), g = new THREE.InstancedBufferGeometry(); g.index = src.index; g.setAttribute('position', src.attributes.position); g.setAttribute('normal', src.attributes.normal); const a = new Float32Array(n * 4); feet.forEach((f, i) => a.set([...f, i], i * 4)); g.setAttribute('aF', new THREE.InstancedBufferAttribute(a, 4)); g.instanceCount = n;
-  return put(new THREE.Mesh(g, new THREE.ShaderMaterial({ ...PREMULT, name: 'stage-floods', side: THREE.DoubleSide, uniforms: { ...u, agSceneDepth: shared.agSceneDepth, agProjZ: shared.agProjZ }, vertexShader: `#include <ag_common>
+  return put(new THREE.Mesh(g, new THREE.ShaderMaterial({ ...PREMULT, name: 'stage-floods', side: THREE.BackSide, uniforms: { ...u, agSceneDepth: shared.agSceneDepth, agProjZ: shared.agProjZ }, vertexShader: `#include <ag_common>
 attribute vec4 aF; uniform vec3 uAim; uniform float uFan; varying vec3 vN; varying vec3 vP; varying vec3 vD; varying float vY;
 void main() { float t = agTime.x * 0.5 + aF.w * 2.1; vec3 e = vec3(aF.x * -0.35 + 5.0 * sin(t), 0.0, 3.0 + 4.0 * cos(t * 0.83)); vec3 to = mix(uAim, e, uFan), d = to - aF.xyz; float L = length(d) + 1.5; d = normalize(d); vec3 x = normalize(cross(d, vec3(0.0, 0.0, 1.0))), z = cross(x, d); float r = mix(0.16, 1.15, position.y); vY = position.y; vN = x * normal.x + z * normal.z; vD = d; vP = aF.xyz + d * position.y * L + (x * position.x + z * position.z) * r; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }`,
     fragmentShader: `#include <ag_common>
 #include <ag_soft>
 varying vec3 vN; varying vec3 vP; varying vec3 vD; varying float vY; uniform vec3 uK;
-void main() { vec3 V = normalize(cameraPosition - vP), S = normalize(V - vD * dot(V, vD)); float f = pow(abs(dot(normalize(vN), S)), 3.0), n = 0.55 + 0.9 * agFbm(vP * 0.55 + vec3(agTime.x * 0.10, -agTime.x * 0.16, 0.0)); float k = f * n * (0.25 + exp(-vY * 3.0)) * smoothstep(1.0, 0.72, vY) * smoothstep(0.0, 0.03, vY) * agSoft(0.8); gl_FragColor = vec4(uK * k, 0.0); }` })), 'floods', 7);
+void main() { vec3 V = normalize(cameraPosition - vP), S = normalize(V - vD * dot(V, vD)); float f = pow(abs(dot(normalize(vN), S)), 3.0), n = 1.1 + 1.8 * agNoise(vP * 0.8 + vec3(agTime.x * 0.14, -agTime.x * 0.22, 0.0)); float k = f * n * (0.25 + exp(-vY * 3.0)) * smoothstep(1.0, 0.72, vY) * smoothstep(0.0, 0.03, vY) * agSoft(0.8); gl_FragColor = vec4(uK * k, 0.0); }` })), 'floods', 7);
 }
 
 // ───────────────────────── big screens ─────────────────────────
