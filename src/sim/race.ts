@@ -76,7 +76,7 @@ export const DIRECTOR: Record<Difficulty, Direction> = {
  * Metres (at Pro speed) the front group lets the person gain on it before the last third of the final lap, where nobody waits for anybody any more. Rivals drive the closing
  * corners of some circuits better than people do; without this the same places would come out every time.
  */
-export const FINALE: Record<string, number> = { other: 8, boreal: 16, meridian: 30, perihelion: 75 };
+export const FINALE: Record<string, number> = { other: 8, boreal: 16, meridian: 30, perihelion: 45 };
 
 export function createRace(o: RaceOptions): Race {
   const { track, bus } = o, rng = createRng(o.seed), L = track.length, laps = o.laps;
@@ -250,7 +250,8 @@ export function createRace(o: RaceOptions): Race {
     }
     // item gates
     for (let b = 0; b < boxes.length; b++) {
-      const bx = boxes[b]; if (bx.cooldown > 0) continue;
+      // a box somebody took a moment ago still gives a person theirs: in a tight pack one gate in five came up empty
+      const bx = boxes[b]; if (bx.cooldown > 0 && !(c.info.isPlayer && !c.item && c.itemRoll <= 0)) continue;
       let d = c.s - bx.s; if (d > L / 2) d -= L; else if (d < -L / 2) d += L; if (d < -2.8 || d > 2.8 || Math.abs(bx.x - c.x) > 1.75 || c.h > 3.2) continue;
       bx.cooldown = 0.55; bus.emit('itemBox', { car: i, index: b });
       if (!c.item && c.itemRoll <= 0 && c.cometTime <= 0 && !c.finished) c.itemRoll = 1.35;
