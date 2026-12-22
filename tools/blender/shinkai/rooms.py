@@ -35,8 +35,31 @@ def shelf(x0, x1, y, z, r, n=4, gap=.42, depth=.32, bright=1.0):
         while x < x1 - .12: ww = r.uniform(.05, .16); hh = r.uniform(.16, gap - .08); box(x, y - depth + .05, z + k * gap + .03, x + ww * .9, y - .04, z + k * gap + .03 + hh, [c * bright for c in r.choice([(.6, .12, .06), (.75, .6, .35), (.08, .3, .26), (.7, .65, .55), (.12, .2, .32), (.7, .35, .08)])]); x += ww
 
 
+GOODS = [(.6, .12, .06), (.75, .6, .35), (.08, .3, .26), (.7, .65, .55), (.12, .2, .32), (.7, .35, .08)]
+def side_shelf(s, y0, y1, z, r, n=5, gap=.46, d=.34, bright=1.2):   # goods along a side wall, s = -1 left, 1 right
+    X = lambda a, b: (min(s * a, s * b), max(s * a, s * b))
+    for k in range(n):
+        a, b = X(2 - d, 2); box(a, y0, z + k * gap, b, y1, z + k * gap + .03, (.35, .25, .16)); y = y0 + .04
+        while y < y1 - .14: w = r.uniform(.07, .2); h = r.uniform(.18, gap - .08); a, b = X(2 - d + .04, 1.96); box(a, y, z + k * gap + .03, b, y + w * .88, z + k * gap + .03 + h, [c * bright for c in r.choice(GOODS)]); y += w
+def side_things(k, r):   # what a passer-by sees at a slant: pictures, doors, coats, wall lamps, shelves
+    for s in (-1, 1):
+        X = lambda a, b: (min(s * a, s * b), max(s * a, s * b))
+        def flat(y0, z0, y1, z1, c, d=.03, em=0): a, b = X(2 - d, 2); box(a, y0, z0, b, y1, z1, c, .5, em)
+        if k < 16:
+            t = r.randrange(4)
+            if t == 0: [flat(.5 + i * 1.0, 1.4 + .15 * (i % 2), 1.15 + i * 1.0, 2.2 + .1 * (i % 2), r.choice(GOODS)) for i in range(3)]
+            elif t == 1: flat(1.2, 0, 2.2, 2.2, (.28, .17, .1), .06); flat(1.3, .1, 2.1, 2.1, (.4, .26, .15), .08); flat(2.7, 1.3, 3.5, 2.3, r.choice(GOODS))
+            elif t == 2: side_shelf(s, .7, 2.9, .2, r, 5)
+            else: flat(.6, 1.75, 2.8, 1.82, (.25, .16, .1), .1); [flat(.7 + i * .42, .75 + .2 * (i % 2), 1.02 + i * .42, 1.75, r.choice(GOODS), .16) for i in range(5)]
+            if r.random() < .6: ball(s * 1.85, 3.2, 2.2, .13, (1, .7, .4), 9)
+        elif k < 20: flat(.6, 1.1, 2.0, 2.3, (.75, .78, .8)); flat(2.3, 1.1, 3.5, 2.3, (.2, .35, .4))
+        elif k >= 24:
+            if (k + (s > 0)) % 3: side_shelf(s, .4, 3.6, .25, r, 6, .44, .36, 1.4)
+            else: [flat(.4 + i * .85, 1.2 - .3 * (i % 2), 1.1 + i * .85, 2.3 - .2 * (i % 2), r.choice(GOODS), .03, .15) for i in range(4)]; flat(.3, 2.6, 3.8, 2.68, (1, .8, .55), .05, 3)
+
+
 def build(k):
-    r = random.Random(40 + k); warm, cool, jade = (1, .78, .52), (.8, .9, 1), (.5, 1, .8)
+    side_things(k, random.Random(900 + k)); r = random.Random(40 + k); warm, cool, jade = (1, .78, .52), (.8, .9, 1), (.5, 1, .8)
     walls = [(.62, .52, .38), (.5, .48, .44), (.42, .5, .46), (.6, .42, .3), (.55, .55, .52)]; floor = r.choice([(.3, .18, .1), (.4, .3, .2), (.25, .24, .23)])
     if k < 16:   # homes
         shell(r.choice(walls), floor); t = k % 8; light(r.uniform(-.6, .6), r.uniform(1.6, 2.6), 3.1, r.uniform(38, 62), warm, .7)

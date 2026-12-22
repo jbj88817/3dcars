@@ -125,6 +125,31 @@ def shrine(q):
     return g
 
 
+def arch(q):
+    """Approach gate of the shrine: lacquered posts either side of the road (x = +-12.1), clear height 9 m, swept double lintel."""
+    g = G(); n = 12 if q == 0 else 6; X = 12.1; m = 16 if q == 0 else 6
+    for s in (-1, 1):
+        g.push((s * X, 0, 0)); g.lathe([(.95, -1.5), (.95, .5), (.8, .62), (.8, 1.5), (.66, 1.62)], n, 'black', smooth=False); g.lathe([(.6, 1.6), (.52, 11.2)], n, 'lacquer'); g.lathe([(.56, 8.55), (.7, 8.6), (.7, 8.9), (.56, 8.95)], n, 'gold', smooth=False); g.pop()
+        if q < 2:
+            g.box(s * X - .18, 2.1, -.95, s * X + .18, 2.5, .95, 'lacquer'); g.push((s * X, 0, 0)); [(g.lathe([(.2, 0), (.2, 3)], 6, 'lacquer')) for _ in (0,)]; g.pop()
+            lantern(g, s * (X - 1.55), 7.6, 0, 1.15, q, 40 + s); g.tube([(s * (X - 1.55), 9.1, 0), (s * (X - 1.55), 8.3, 0)], .03, 'black', 3)
+    g.box(-X - 1.1, 9.05, -.3, X + 1.1, 9.85, .3, 'lacquer', b=.05 if q == 0 else 0); g.box(-X + .7, 8.98, -.16, X - .7, 9.05, .16, 'glow', 'Y', p1=0, p2=150)
+    g.box(-.9, 9.85, -.22, .9, 11.4, .22, 'black'); g.box(-.7, 9.98, .22, .7, 11.28, .26, 'glow', 'z', p1=0, p2=200); g.box(-.7, 9.98, -.26, .7, 11.28, -.22, 'glow', 'Z', p1=0, p2=200)
+    c = lambda u: 11.2 + 1.15 * abs(u) ** 2.4
+    for W, y, h, d, mat, top in ((X + 2.1, 0, .85, .42, 'lacquer', 'lacquer'), (X + 2.7, .85, .42, .62, 'black', 'tile')):
+        for i in range(m):
+            u0, u1 = -1 + 2 * i / m, -1 + 2 * (i + 1) / m; a, e = (u0 * W, c(u0) + y), (u1 * W, c(u1) + y)
+            g.face([(a[0], a[1], d), (e[0], e[1], d), (e[0], e[1] + h, d), (a[0], a[1] + h, d)], mat); g.face([(e[0], e[1], -d), (a[0], a[1], -d), (a[0], a[1] + h, -d), (e[0], e[1] + h, -d)], mat)
+            g.face([(a[0], a[1], -d), (e[0], e[1], -d), (e[0], e[1], d), (a[0], a[1], d)], mat); g.face([(a[0], a[1] + h, d), (e[0], e[1] + h, d), (e[0], e[1] + h, -d), (a[0], a[1] + h, -d)], top)
+        for s in (-1, 1): p = [(s * W, c(1) + y, d), (s * W, c(1) + y, -d), (s * W, c(1) + y + h, -d), (s * W, c(1) + y + h, d)]; g.face(p if s > 0 else p[::-1], 'gold')
+    return g
+
+
+def toro(q):
+    """Tall stone lantern beside the shrine road, 4.4 m."""
+    g = G(); g.push((0, 0, 0), s=1.3); lantern_stone(g, q); g.pop(); return g
+
+
 def lantern_stone(g, q):
     n = 6; g.lathe([(.55, 0), (.5, .3), (.22, .45), (.2, 1.5), (.55, 1.75), (.55, 1.9)], n, 'stone', smooth=False); g.lathe([(.36, 1.9), (.36, 2.5)], n, 'glow', smooth=False, p1=0, p2=230); g.lathe([(.8, 2.5), (.75, 2.62), (.25, 3.0), (.14, 3.05), (0, 3.4)], n, 'stone', smooth=False); g.lathe([(.36, 2.5), (.8, 2.5)], n, 'stone', smooth=False)
 
@@ -159,7 +184,7 @@ def tunnel(q):
             for z in (t, -t): f = [a + v3(0, 0, z), a + o + v3(0, 0, z), e + o + v3(0, 0, z), e + v3(0, 0, z)]; g.face(f if (z > 0) == (s < 0) else f[::-1], 'concrete')
         g.box(s * (W - .02) - .5, 4.7, -L, s * (W - .02) + .5, 4.95, L, 'metal', 'zZ', top='black'); [g.tube([(s * (W - .3 + .0), 5.1 + k * .24, -L), (s * (W - .3), 5.1 + k * .24, L)], .08, ('black', 'paint', 'metal')[k], 5 if q == 0 else 3) for k in range(3)]
         g.tube([(s * (W - 2.6), 7.3, -L), (s * (W - 2.6), 7.3, L)], .38, 'metal', 9 if q == 0 else 5)
-        g.box(s * (W - .62) - .12, 3.0, -1.9, s * (W - .62) + .12, 3.32, 1.9, 'metal'); g.box(s * (W - .78) - .06, 3.05, -1.8, s * (W - .78) + .06, 3.27, 1.8, 'lamp')
+        g.box(s * (W - .62) - .12, 3.0, -1.9, s * (W - .62) + .12, 3.32, 1.9, 'metal'); g.box(s * (W - .78) - .06, 3.05, -1.8, s * (W - .78) + .06, 3.27, 1.8, 'glow', p1=2, p2=255)
         g.box(s * (W - .1) - .06, 1.2, -L, s * (W - .1) + .06, 1.55, L, 'paint', 'zZ', p1=5)
     g.box(-.5, H - .3, -2.4, .5, H + .1, 2.4, 'metal', 'Y', b=b); g.box(-.34, H - .34, -2.2, .34, H - .3, 2.2, 'lamp', 'Y')
     if q == 0:
@@ -293,6 +318,6 @@ def light_bar(q):
     g = G(); g.box(-.5, -.5, -.5, .5, .5, .5, 'glow', p1=0, p2=255); return g
 
 
-HEROES = dict(gate=(gate,), colossal_lantern=(colossal_lantern,), shrine=(shrine,), gantry=(gantry,), tunnel=(tunnel,), portal=(portal,), bracket=(bracket,), box=(unit_box,), ledge=(ledge,), light_bar=(light_bar,))
+HEROES = dict(gate=(gate,), arch=(arch,), toro=(toro,), colossal_lantern=(colossal_lantern,), shrine=(shrine,), gantry=(gantry,), tunnel=(tunnel,), portal=(portal,), bracket=(bracket,), box=(unit_box,), ledge=(ledge,), light_bar=(light_bar,))
 TOWERS = {f'tower{i}': (tower, i) for i in range(8)}
 MEGAS = {f'mega{i}': (mega, i) for i in range(7)}

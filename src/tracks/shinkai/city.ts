@@ -18,7 +18,7 @@ attribute vec4 _mat;
 #ifndef STATIC
 attribute float aI;
 #endif
-varying vec3 vP; varying vec3 vN; varying vec2 vUv; varying vec4 vM; varying vec4 vI; varying vec4 vC; varying vec4 vAlb;
+varying vec3 vP; varying vec3 vN; varying vec2 vUv; varying vec4 vM; varying vec4 vI; varying vec4 vC; varying vec4 vAlb; varying vec3 vUp;
 ${''}
 vec3 paint(float h) {
   float i = floor(h * 12.0);
@@ -52,6 +52,11 @@ void main() {
     if (m == 8 || m == 17) { float a = agTime.x * 1.3 + vI.x + position.x * 0.4; lp.z += sin(a) * 0.05 * smoothstep(0.0, -2.0, lp.y - 1.0) + (m == 8 ? sin(a * 2.3 + lp.y * 3.0) * 0.02 : 0.0); }
     vP = vec3(dot(m0, vec4(lp, 1.0)), dot(m1, vec4(lp, 1.0)), dot(m2, vec4(lp, 1.0)));
   #endif
+  #ifdef MOVE
+  vUp = vec3(0.0, 1.0, 0.0);
+  #else
+  vUp = normalize(vec3(m0.y, m1.y, m2.y));
+  #endif
   // base colour and gloss per material
   vec3 a = ${V('#55585c')}; float g = 0.0, p1 = _mat.z / 255.0;
   if (m == 0) a = paint(fract(seed * 7.13 + 0.03)) * 0.78;
@@ -63,7 +68,7 @@ void main() {
   else if (m == 10) a = p1 > 0.98 ? ${V('#c9a58c')} : mix(${V('#1d3a1c')}, ${V('#3f5a2a')}, p1);
   else if (m == 11) a = ${V('#101215')};
   else if (m == 12) a = mix(${V('#3b4a4c')}, ${V('#6b5a48')}, step(0.5, fract(seed * 3.3)));
-  else if (m == 13) a = ${V('#8e1410')};
+  else if (m == 13) a = ${V('#6a130d')};
   else if (m == 15) a = ${V('#34373b')};
   else if (m == 16) a = ${V('#17191c')};
   else if (m == 18) a = cloth(fract(p1 * 1.7 + seed * 9.1)) * 0.35 + 0.004;
@@ -74,7 +79,7 @@ void main() {
   else if (m == 26) a = ${V('#7d9490')};
   else if (m == 30) a = ${V('#5d5f63')};
   else if (m == 31) a = mix(${V('#8a5a3e')}, ${V('#c49a78')}, fract(seed * 11.0));
-  g = m == 5 ? 0.8 : m == 12 ? 0.55 : m == 13 ? 0.4 : m == 25 ? 0.5 : m == 15 ? 0.5 : m == 11 ? 0.35 : m == 2 || m == 22 || m == 19 ? 0.22 : 0.08;
+  g = m == 5 ? 0.8 : m == 12 ? 0.55 : m == 13 ? 0.62 : m == 25 ? 0.5 : m == 15 ? 0.5 : m == 11 ? 0.35 : m == 2 || m == 22 || m == 19 ? 0.22 : 0.08;
   vAlb = vec4(a, g);
   gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
 }`;
@@ -85,14 +90,14 @@ const FRAG = /* glsl */`
 ${VOLUME_GLSL}
 ${MIRROR_GLSL}
 uniform sampler2D agNoiseTex, agRipple, uSigns, uRooms; uniform float uFlash, uStart; uniform vec4 uPlaza;
-varying vec3 vP; varying vec3 vN; varying vec2 vUv; varying vec4 vM; varying vec4 vI; varying vec4 vC; varying vec4 vAlb;
+varying vec3 vP; varying vec3 vN; varying vec2 vUv; varying vec4 vM; varying vec4 vI; varying vec4 vC; varying vec4 vAlb; varying vec3 vUp;
 const vec3 ORANGE = ${V(PAL.orange)}, AMBER = ${V(PAL.amber)}, CANDLE = ${V(PAL.candle)}, IVORY = ${V(PAL.ivory)}, JADE = ${V(PAL.jade)}, MINT = ${V(PAL.mint)}, CRIMSON = ${V(PAL.crimson)}, STEEL = ${V(PAL.steel)};
 
 vec3 lampColor(float p) { int k = int(p * 255.0 + 0.5); return k == 0 ? AMBER : k == 1 ? mix(IVORY, MINT, 0.4) : k == 2 ? JADE : k == 3 ? CRIMSON : k == 4 ? CANDLE : k == 5 ? mix(AMBER, IVORY, 0.45) : JADE; }
 
 // room pictures: 8 x 4 tiles, drawn from the front with the back wall at half size
 vec3 room(vec2 cell, vec3 d, float tile, float lod) {
-  vec3 pos = vec3(cell * 2.0 - 1.0, -1.0), dir = vec3(d.x * 2.0, d.y * 2.4, -d.z * 2.0) * vec3(0.5, 0.5, -0.5); dir.z = max(dir.z, 1e-3);
+  vec3 pos = vec3(cell * 2.0 - 1.0, -1.0), dir = vec3(d.x, d.y * 1.2, max(-d.z, 0.02) * 1.7);
   vec3 inv = 1.0 / dir, k = abs(inv) - pos * inv; float t = min(min(k.x, k.y), k.z); pos += t * dir;
   float z = clamp(pos.z * 0.5 + 0.5, 0.0, 1.0), rz = z + 1.0; z = (1.0 - 1.0 / rz) * 2.0;
   vec2 u = pos.xy * mix(1.0, 0.5, z) * 0.5 + 0.5; u = clamp(u, 0.012, 0.988);
@@ -141,14 +146,14 @@ vec3 grid(vec3 rd, vec3 T, vec3 N, int st, float br, float dist, inout vec3 alb,
   float area = (hi.x - lo.x) * (hi.y - lo.y); vec3 avgCol = st == 1 ? mix(STEEL, IVORY, 0.4) * 0.7 : mix(CANDLE, STEEL, 0.18);
   vec3 near_ = col * on * v * win; vec3 avg = avgCol * min(dens, 1.0) * 0.95 * area * (0.6 + 0.8 * agHash21(floor(id / 2.0) + bs));
   if (dist < 260.0 && win > 0.01) {                         // a little depth behind the pane
-    vec2 q = clamp((f - lo) / (hi - lo), 0.0, 1.0); float up = q.y + dot(rd, vec3(0.0, 1.0, 0.0)) * 0.6; near_ *= 0.55 + 0.75 * smoothstep(0.2, 1.0, up) + 0.6 * smoothstep(0.1, 0.0, abs(up - 0.95)); if (fract(h * 91.0) > 0.55) near_ *= smoothstep(0.0, 0.08, abs(fract(q.x + h) - 0.5) - 0.1) * 0.5 + 0.5;
+    vec2 q = clamp((f - lo) / (hi - lo), 0.0, 1.0); float up = q.y + dot(rd, normalize(vUp)) * 0.6; near_ *= 0.55 + 0.75 * smoothstep(0.2, 1.0, up) + 0.6 * smoothstep(0.1, 0.0, abs(up - 0.95)); if (fract(h * 91.0) > 0.55) near_ *= smoothstep(0.0, 0.08, abs(fract(q.x + h) - 0.5) - 0.1) * 0.5 + 0.5;
   }
   alb = mix(alb * paintTone(seed), vec3(0.01, 0.014, 0.02), win * (1.0 - far)); float lines = smoothstep(0.06, 0.02, min(f.y, 1.0 - f.y)); alb *= 1.0 - 0.4 * lines * (1.0 - far); gloss = win * 0.6 * (1.0 - far);
   return mix(near_, avg, far) * (st == 8 ? 1.5 : 1.25);
 }
 void main() {
   int m = int(vM.x + 0.5); vec3 N = normalize(vN), Vv = cameraPosition - vP; float dist = length(Vv); vec3 Vd = Vv / max(dist, 1e-3), rd = -Vd; float ao = vM.y, seed = vI.x / 255.0;
-  vec3 alb = vAlb.rgb, em = vec3(0.0); float gloss = vAlb.a, out_ = 0.0; vec3 T = abs(N.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(N.z, 0.0, -N.x));
+  vec3 alb = vAlb.rgb, em = vec3(0.0); float gloss = vAlb.a, out_ = 0.0; vec3 Up = normalize(vUp), T = abs(dot(N, Up)) > 0.98 ? vec3(1.0, 0.0, 0.0) : normalize(cross(Up, N));
   vec2 wu = abs(N.y) > 0.7 ? vP.xz : vec2(dot(vP, T), vP.y); float nearF = smoothstep(170.0, 60.0, dist);
   if (m == 9) { vec3 a2; em = signGlow(vUv, a2); alb = a2; gloss = 0.35; }
   else if (m == 5) {                                        // panes
@@ -156,9 +161,9 @@ void main() {
     float h = agHash21(id * vec2(3.1, 7.7) + vI.x * 1.913 + pr * 0.37), h2 = fract(h * 57.31), h3 = fract(h * 913.7);
     float on = kind < 0.5 ? step(h, 0.36 * vI.z) : kind < 1.5 ? step(agHash21(vec2(id.y, vI.x)), 0.5 * vI.z) * step(h, 0.8) : kind < 2.5 ? step(h, 0.94 * vI.z) : kind < 3.5 ? step(h, 0.55) : 1.0;
     float tile = kind > 1.5 && kind < 2.5 ? 24.0 + floor(h2 * 8.0) : kind > 0.5 && kind < 1.5 ? 16.0 + floor(h2 * 4.0) : floor(h2 * 16.0); if (kind > 2.5) tile = 20.0 + floor(h2 * 4.0);
-    vec3 d = vec3(dot(rd, T), rd.y, dot(rd, N)); float lod = clamp(log2(dist * 0.055), 0.0, 6.0);
+    vec3 d = vec3(dot(rd, T), dot(rd, Up), dot(rd, N)); float lod = clamp(log2(dist * 0.055), 0.0, 6.0);
     vec3 r = room(f, d, tile, lod); vec3 tint = kind < 0.5 ? (h3 < 0.7 ? CANDLE * 1.25 : h3 < 0.88 ? IVORY : mix(MINT, STEEL, 0.5)) : kind < 1.5 ? mix(STEEL, IVORY, 0.5) : kind < 2.5 ? mix(IVORY, vC.rgb, vC.a > 0.0 ? 0.35 : 0.0) * 1.3 : mix(CANDLE, IVORY, 0.4);
-    r *= tint * (kind < 0.5 ? 1.5 : 2.0);
+    r *= tint * (kind < 0.5 ? 1.5 : kind > 1.5 && kind < 2.5 ? 0.62 : 1.6); if (kind > 1.5 && kind < 2.5) { float sh = h2 * 6.0; r *= 0.7 + 0.5 * smoothstep(0.35, 1.0, f.y); r = mix(r, r * r * 1.5, 0.5); if (h3 > 0.62) { float bl = step(fract(f.y * 9.0), 0.82) * step(0.52 + 0.3 * fract(sh), f.y); r = mix(r, tint * 0.30 * (0.7 + 0.3 * f.y), bl); } }
     if (kind < 0.5) {                                       // curtains and blinds
       float cv = fract(h * 311.0), cw = 0.12 + 0.75 * fract(h * 77.0); float fold = 0.75 + 0.25 * sin(f.x * 95.0 + h * 40.0);
       float cur = cv < 0.55 ? smoothstep(0.01, 0.0, f.x - cw * 0.5) + smoothstep(-0.01, 0.0, f.x - 1.0 + cw * 0.5) : cv < 0.8 ? step(1.0 - cw, f.y) * (0.7 + 0.3 * step(0.4, fract(f.y * 26.0))) : 0.0;
@@ -167,8 +172,8 @@ void main() {
     em = r * on; alb = vec3(0.012, 0.016, 0.02); gloss = 0.75;
   }
   else if (m == 21) { int st = int(vM.z * 255.0 + 0.5); if (st == 20) st = int(vI.w + 0.5); alb = vec3(1.0); em = grid(rd, T, N, st, vM.w * (vI.z > 0.0 ? vI.z : 1.0), dist, alb, gloss); em *= 0.9; }
-  else if (m == 6) em = mix(AMBER, vC.rgb, vC.a > 0.0 ? 1.0 : 0.0) * 9.0;
-  else if (m == 7) em = (vC.a > 0.0 ? mix(IVORY, STEEL, 0.5) : STEEL) * 7.0;
+  else if (m == 6) em = mix(AMBER, vC.rgb, vC.a > 0.0 ? 1.0 : 0.0) * 6.5;
+  else if (m == 7) em = (vC.a > 0.0 ? mix(IVORY, STEEL, 0.5) : STEEL) * 5.0;
   else if (m == 23) em = AMBER * 9.0;
   else if (m == 17) { float f = 0.5 + 0.5 * sin(vUv.y * 26.0), fl = 0.88 + 0.12 * sin(agTime.x * 5.0 + vI.x + vM.z * 40.0); vec3 lc = vC.a > 0.0 ? vC.rgb : mix(ORANGE, AMBER, 0.45); float rim = pow(max(dot(N, Vd), 0.0), 0.8); em = mix(lc * lc * 0.7, lc * 1.25 + 0.12, rim) * (0.62 + 0.38 * f) * fl * 2.3; float gy = signSdf(48.0 + floor(vM.z * 15.9), clamp(vec2(vUv.x * 1.6 - floor(vUv.x * 1.6), 0.5 + vUv.y * 0.9), 0.0, 1.0)).r; if (dist < 90.0) em *= 1.0 - 0.75 * smoothstep(0.48, 0.55, gy); }
   else if (m == 20) em = (vC.a > 0.0 ? vC.rgb * vC.a : lampColor(vM.z)) * vM.w * 3.4 * (vM.z * 255.0 > 3.5 && vM.z * 255.0 < 4.5 ? 0.7 + 0.3 * sin(vUv.x * 7.0) * sin(vUv.y * 5.0) : 1.0);

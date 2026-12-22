@@ -62,7 +62,7 @@ async function build(ctx: EnvContext): Promise<TrackEnvironment> {
 
   const lanes: Parameters<typeof trafficLights>[0] = []; { const q = rng(9); for (let i = 0; i < (low ? 8 : 26); i++) { const a = q() * 6.283, d = 300 + q() * 900, x = 520 + Math.sin(a) * d, z = -560 + Math.cos(a) * d, t = a + 1.57 + (q() - 0.5) * 0.9, len = 1400 + q() * 900; lanes.push({ x: x - Math.sin(t) * len / 2, y: 70 + q() * 190, z: z - Math.cos(t) * len / 2, dx: Math.sin(t), dy: 0, dz: Math.cos(t), len, speed: 34 + q() * 20, n: 46 + Math.floor(q() * 40), spread: 14 }); } }
   const soft = { agNoiseTex: shared.agNoiseTex, agSceneDepth: shared.agSceneDepth, agProjZ: shared.agProjZ, ...vol };
-  const fx = [steam(P.steam, low ? 2 : 4, soft), shafts(P.shafts, soft), glows(P.glows, soft), trafficLights(lanes), roadLight(track, { agNoiseTex: shared.agNoiseTex, uHolo: holoU, ...vol })]; for (const f of fx) { group.add(f); mats.push(f.material as THREE.Material); }
+  const fx = [steam(P.steam, low ? 2 : 4, soft), shafts(P.shafts, soft), glows(P.glows, soft), trafficLights(lanes), roadLight(track, { agNoiseTex: shared.agNoiseTex, agRipple: shared.agRipple, uTun: { value: path.m('under', -27) }, uHolo: holoU, ...vol }, [path.m('under', -34), path.m('underX', 6)])]; for (const f of fx) { group.add(f); mats.push(f.material as THREE.Material); }
 
   // holograms
   const q = P.plaza, stage = new THREE.Vector3(q.x + 8, q.y + 2.2, q.z - 30), dance = 38; plazaU.value.set(q.x, q.y, q.z, q.r); holoU.value.set(stage.x, stage.y, stage.z, 72); P.proxy.quad(stage.x, stage.y + 32, stage.z, 0.7, 0.7, 22, 62, C.jade, 0.5); P.proxy.quad(stage.x, stage.y + 32, stage.z, -0.7, 0.7, 22, 62, C.jade, 0.5);
