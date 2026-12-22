@@ -4,7 +4,7 @@ import { Txt, clamp, esc, kick, tpl } from '../dom';
 import { glyph } from '../device';
 import { WORDMARK, wordmarkSVG } from '../logo';
 import { STAR, medalSVG } from '../icons';
-import { DIFF, DIFFS, MODE_NAME, foot, ruler, setRuler, type Ctx, type View } from '../view';
+import { DIFF, DIFFS, MODE_NAME, foot, ruler, setRuler, trackName, type Ctx, type View } from '../view';
 
 /** Boot and title share one view: the wordmark that loads on black simply stays while the race fades in behind it. */
 export function frontView(cx: Ctx): View {
@@ -68,7 +68,7 @@ export function frontView(cx: Ctx): View {
         r.live.classList.toggle('on', on);
         if (on) {
           const a = race.cars[race.order[0]], b = race.cars[race.order[1]];
-          lvTrack.set(race.track.def.name);
+          lvTrack.set(trackName(race.track.def));
           const gap = a && b ? Math.max(0, (a.progress - b.progress) / Math.max(20, b.speed)) : 0;
           lvText.set(`${a?.info.name ?? ''} leads by ${gap.toFixed(1)} s, lap ${clamp(a?.lap ?? 1, 1, race.laps)} of ${race.laps}`);
         }
@@ -87,7 +87,7 @@ export function menuView(cx: Ctx): View {
   ];
   const quickText = () => {
     const t = cx.track(app.setup.trackId), c = app.cars.find((q) => q.id === app.setup.carId);
-    return `${t?.name ?? 'Next track'}, ${DIFF[app.setup.difficulty].name}, in the ${c?.name ?? 'last car'}`;
+    return `${trackName(t) || 'Next track'}, ${DIFF[app.setup.difficulty].name}, in the ${c?.name ?? 'last car'}`;
   };
   const { el, r } = tpl(`<section class="scr menu"><i class="scrim left"></i><i class="scrim edges"></i>
 <div class="mn-mark" data-r="mark">${wordmarkSVG()}</div>

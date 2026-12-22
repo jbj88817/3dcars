@@ -171,6 +171,7 @@
 .ld-tip { position: absolute; left: var(--mx); bottom: var(--my); width: 62rem; font-size: 2.4rem; line-height: 1.4; text-wrap: balance; }
 .ld-pc { position: absolute; right: var(--mx); bottom: 4.6rem; font: 400 3.4rem/1 var(--numeric); }
 .ld-pc b { display: inline-block; min-width: 1.6em; text-align: right; font-size: 7rem; }
+.scr.loading:not(.in, .out) { transition: none; }
 .scr.loading.out { visibility: visible; opacity: 1; transition: none; z-index: 5; }
 .scr.loading.out .ld { clip-path: polygon(0 0, 0 0, -30% 100%, 0 100%); transition: clip-path .5s var(--io); }
 .scr.loading .ld { clip-path: polygon(0 0, 130% 0, 100% 100%, 0 100%); }

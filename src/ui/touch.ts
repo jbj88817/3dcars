@@ -23,7 +23,7 @@ export class TouchControls {
     this.el = document.createElement('div');
     this.el.className = 'touch';
     this.el.innerHTML = `<div class="t-steer"><div class="t-base"><i class="t-knob"></i></div></div>
-<div class="t-btn t-brake"><span>Brake</span></div><div class="t-btn t-drift"><span>Drift</span></div><div class="t-item"></div><div class="t-pause" role="button" aria-label="Pause"><i></i><i></i></div>`;
+<div class="t-btn t-brake"><span>Brake</span></div><div class="t-btn t-drift"><span>Drift</span><span class="t-skip">Skip</span></div><div class="t-item"></div><div class="t-pause" role="button" aria-label="Pause"><i></i><i></i></div>`;
     const q = (s: string) => this.el.querySelector<HTMLElement>(s)!;
     this.base = q('.t-base'); this.knob = q('.t-knob');
     const zone = q('.t-steer');

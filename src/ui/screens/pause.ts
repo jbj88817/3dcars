@@ -1,8 +1,9 @@
 /** Pause menu and photo mode. */
 import { Txt, clamp, fmtClock, kick, ordinal, tpl } from '../dom';
 import { glyph } from '../device';
-import { ruler, setRuler, foot, DIFF, MODE_NAME, type Ctx, type View } from '../view';
+import { ruler, setRuler, foot, DIFF, MODE_NAME, trackName, type Ctx, type View } from '../view';
 import { CHEV } from '../icons';
+import { FILTERS as RENDER_FILTERS } from '../../render/glsl/grade';
 
 export function pauseView(cx: Ctx): View {
   const { app, nav } = cx;
@@ -29,7 +30,7 @@ ${foot([['ok', 'Select', 'ok'], ['back', 'Resume', 'back']])}</section>`);
       const race = app.race, v = race?.cars[race.playerIndex];
       if (race && v) {
         const trial = race.cars.length < 2;
-        r.info.innerHTML = `<h2>${race.track.def.name}</h2><p>${MODE_NAME[race.mode]}, ${DIFF[race.difficulty].name} class</p>
+        r.info.innerHTML = `<h2>${trackName(race.track.def)}</h2><p>${MODE_NAME[race.mode]}, ${DIFF[race.difficulty].name} class</p>
 <dl>${trial ? '' : `<div><dt>Position</dt><dd class="num">${v.rank}<sup>${ordinal(v.rank)}</sup></dd></div>`}<div><dt>Lap</dt><dd class="num">${clamp(v.lap, 1, race.laps)}<small>/${race.laps}</small></dd></div><div><dt>Time</dt><dd class="num">${fmtClock(Math.max(0, race.time))}</dd></div></dl>`;
       } else r.info.replaceChildren();
       last = prev === 'photo' ? 'photo' : prev === 'settings' ? 'settings' : 'resume';
@@ -39,8 +40,8 @@ ${foot([['ok', 'Select', 'ok'], ['back', 'Resume', 'back']])}</section>`);
   };
 }
 
-/** Filter ids are passed to the renderer as they are; an unknown id simply means no filter. */
-export const FILTERS: [id: string | null, name: string][] = [[null, 'None'], ['mono', 'Mono'], ['noir', 'Noir'], ['warm', 'Warm'], ['cold', 'Cold'], ['fade', 'Fade'], ['vivid', 'Vivid']];
+/** The renderer owns the list; the ids are plain words, so they double as labels. */
+export const FILTERS: [id: string | null, name: string][] = [[null, 'None'], ...RENDER_FILTERS.map((f): [string, string] => [f, f[0].toUpperCase() + f.slice(1)])];
 
 export function photoView(cx: Ctx): View {
   const { app, nav } = cx;

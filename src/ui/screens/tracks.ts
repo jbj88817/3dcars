@@ -4,7 +4,7 @@ import { Num, Txt, clamp, fmtTime, kick, ordinal, tpl } from '../dom';
 import { medalName, medalSVG } from '../icons';
 import { centreline, emblem, mapSVG } from '../trackmap';
 import { themeOf } from '../theme';
-import { DIFF, MODE_NAME, diffPips, foot, km, record, type Ctx, type View } from '../view';
+import { DIFF, MODE_NAME, diffPips, foot, km, medalTimes, record, trackName, type Ctx, type View } from '../view';
 
 const posterVars = (t: TrackDef) => { const c = themeOf(t); return `--p:${c.accent};--pi:${c.ink};--pp:${c.paper};--on:${c.onAccent};--ps:${c.second}`; };
 
@@ -24,7 +24,7 @@ ${foot([['ok', 'Start race', 'ok'], ['leftright', 'Circuit'], ['back', 'Back', '
   };
   const facts = (t: TrackDef) => {
     const d = app.setup.difficulty, rec = record(app, t.id, d), trial = app.setup.mode === 'trial';
-    const next = rec.medal < 4 ? t.medals[4 - (rec.medal + 1)] : null;
+    const next = rec.medal < 4 ? medalTimes(t, d)[4 - (rec.medal + 1)] : null;
     const rows: [string, string][] = [['Length', `<b class="num">${km(centreline(t).length)}</b>`], ['Laps', `<b class="num">${app.setup.laps ?? t.laps}</b>`], ['Best lap', `<b class="num">${fmtTime(rec.lap)}</b>`], ['Best race', `<b class="num">${fmtTime(rec.total)}</b>`]];
     const foot = trial
       ? `<div class="po-md">${medalSVG(rec.medal)}<p>${rec.medal ? medalName(rec.medal) + ' medal' : 'No medal yet'}${next ? `<br><span>${medalName(rec.medal + 1)} at <b class="num">${fmtTime(next)}</b></span>` : ''}</p></div>`
@@ -34,9 +34,9 @@ ${foot([['ok', 'Start race', 'ok'], ['leftright', 'Circuit'], ['back', 'Back', '
   const build = () => {
     r.row.replaceChildren();
     cards = app.tracks.map((t, i) => {
-      const { el: c } = tpl(`<article class="poster" style="${posterVars(t)};--i:${i}" aria-label="${t.name}">${emblem(t.id)}
+      const { el: c } = tpl(`<article class="poster" style="${posterVars(t)};--i:${i}" aria-label="${trackName(t)}">${emblem(t.id)}
 <div class="po-in"><p class="po-top">${app.setup.mode === 'gp' ? `<span>Round ${i + 1}</span>` : ''}${diffPips(t.difficulty)}</p>
-<h2>${t.name.split(' ').join('<br>')}</h2><p class="po-st">${t.subtitle}</p>
+<h2>${trackName(t).split(' ').join('<br>')}</h2><p class="po-st">${t.subtitle}</p>
 <p class="po-bl">${t.blurb}</p><div class="po-more">${facts(t)}</div></div>
 <div class="po-map">${mapSVG(t, 500, 460, 24)}</div></article>`);
       nav.bind(c, {
@@ -101,7 +101,7 @@ export function loadingView(cx: Ctx): View {
       if (t) {
         cx.theme(t);
         r.ld.setAttribute('style', posterVars(t));
-        r.em.innerHTML = emblem(t.id); r.name.innerHTML = t.name.split(' ').join('<br>'); r.subt.textContent = t.subtitle;
+        r.em.innerHTML = emblem(t.id); r.name.innerHTML = trackName(t).split(' ').join('<br>'); r.subt.textContent = t.subtitle;
         r.map.innerHTML = mapSVG(t, 900, 760, 40);
       }
       const s = app.setup, i = app.tracks.findIndex((q) => q.id === id);
@@ -113,6 +113,9 @@ export function loadingView(cx: Ctx): View {
       tipT = 0;
       return null;
     },
+    // A track that is already loaded can be ready before the poster has grown: never leave it half open.
+    // Reading the style afterwards settles the full-screen shape, so the wipe that follows has a start value.
+    leave() { shown = 1; draw.set(0); pc.set('100'); r.ld.getAnimations().forEach((a) => a.cancel()); void getComputedStyle(r.ld).clipPath; },
     back() { /* loading cannot be cancelled */ },
     update(dt) {
       const goal = clamp(app.loading, 0, 1);

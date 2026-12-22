@@ -49,14 +49,24 @@ export function foot(items: [btn: Btn, label: string, act?: 'back' | 'alt' | 'ok
 
 export const stars = (n: number) => `<span class="stars">${STAR}<b class="num">${n}</b></span>`;
 
+const TICK_PATHS = [false, true].map((major) => `<path class="${major ? 'maj' : 'min'}" d="${Array.from({ length: 51 }, (_, i) => i).filter((i) => (i % 5 === 0) === major).map((i) => `M${i * 2} ${major ? 0 : 4.8}V10`).join('')}"/>`).join('');
+const TICKS = (cls: string) => `<svg class="${cls}" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">${TICK_PATHS}</svg>`;
+
 /** The ruler: one component for car stats, sliders and progress. Ticks light up to the hand. */
 export function ruler(cls = ''): string {
-  return `<div class="ruler ${cls}"><i class="ru-a"></i><i class="ru-b"></i><i class="ru-g"></i><i class="ru-h"></i></div>`;
+  return `<div class="ruler ${cls}">${TICKS('ru-a')}${TICKS('ru-b')}<i class="ru-g"></i><i class="ru-h"></i></div>`;
 }
 export function setRuler(el: HTMLElement, v: number, ghost?: number) {
   el.style.setProperty('--v', String(clamp(v, 0, 1)));
   if (ghost != null) el.style.setProperty('--g', String(clamp(ghost, 0, 1)));
 }
+
+/** Medal times for a speed class: author, gold, silver, bronze. The app awards medals with the same factors. */
+export const MEDAL_SCALE: Record<Difficulty, number> = { cadet: 1.26, pro: 1, apex: 0.83 };
+export const medalTimes = (def: TrackDef, d: Difficulty) => def.medals.map((t) => t * MEDAL_SCALE[d]);
+
+/** Track names are set in mixed case everywhere, also when the data shouts. */
+export const trackName = (def: TrackDef | undefined) => (!def ? '' : /[a-z]/.test(def.name) ? def.name : def.name.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase()));
 
 export const km = (m: number) => (m / 1000).toFixed(2) + ' km';
 export const diffPips = (n: number) => `<span class="pipd" role="img" aria-label="Difficulty ${n} of 3">${[1, 2, 3].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;

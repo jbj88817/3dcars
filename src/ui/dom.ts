@@ -61,7 +61,10 @@ export function fmtClock(t: number): string {
 }
 /** +0.482 / −0.120 with a real minus sign. */
 export function fmtDelta(d: number, digits = 3): string {
-  return (d < 0 ? '−' : '+') + Math.abs(d).toFixed(digits);
+  const a = Math.abs(d), sign = d < 0 ? '−' : '+';
+  if (a < 60) return sign + a.toFixed(digits);
+  const m = Math.floor(a / 60);
+  return `${sign}${m}:${(a - m * 60).toFixed(digits).padStart(digits + 3, '0')}`;
 }
 export function ordinal(n: number): string {
   const t = n % 100;

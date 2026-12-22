@@ -185,8 +185,20 @@
 .hud.done :is(.h-time, .h-map, .h-speed, .h-item, .h-pos, .h-car, .s-br, .s-bl, .s-tr) { opacity: 0; }
 .h-fps { position: absolute; right: 50%; transform: translateX(50%); bottom: .8rem; font-size: 1.6rem; visibility: hidden; white-space: pre; } .h-fps.on { visibility: visible; }
 
+/* grid flyover: a title card instead of instruments */
+.hud.intro :is(.h-time, .tower, .targets, .h-map, .h-speed, .h-item, .h-pos, .h-car, .h-lights, .s-tl, .s-tr, .s-br) { opacity: 0; transition: none; }
+.h-intro { position: absolute; left: var(--mx); right: var(--mx); bottom: 5.4rem; visibility: hidden; opacity: 0; transition: opacity .3s, visibility 0s .3s; font-size: 2.2rem; }
+.hud.intro .h-intro { visibility: visible; opacity: 1; transition: none; }
+.hud.intro .s-bl { width: 100%; height: 62rem; background: linear-gradient(0deg, rgb(var(--ink-rgb) / .86), rgb(var(--ink-rgb) / .66) 26%, rgb(var(--ink-rgb) / .3) 60%, transparent); }
+.h-intro h2 { font: 400 13rem/.95 var(--display); letter-spacing: -.035em; margin: 1rem 0 0 -.6rem; white-space: nowrap; }
+.in-l { display: block; position: relative; left: calc(var(--mx) * -1); width: calc(var(--mx) + 92rem); height: .9rem; margin: 1.8rem 0 2rem; background: linear-gradient(90deg, rgb(var(--accent-rgb) / .2), var(--accent) 60%, var(--hot)); clip-path: polygon(0 100%, 0 70%, calc(100% - 1.6rem) 0, 100% 100%); transform-origin: 0 50%; }
+.in-s { display: flex; gap: 3.6rem; align-items: baseline; } .in-s .num { font-size: 2.8rem; }
+.in-k { position: absolute; right: 0; bottom: 0; font-size: 1.8rem; } .in-k .gl { margin-right: .6rem; }
+.hud.intro .in-l { animation: in-l .9s var(--out) .25s both; } .hud.intro .h-intro :is(h2, p) { animation: from-l .6s var(--out) .35s both; } .hud.intro .h-intro .in-s { animation-delay: .5s; }
+@keyframes in-l { from { transform: scaleX(0); } }
+
 /* ───────── touch ───────── */
-.touch { position: absolute; inset: 0; display: none; }
+.touch { position: absolute; inset: 0; display: none; z-index: 6; pointer-events: none; }
 .touch.on { display: block; }
 .touch > * { pointer-events: auto; touch-action: none; }
 .t-steer { position: absolute; left: 0; bottom: 0; width: 46%; top: 24%; }
@@ -208,8 +220,10 @@
 .touching .h-call { bottom: 2rem; } .touching .hud:has(.h-threat.on) .h-call { opacity: 0; }
 .touching .hud::before { content: ''; position: absolute; left: 24%; right: 18%; top: 0; height: 18rem; background: radial-gradient(farthest-side at 50% 0, rgb(var(--ink-rgb) / .62), rgb(var(--ink-rgb) / .36) 50%, transparent); }
 .touching .t-pause { left: auto; right: 30rem; top: 1.6rem; }
-.touching:has(.hud.done) .touch { visibility: hidden; }
+.touching:has(.hud.done) .touch, .touching:has(.hud.intro) .t-brake, .t-skip, .touching:has(.hud.intro) .t-drift span { visibility: hidden; } .t-drift span { grid-area: 1 / 1; } .touching .hud.intro ~ .touch .t-drift .t-skip, .touching:has(.hud.intro) .t-drift .t-skip { visibility: visible; }
+.touching .hud.intro::before { opacity: 0; }
 @media (max-height: 520px) {
+  .h-intro { bottom: 3rem; font-size: 1.9rem; } .h-intro h2 { font-size: 8.4rem; } .in-l { width: calc(var(--mx) + 60rem); margin: 1.2rem 0 1.4rem; } .in-k { bottom: auto; top: 0; }
   .hud { --edge: max(4rem, env(safe-area-inset-left), env(safe-area-inset-right)); }
   .h-time { top: 2.4rem; } .h-lap .big { font-size: 5.6rem; } .h-clocks .num { font-size: 2.6rem; } .tower { top: 11rem; --rh: 3rem; width: 22rem; } .targets { top: 11rem; }
   .h-map { width: 21rem; height: 17rem; top: 2rem; } .h-lane { top: 14rem; } .touching .h-lane { top: 16.6rem; } .h-lights { top: 15rem; transform: scale(.8); } .h-fin { height: 15rem; bottom: 12rem; } .fin-a { font-size: 8rem; } .fin-b { font-size: 6rem; }

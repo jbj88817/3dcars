@@ -85,12 +85,12 @@ html { font-size: min(calc(1.6px + .7778vh), calc(1.6px + .4375vw)); }
 
 /* Ruler: ticks, a lit part, a hand, and an optional ghost of the previous value. */
 .ruler { --v: 0; --g: 0; position: relative; height: 1.5rem; touch-action: none; }
-.ruler > i { position: absolute; pointer-events: none; }
-.ru-a, .ru-b { inset: 0; background:
-  repeating-linear-gradient(90deg, currentColor 0 .2rem, transparent .2rem calc((100% - .2rem) / 10)) 0 0 / 100% 100% no-repeat,
-  repeating-linear-gradient(90deg, currentColor 0 .1rem, transparent .1rem calc((100% - .1rem) / 50)) 0 100% / 100% 52% no-repeat; }
+.ruler > :is(i, svg) { position: absolute; pointer-events: none; }
+/* Vector ticks snapped to whole pixels: a repeating gradient drops some of them at small sizes. */
+.ru-a, .ru-b { inset: 0; width: 100%; height: 100%; overflow: visible; stroke: currentColor; fill: none; shape-rendering: crispEdges; }
+.ru-a path, .ru-b path { vector-effect: non-scaling-stroke; } .ruler .maj { stroke-width: max(1px, .2rem); } .ruler .min { stroke-width: max(1px, .1rem); }
 .ru-a { opacity: .34; }
-.ru-b { clip-path: inset(0 calc(100% - var(--v) * 100%) 0 0); transition: clip-path .42s var(--out); }
+.ru-b { clip-path: inset(-1px calc(100% - var(--v) * 100%) -1px -1px); transition: clip-path .42s var(--out); }
 .ru-h { top: -.5rem; bottom: -.3rem; left: 0; width: 100%; transform: translateX(calc(var(--v) * 100%)); transition: transform .42s var(--out); }
 .ru-h::before { content: ''; position: absolute; left: -.1rem; top: 0; bottom: 0; width: .4rem; background: var(--accent); }
 .ru-g { display: none; left: 0; width: 100%; top: 100%; height: .8rem; transform: translateX(calc(var(--g) * 100%)); transition: transform .42s var(--out); }

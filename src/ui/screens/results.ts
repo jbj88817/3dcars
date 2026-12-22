@@ -1,8 +1,8 @@
 /** Race results and the cup podium. */
 import type { RaceResults, ResultRow } from '../../core/types';
-import { Txt, countTo, esc, fmtTime, kick, ordinal, tpl } from '../dom';
+import { Txt, countTo, esc, fmtDelta, fmtTime, kick, ordinal, tpl } from '../dom';
 import { STAR, medalName, medalSVG } from '../icons';
-import { DIFF, DIFFS, MODE_NAME, foot, type Ctx, type View } from '../view';
+import { DIFF, DIFFS, MODE_NAME, foot, medalTimes, trackName, type Ctx, type View } from '../view';
 
 const finished = (t: number) => isFinite(t) && t > 0;
 
@@ -26,7 +26,7 @@ ${foot([['ok', 'Select', 'ok']])}</section>`);
     const box = r.main.querySelector<HTMLElement>('.rt')!;
     const fastest = Math.min(...rows.map((x) => (finished(x.bestLap) ? x.bestLap : Infinity)));
     const made = rows.map((x, i) => {
-      const { el: e, r: q } = tpl(`<div class="rr${x.isPlayer ? ' me' : ''}" style="--i:${i};--y:${i}"><b class="num rr-p" data-r="p">${x.rank}</b><i style="background:${x.color}"></i><span class="rr-n">${esc(x.name)}</span><span class="num">${!finished(x.time) ? 'Not finished' : i === 0 ? fmtTime(x.time) : '+' + (x.time - lead).toFixed(3)}</span><span class="num${x.bestLap === fastest ? ' fast' : ''}">${fmtTime(x.bestLap)}</span>${gp ? `<b class="num" data-r="pt">+0</b><b class="num" data-r="tt">0</b>` : ''}</div>`);
+      const { el: e, r: q } = tpl(`<div class="rr${x.isPlayer ? ' me' : ''}" style="--i:${i};--y:${i}"><b class="num rr-p" data-r="p">${x.rank}</b><i style="background:${x.color}"></i><span class="rr-n">${esc(x.name)}</span><span class="num">${!finished(x.time) ? 'Not finished' : i === 0 ? fmtTime(x.time) : fmtDelta(x.time - lead)}</span><span class="num${x.bestLap === fastest ? ' fast' : ''}">${fmtTime(x.bestLap)}</span>${gp ? `<b class="num" data-r="pt">+0</b><b class="num" data-r="tt">0</b>` : ''}</div>`);
       box.append(e);
       if (gp) {
         const pt = new Txt(q.pt, '+0'), tt = new Txt(q.tt, String(x.total - x.points));
@@ -45,7 +45,7 @@ ${foot([['ok', 'Select', 'ok']])}</section>`);
     });
   };
   const trial = (res: RaceResults, me: ResultRow) => {
-    const def = cx.track(res.trackId), m = def?.medals;
+    const def = cx.track(res.trackId), m = def && medalTimes(def, app.setup.difficulty);
     r.main.innerHTML = `<div class="tt-md">${medalSVG(res.medal)}<div><h2>${res.medal ? medalName(res.medal) + ' medal' : 'No medal this time'}</h2><p>${m && res.medal < 4 ? `${medalName(res.medal + 1)} needs <b class="num">${fmtTime(m[3 - res.medal])}</b>` : 'You beat the time set by the people who built it.'}</p></div></div>
 <div class="tt-ls">${m ? [4, 3, 2, 1].map((l, i) => `<div class="tl${me.time <= m[4 - l] ? ' got' : ''}" style="--i:${i}">${medalSVG(l)}<span>${medalName(l)}</span><b class="num">${fmtTime(m[4 - l])}</b></div>`).join('') : ''}<div class="tl lap" style="--i:4"><span></span><span>Best lap this run</span><b class="num">${fmtTime(me.bestLap)}</b></div></div>`;
   };
@@ -58,7 +58,7 @@ ${foot([['ok', 'Select', 'ok']])}</section>`);
       if (!res) { r.act.replaceChildren(button('menu', 'Main menu', true, () => { cx.select(); app.quit(); })); return r.act.firstElementChild as HTMLElement; }
       const def = cx.track(res.trackId), me = res.rows.find((x) => x.isPlayer) ?? res.rows[0], isTrial = res.mode === 'trial';
       cx.theme(def);
-      r.ev.textContent = `${def?.name ?? ''}, ${res.gp ? `round ${res.gp.round} of ${res.gp.rounds}` : MODE_NAME[res.mode]}, ${DIFF[app.setup.difficulty].name} class`;
+      r.ev.textContent = `${trackName(def)}, ${res.gp ? `round ${res.gp.round} of ${res.gp.rounds}` : MODE_NAME[res.mode]}, ${DIFF[app.setup.difficulty].name} class`;
       if (isTrial) r.big.innerHTML = `<span class="num rs-time">${fmtTime(me?.time)}</span>`;
       else r.big.innerHTML = me && finished(me.time) ? `<span class="rs-n">${me.rank}</span><sup>${ordinal(me.rank)}</sup>` : '<span class="rs-dnf">Not finished</span>';
       el.classList.toggle('is-trial', isTrial);

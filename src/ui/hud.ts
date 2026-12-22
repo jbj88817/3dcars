@@ -6,6 +6,7 @@ import { CHEV, ITEMS, ITEM_IDS, PHOTON, UTURN, itemDisc, medalName, medalSVG } f
 import { drawPlan, project, type Projection } from './trackmap';
 import { store } from './store';
 import { touchInput } from './touch';
+import { DIFF, MODE_NAME, km, medalTimes, trackName } from './view';
 
 const SPLITS = 48;
 const GAP_STEP = 25; // metres between timing points
@@ -24,7 +25,7 @@ export class Hud {
   private race: RaceState | null = null;
   private lap: Txt; private laps: Txt; private clock: Txt; private lapClock: Txt; private delta: Txt;
   private spd: Txt; private unit: Txt; private pos: Txt; private suf: Txt; private phot: Txt; private count: Txt; private threatT: Txt;
-  private rows: Row[] = [];
+  private rows: Row[] = []; private medals: number[] = []; private intro = false;
   private fShow: Record<string, Flag> = {};
   private driftFill: Num[]; private slip: Num; private statusArc: Num; private boostBar: Num; private threatPos: Num; private threatClose: Num; private threatGlow: Num;
   private frame = 0;
@@ -67,6 +68,7 @@ export class Hud {
 <div class="it-win"><div class="it-drum">${[...ITEM_IDS, ITEM_IDS[0]].map(itemDisc).join('')}</div><div class="it-cur" data-r="itemCur"></div></div><b class="it-n num" data-r="count"></b><span class="it-k">${glyph('item')}</span></div>
 <div class="h-speed"><canvas></canvas><div class="sp-n num" data-r="spd">0</div><div class="sp-u" data-r="unit"></div><i class="sp-b"><b data-r="boost"></b></i>
 <div class="sp-p" data-r="photBox">${PHOTON}<b class="num" data-r="phot">0</b><span class="pips">${'<i></i>'.repeat(10)}</span></div></div>
+<div class="h-intro"><p data-r="inEv"></p><h2 data-r="inName"></h2><i class="in-l"></i><p class="in-s" data-r="inSub"></p><p class="in-k"><span class="kb-only">${glyph('ok')} Skip</span><span class="pad-only">${glyph('ok')} Skip</span></p></div>
 <div class="h-fin" data-r="fin"></div>
 <div class="h-fps num" data-r="fps"></div>
 </section>`);
@@ -141,9 +143,21 @@ export class Hud {
     on('photon', (e) => { if (e.car === me) kick(this.r.photBox, 'pop'); });
     on('wrongWay', (e) => { this.wrong = e.on; });
     if (race.phase === 'countdown') this.fShow.lights.set(true);
+    this.setIntro(race, race.phase === 'intro');
   }
 
   private traceKey() { return `${this.race!.track.def.id}:${this.race!.difficulty}`; }
+
+  /** While the camera flies over the grid the instruments wait and a title card names the place. */
+  private setIntro(race: RaceState, on: boolean) {
+    this.intro = on;
+    this.el.classList.toggle('intro', on);
+    if (!on) return;
+    const d = race.track.def, i = this.app.tracks.findIndex((t) => t.id === d.id);
+    this.r.inEv.textContent = `${race.mode === 'gp' ? `Grand Prix, round ${i + 1} of ${this.app.tracks.length}` : MODE_NAME[race.mode]}, ${DIFF[race.difficulty].name} class`;
+    this.r.inName.textContent = trackName(d);
+    this.r.inSub.innerHTML = `<span>${esc(d.subtitle)}</span><span><b class="num">${race.laps}</b> ${race.laps === 1 ? 'lap' : 'laps'}</span><span><b class="num">${km(race.track.length)}</b></span>`;
+  }
 
   // ───────── tower ─────────
   private buildTower(race: RaceState) {
@@ -153,7 +167,8 @@ export class Hud {
     this.r.towerR.replaceChildren(); this.r.towerN.replaceChildren();
     this.el.classList.toggle('trial', trial);
     if (trial) {
-      const m = race.track.def.medals;
+      const m = medalTimes(race.track.def, race.difficulty);
+      this.medals = m;
       this.r.targets.innerHTML = [4, 3, 2, 1].map((l) => `<div class="tg" data-l="${l}">${medalSVG(l)}<span>${medalName(l)}</span><b class="num">${fmtTime(m[4 - l])}</b></div>`).join('');
       return;
     }
@@ -313,6 +328,7 @@ export class Hud {
     const v = race.cars[race.playerIndex];
     if (!v) return;
     if (!this.sized) this.size(race);
+    if ((race.phase === 'intro') !== this.intro) this.setIntro(race, race.phase === 'intro');
     const f = this.frame++, s = this.app.save.settings;
 
     // clocks: race on even frames, lap on odd ones
@@ -388,7 +404,7 @@ export class Hud {
     if (this.best && i > 0) { const d = lt - this.best[i]; this.delta.set(fmtDelta(d, 2)); this.fNeg.set(d < 0); this.fPos.set(d >= 0); }
   }
   private updateTargets(race: RaceState, t: number) {
-    const m = race.track.def.medals;
+    const m = this.medals;
     let next = 0;
     for (let i = 0; i < 4; i++) if (t < m[i]) { next = 4 - i; break; }
     if (next === this.medalNext) return;

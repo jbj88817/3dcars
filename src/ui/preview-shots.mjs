@@ -34,6 +34,7 @@ const S = [
   ['loading-1', '?screen=menu', () => agp.load('meridian', 0.62), 1900],
   ['loading-2', '?screen=menu', () => agp.load('shinkai', 0.35), 1900],
   ['loading-3', '?screen=menu', () => agp.load('perihelion', 0.9), 1900],
+  ['race-intro', '?screen=race&t=-3', () => { agp.sim.frozen = true; agp.sim.race.phase = 'intro'; }, 1500],
   ['race-lights', '?screen=race&t=-1.4', () => { agp.sim.frozen = true; agp.emit('countdown', { n: 3 }); agp.emit('countdown', { n: 2 }); }, 700],
   ['race-go', '?screen=race&t=-0.1', () => { setTimeout(() => { agp.sim.frozen = true; }, 420); }, 560],
   ['race-day', '?screen=race&t=95', () => { Object.assign(agp.me(), { photons: 7 }); agp.sim.hold = { item: 'surge3', itemCount: 3, boostVis: 0.9 }; }, 700],
