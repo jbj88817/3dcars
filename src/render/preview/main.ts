@@ -74,8 +74,10 @@ function pose(dt: number) {
   const F = track.frameAt(c.s, track.makeFrame()), P = c.pos, n = new THREE.Vector3(), o = new THREE.Vector3(); track.toWorld(c.s, c.x, 0, o, n);
   const at = (f: number, r: number, u: number) => P.clone().addScaledVector(F.t, f).addScaledVector(F.r, r).addScaledVector(n, u);
   const k: Record<string, [THREE.Vector3, THREE.Vector3]> = {
-    side: [at(1.2, 6.5, 1.3), at(0, 0, 0.5)], front: [at(6.8, 2.6, 1.0), at(0, 0, 0.5)], low: [at(-6, 1.6, 0.55), at(6, 0, 0.6)], rear: [at(-5.2, -2.4, 1.6), at(1, 0, 0.5)], crane: [at(-22, 14, 13), at(12, 0, 0)], out: [at(-30, 46, -8), at(20, 0, 0)], close: [at(0.6, 3.4, 1.25), at(0.1, 0, 0.45)], road: [at(-3, 1.2, num('h', 1.4)), at(num('d', 14), 0.6, 0)],
+    side: [at(1.2, 6.5, 1.3), at(0, 0, 0.5)], front: [at(6.8, 2.6, 1.0), at(0, 0, 0.5)], low: [at(-6, 1.6, 0.55), at(6, 0, 0.6)], rear: [at(-5.2, -2.4, 1.6), at(1, 0, 0.5)], crane: [at(-22, 14, 13), at(12, 0, 0)], out: [at(-30, 46, -8), at(20, 0, 0)], under: [at(-26, 30, -9), at(24, 4, -1)], rail: [at(-2, num('r', 7), 1.1), at(12, num('r', 7) + 2.5, 0.6)], close: [at(0.6, 3.4, 1.25), at(0.1, 0, 0.45)], road: [at(-3, 1.2, num('h', 1.4)), at(num('d', 14), 0.6, 0)],
   };
+  // follow a live missile or mine: d = metres behind it, h = height, x2 = sideways
+  if (mode === 'obj') { const o2 = race.missiles.find((m) => m.alive) ?? race.mines.find((m) => m.alive); const q2 = o2 ? o2.pos.clone() : P.clone(); k.obj = [q2.clone().addScaledVector(F.t, -num('d', 3)).addScaledVector(F.r, num('x2', 1.6)).addScaledVector(n, num('h', 0.8)), q2]; }
   const [e, t] = k[mode] ?? k.side; cam2.position.copy(e); cam2.up.copy(n); cam2.lookAt(t); cam2.aspect = innerWidth / innerHeight; cam2.fov = num('fov', 50); cam2.updateProjectionMatrix(); return cam2;
 }
 rig.state.camera.aspect = innerWidth / innerHeight;

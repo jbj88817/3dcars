@@ -54,7 +54,7 @@ void main() {
 export const SMOKE_VERT = PARTICLE_VERT + /* glsl */`
 #include <ag_shadow>
 uniform highp sampler2DShadow agShadow1;
-varying vec4 vQ; varying vec4 vC; varying vec3 vLit; varying vec3 vSun; varying float vHot; varying vec4 vFog; varying vec3 vR; varying vec3 vU;
+varying vec4 vQ; varying vec4 vC; varying vec3 vLit; varying vec3 vSun; varying float vHot; varying vec4 vFog; varying vec3 vR; varying vec3 vU; varying float vNear;
 void main() {
   float t = agTime.x - a0.w, a = t / a1.w; if (a < 0.0 || a >= 1.0) AG_DEAD
   vec3 v, p = agPath(t, -1.0, 0.0, v);
@@ -72,7 +72,7 @@ void main() {
   vec3 L = agFxDiffuse(p, normalize(V + a4.xyz), 0.8) * 1.2;
   for (int i = 0; i < AG_CARS; i++) { if (agCarPos[i].w > 40.0) continue; vec3 d = p - agCarPos[i].xyz + agCarFwd[i].xyz * agCarFwd[i].w - agCarUp[i].xyz * 0.6; L += agCarGlow[i].rgb * 1.6 * exp(-dot(d, d) * 0.22);
     float z = dot(p - agCarPos[i].xyz, agCarFwd[i].xyz) - agCarFwd[i].w; if (z > 0.0) { float lat = length(p - agCarPos[i].xyz - agCarFwd[i].xyz * (z + agCarFwd[i].w)) / (0.8 + z * 0.22); L += vec3(0.9, 0.95, 1.0) * agCarGlow[i].w * exp(-lat * lat - z * 0.06) * 0.6; } }
-  vLit = L; vFog = agFog(p);
+  vLit = L; vFog = agFog(p); vNear = distance(cameraPosition, P);
   gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.0);
 }
 `;
@@ -80,13 +80,13 @@ export const SMOKE_FRAG = /* glsl */`
 #include <ag_common>
 #include <ag_soft>
 uniform sampler2D agNoiseTex;
-varying vec4 vQ; varying vec4 vC; varying vec3 vLit; varying vec3 vSun; varying float vHot; varying vec4 vFog; varying vec3 vR; varying vec3 vU;
+varying vec4 vQ; varying vec4 vC; varying vec3 vLit; varying vec3 vSun; varying float vHot; varying vec4 vFog; varying vec3 vR; varying vec3 vU; varying float vNear;
 vec3 fire(float t) { t = max(t, 0.0); return vec3(t * 3.2, t * t * 2.3, t * t * t * t * 2.2) * (0.6 + 2.4 * t); }
 void main() {
   float r2 = dot(vQ.xy, vQ.xy); if (r2 > 1.0) discard;
   float a = vQ.w; vec2 s = vec2(vQ.z * 7.3, vQ.z * 3.1); vec4 n = texture(agNoiseTex, vQ.xy * 0.19 + s + a * 0.05), m = texture(agNoiseTex, vQ.xy * 0.47 - s - a * 0.08);
   float nz = n.r * 0.62 + m.g * 0.38, d = 1.0 - r2 - (0.30 + 0.95 * a) * (1.0 - nz), al = smoothstep(0.0, 0.55, d) * vC.a;
-  al *= agSoft(0.5); if (al < 0.003) discard;
+  al *= agSoft(0.5) * smoothstep(0.8, 5.0, vNear); if (al < 0.003) discard; // never let a puff wash over the lens
   float z = sqrt(1.0 - r2); vec3 V = normalize(cross(vR, vU)), N = normalize(vR * (vQ.x + (n.g - 0.5) * 0.9) + vU * (vQ.y + (m.r - 0.5) * 0.9) + V * z);
   float mu = 0.5 + 0.5 * dot(N, agSunDir.xyz), back = pow(max(dot(-V, agSunDir.xyz), 0.0), 3.0) * (1.0 - al) * 0.8;
   vec3 light = agAmbient(N) * 1.25 + vSun * (mu * mu * 0.42 + back) / 1.6 + vLit; vec3 c = vC.rgb * light * 0.62 * (0.72 + 0.5 * nz);
@@ -150,6 +150,10 @@ void main() {
   vec3 N = normalize(cross(dFdx(vP), dFdy(vP))), V = normalize(cameraPosition - vP); if (dot(N, V) < 0.0) N = -N;
   float F = 0.05 + 0.95 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
   vec3 alb = vG < 0.5 ? vec3(0.03) : vC * 0.55; vec3 c = alb * (agAmbient(N) * 1.2 + agSunColor.rgb * max(dot(N, agSunDir.xyz), 0.0) / AG_PI + agFxDiffuse(vP, N, 0.3)) + agEnvRadiance(reflect(-V, N), 0.25) * F * (vG > 0.5 && vG < 1.5 ? 2.5 : 0.8) + vE;
+  if (vG > 1.5) { // foil confetti: lit from both sides, with a sharp glint as it tumbles
+    float g = pow(abs(dot(N, normalize(V + agSunDir.xyz))), 40.0);
+    c = vC * (agAmbient(N) * 0.9 + agAmbient(-N) * 0.6 + agSunColor.rgb * (0.10 + 0.22 * abs(dot(N, agSunDir.xyz))) + 0.35 / agMisc.w) + (vC * 0.6 + 0.4) * (agSunColor.rgb * 0.5 + agSky.rgb) * g + agEnvRadiance(reflect(-V, N), 0.2) * vC * 0.35;
+  }
   gl_FragColor = vec4(min(c, vec3(200.0)), 0.0);
 }
 `;
@@ -325,8 +329,8 @@ void main() {
   float edge = smoothstep(0.5, 0.36, max(abs(p.x - cam.x), max(abs(p.y - cam.y), abs(p.z - cam.z))) / box) * smoothstep(0.35, 1.5, dist);
   vec3 bg = textureLod(agEnv, -V, 2.0).rgb * agFogC.w, amb = agSky.rgb * 0.6 + agSunColor.rgb * 0.06 + agFxDiffuse(p, V, 0.8) * 0.5;
   if (k == 0) { w0 = 0.0035 + 0.0045 * far; c = bg * 1.1 + amb * 0.9 + vec3(0.02); a = 0.34; float m = 2.4; if (dl > m) { D *= m / dl; a *= sqrt(m / dl); dl = m; } }
-  else if (k == 1) { w0 = 0.012 + 0.016 * aR.y; c = amb * 1.6 + bg * 0.3; a = 0.85; D *= 0.7; }
-  else if (k == 2) { w0 = 0.010 + 0.02 * aR.y; c = amb * 1.0 + agFogC.rgb * 0.4 * pow(max(dot(-V, agSunDir.xyz), 0.0), 4.0) + bg * 0.15; a = 0.35; }
+  else if (k == 1) { w0 = 0.018 + 0.026 * aR.y; c = amb * 2.2 + bg * 0.4 + vec3(0.03); a = 1.0; D *= 0.45; }
+  else if (k == 2) { w0 = 0.012 + 0.024 * aR.y; c = amb * 1.3 + agSunColor.rgb * 0.5 * pow(max(dot(-V, agSunDir.xyz), 0.0), 4.0) + bg * 0.2; a = 0.55; D *= 0.6; }
   else if (k == 3) { w0 = 0.006 + 0.012 * aR.y; c = vec3(4.5, 1.3, 0.22) * (0.4 + 0.9 * fract(aR.x * 7.0 + agTime.x * 0.7)); a = 1.0; }
   else { float rad = length(cross(p - cameraPosition, uFwd)); w0 = 0.006 + 0.010 * aR.y; c = amb * 0.8 + bg * 0.5 + vec3(0.02); a = uW.z * smoothstep(2.0, 5.0, rad) * step(aR.w, uW.z * 0.8 + 0.2) * 0.11; float m = 3.4; if (dl > m) { D *= m / dl; dl = m; } }
   dl = length(D); float w = max(w0, px * 0.75); a *= edge * (k == 1 || k == 3 ? min(1.0, w0 * w0 / (w * w) * 2.0) : min(1.0, w0 / w)); if (a < 0.002) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }

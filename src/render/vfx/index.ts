@@ -85,7 +85,7 @@ export class Vfx implements VfxSystem {
     on('driftStart', (e) => this.onDriftStart(e.car)); on('driftTier', (e) => this.onTier(e.car, e.tier)); on('boost', (e) => this.onBoost(e.car, e.kind)); on('land', (e) => this.onLand(e.car, e.force)); on('wall', (e) => this.onWall(e));
     on('bump', (e) => { this.sparkBurst(e.pos, race.cars[e.a].vel, 0.8, Math.min(26, 6 + e.force * 2), 7, FIRE, 1, 0.5, this.fx[e.a].nrm); if (e.force > 4) this.flash(e.pos, race.cars[e.a].vel, FIRE, 5, 7, 0.12); });
     on('hit', (e) => this.onHit(e)); on('explode', (e) => this.explode(e.pos, e.up, e.item === 'mine')); on('itemBox', (e) => this.onBox(e)); on('photon', (e) => this.onPhoton(e));
-    on('trick', (e) => this.onTrick(e.car)); on('jump', (e) => { const f = this.fx[e.car]; if (f.dist < 150) this.ground(f.road, f.nrm, 2, f.glow, 1.2, 0.8, 4.5, 0.4); });
+    on('trick', (e) => this.onTrick(e.car)); on('jump', (e) => { const f = this.fx[e.car]; if (f.dist < 150 && !(race.track.flagsAt(race.cars[e.car].s) & TrackFlag.Gap)) this.ground(f.road, f.nrm, 2, f.glow, 1.2, 0.8, 4.5, 0.4); });
     on('countdown', (e) => { this.lampStage = 4 - e.n; this.lampT = 0; }); on('go', () => { this.lampStage = 4; this.lampT = 0; }); on('finish', (e) => this.onFinish(e.car));
     on('itemUse', (e) => { const f = this.fx[e.car], c = race.cars[e.car]; if (e.item === 'emp') { this.ring(f, c, ELEC, 5, 1.0, 9, 0.5); this.flash(c.pos, c.vel, ELEC, 30, 26, 0.35); } else if (e.item === 'missile') this.glow.put(c.pos.x + f.up.x, c.pos.y + f.up.y, c.pos.z + f.up.z, this.t, c.vel.x, c.vel.y, c.vel.z, 0.18, 6, 2.5, 0.8, 0.5, 1.6, 1.5, 0.01, 0, 0, 1, 0, 0); });
   }
@@ -127,8 +127,8 @@ export class Vfx implements VfxSystem {
     this.flash(_a, v, col, 9 * big, 13, 0.36);
   }
   private onLand(i: number, force: number) {
-    const f = this.fx[i], c = this.race!.cars[i], k = clamp01((force - 2) / 14); if (k <= 0 || f.dist > 180) return; const n = Math.round(8 + 14 * k), wet = this.engine.roadWet, a0 = wet > 0.3 ? 0.62 : 0.70;
-    for (let j = 0; j < n; j++) { const a = (j + rnd() * 0.6) / n * TAU, ca = Math.cos(a), sa = Math.sin(a), s = (3.5 + 4 * rnd()) * (0.5 + k), x = f.right.x * ca + f.fwd.x * sa, y = f.right.y * ca + f.fwd.y * sa, z = f.right.z * ca + f.fwd.z * sa; this.puff(f.road.x + x * 1.1 + f.nrm.x * 0.15, f.road.y + y * 1.1 + f.nrm.y * 0.15, f.road.z + z * 1.1 + f.nrm.z * 0.15, x * s + c.vel.x * 0.72, y * s + c.vel.y * 0.72, z * s + c.vel.z * 0.72, 0.55 + 0.4 * rnd(), a0, a0, a0, 0.35, 1.5 + k, 0, 3.0, -0.6, f.nrm, 0.30 + 0.25 * k); }
+    const f = this.fx[i], c = this.race!.cars[i], k = clamp01((force - 2) / 14); if (k <= 0 || f.dist > 180) return; const n = Math.round(8 + 8 * k), wet = this.engine.roadWet, a0 = wet > 0.3 ? 0.50 : 0.55;
+    for (let j = 0; j < n; j++) { const a = (j + rnd() * 0.6) / n * TAU, ca = Math.cos(a), sa = Math.sin(a), s = (3.5 + 4 * rnd()) * (0.5 + k), x = f.right.x * ca + f.fwd.x * sa, y = f.right.y * ca + f.fwd.y * sa, z = f.right.z * ca + f.fwd.z * sa; this.puff(f.road.x + x * 1.1 + f.nrm.x * 0.15, f.road.y + y * 1.1 + f.nrm.y * 0.15, f.road.z + z * 1.1 + f.nrm.z * 0.15, x * s + c.vel.x * 0.5, y * s + c.vel.y * 0.5, z * s + c.vel.z * 0.5, 0.45 + 0.35 * rnd(), a0, a0, a0, 0.30, 1.2 + 0.7 * k, 0, 3.0, -0.6, f.nrm, 0.14 + 0.14 * k); }
     this.ground(f.road, f.nrm, 2, [0.9, 0.85, 0.8], 0.5 * k, 0.8, 5 * k + 1.5, 0.35); if (k > 0.35) for (const w of this.cars[i].anchors.wheels) this.sparkBurst(w, c.vel, 0.85, Math.round(14 * k), 6, FIRE, 1, 0.5, f.nrm);
     if (k > 0.5) this.distort.put(f.road.x, f.road.y, f.road.z, this.t, c.vel.x * 0.9, c.vel.y * 0.9, c.vel.z * 0.9, 0.35, 0.6 * k, 0, 0, 0.6, 3.5, 0, 0.01, 0, 0, 1, 0, 0);
   }
@@ -165,10 +165,10 @@ export class Vfx implements VfxSystem {
   }
   private onPhoton(e: GameEvents['photon']) { const b = this.race!.photons[e.index], c = this.race!.cars[e.car], f = this.fx[e.car]; if (!b || f.dist > 90) return; const v = c.vel; this.glow.put(b.pos.x, b.pos.y, b.pos.z, this.t, v.x * 0.92, v.y * 0.92, v.z * 0.92, 0.18, 6, 4.6, 2.2, 0.25, 0.9, 1.6, 0.01, 0, 0, 1, 0, 4); this.sparkBurst(b.pos, v, 0.8, 9, 4, [1.0, 0.75, 0.35], 0, 0.35, b.up, 0.011); }
   private onTrick(i: number) { const f = this.fx[i], c = this.race!.cars[i], v = c.vel; if (f.dist > 160) return; this.glow.put(c.pos.x, c.pos.y, c.pos.z, this.t, v.x * 0.95, v.y * 0.95, v.z * 0.95, 0.45, f.glow.r * 3, f.glow.g * 3, f.glow.b * 3, 1.0, 3.2, 1.5, 0.01, 0, 0, 1, 0, 1); for (const w of this.cars[i].anchors.wheels) this.sparkBurst(w, v, 0.93, 9, 5, f.glow, 0, 0.5, f.up); }
-  private onFinish(i: number) { if (i === this.race!.playerIndex) { this.party = 7; this.partyAcc = 1; this.confetti(70, 220); this.confetti(20, 120); } }
+  private onFinish(i: number) { if (i === this.race!.playerIndex) { this.party = 7; this.partyAcc = 1; this.confetti(60, 200); this.confetti(14, 160); } }
   private confetti(ahead: number, n: number) {
     const T = this.race!.track, c = this.race!.cars[this.race!.playerIndex], pal: RGB[] = [[1.0, 0.70, 0.18], [0.95, 0.95, 0.92], [1.0, 0.16, 0.10], [0.05, 0.62, 0.62], [this.fx[c.info.id]?.glow.r ?? 1, this.fx[c.info.id]?.glow.g ?? 1, this.fx[c.info.id]?.glow.b ?? 1]];
-    for (let i = 0; i < n; i++) { const s = T.wrap(c.s + ahead * (0.4 + 1.6 * rnd())), side = rs(), f = this.frame!; T.frameAt(s, f); T.toWorld(s, side * f.width * 0.55, 2 + 11 * rnd(), _a, _b); const q = pal[i % 5]; this.debris.put(_a.x, _a.y, _a.z, this.t, rs() * 2 - f.r.x * side * 3 + c.vel.x * 0.25, 1 + rnd() * 3, rs() * 2 - f.r.z * side * 3 + c.vel.z * 0.25, 2.5 + 3 * rnd(), q[0], q[1], q[2], 0.10 + 0.07 * rnd(), 2, 0.15, 1.6, 4.2, 0, 1, 0, -1); }
+    for (let i = 0; i < n; i++) { const s = T.wrap(c.s + ahead * (0.4 + 1.6 * rnd())), side = rs(), f = this.frame!; T.frameAt(s, f); T.toWorld(s, side * f.width * 0.55, 2 + 11 * rnd(), _a, _b); const q = pal[i % 5]; this.debris.put(_a.x, _a.y, _a.z, this.t, rs() * 2 - f.r.x * side * 3 + c.vel.x * 0.25, 1 + rnd() * 3, rs() * 2 - f.r.z * side * 3 + c.vel.z * 0.25, 2.5 + 3 * rnd(), q[0], q[1], q[2], 0.13 + 0.10 * rnd(), 2, 0.15, 1.6, 4.2, 0, 1, 0, -1); }
   }
 
   // ───────── frame ─────────
