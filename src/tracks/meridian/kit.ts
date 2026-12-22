@@ -52,13 +52,16 @@ export class Kit {
 }
 const splitName = (s: string): [string, number] => { const m = /^(.*?)[._]?(\d)$/.exec(s)!; return [m[1], +m[2]]; };
 
-interface Item { m: THREE.Matrix4; c: THREE.Vector4; r: number; x: number; y: number; z: number; near: number; far: number; lod: number; geo: (number | undefined)[]; id: number }
+interface Item { m: THREE.Matrix4; c: THREE.Vector4; r: number; x: number; y: number; z: number; near: number; far: number; lod: number; geo: (number | undefined)[]; id: number; tid: number; tgeo: (number | undefined)[] }
 export interface BatchOpts { layer?: number; shadow?: boolean; leafShadow?: boolean; mat?: THREE.ShaderMaterial }
 
-/** One draw call per kind (stone, leaves, glass) for any number of different pieces. */
+/**
+ * One draw call per kind (stone, leaves, glass) for any number of different pieces. Shadow casters get a twin with the next
+ * coarser LOD that only shadow cascades and the reflection cube see; the full model is drawn once, for the main view.
+ */
 export class Batch {
   private list: { piece: Piece[]; m: THREE.Matrix4; c: THREE.Vector4; near: number; far: number }[] = [];
-  meshes: THREE.BatchedMesh[] = []; private items: Item[][] = []; private cur = 0;
+  meshes: THREE.BatchedMesh[] = []; private twins: (THREE.BatchedMesh | undefined)[] = []; private items: Item[][] = []; private cur = 0;
   constructor(readonly name: string, private kit: Kit, private o: BatchOpts = {}) {}
   get count() { return this.list.length; }
   /** near: LOD 0 up to this distance; far: hidden beyond. Returns the index for move(). */
@@ -71,36 +74,44 @@ export class Batch {
       if (!n) { this.items.push([]); continue; }
       const mat = this.o.mat ?? (k === 'solid' ? this.kit.solid : k === 'leaf' ? this.kit.leaf : this.kit.glass), b = new THREE.BatchedMesh(n, v, ix, mat);
       b.name = `mb.${this.name}.${k}`; b.sortObjects = false; b.perObjectFrustumCulled = true; b.frustumCulled = false; b.receiveShadow = false; b.layers.set(k === 'glass' ? 1 : (this.o.layer ?? 0)); if (k === 'glass') b.renderOrder = 12;
-      b.castShadow = k === 'solid' ? !!this.o.shadow : k === 'leaf' ? !!(this.o.leafShadow ?? this.o.shadow) : false; b.customDepthMaterial = k === 'leaf' ? this.kit.leafDepth : this.kit.solidDepth;
+      const cast = k === 'solid' ? !!this.o.shadow : k === 'leaf' ? !!(this.o.leafShadow ?? this.o.shadow) : false, coarse = (g: (THREE.BufferGeometry | undefined)[], l: number) => { for (let q = Math.min(2, l + 1); q >= 0; q--) if (g[q]) return g[q]!; return g.find((q) => q)!; };
       for (const g of geos.keys()) geos.set(g, b.addGeometry(g));
+      let tw: THREE.BatchedMesh | undefined; const tg = new Map<THREE.BufferGeometry, number>();
+      if (cast) {
+        let tv = 0, ti = 0; for (const e of this.list) { const g = e.piece.map((p) => p?.[k]); if (g.some((q) => q)) for (const l of [0, 1, 2]) { const c = coarse(g, l); if (!tg.has(c)) { tg.set(c, -1); tv += c.attributes.position.count; ti += c.index!.count; } } }
+        tw = new THREE.BatchedMesh(n, tv, ti, mat); tw.name = `mb.${this.name}.twin`; tw.sortObjects = false; tw.perObjectFrustumCulled = true; tw.frustumCulled = false; tw.receiveShadow = false; tw.castShadow = true; tw.customDepthMaterial = k === 'leaf' ? this.kit.leafDepth : this.kit.solidDepth; tw.layers.set(3); if (!this.o.layer) { tw.layers.enable(2); b.layers.set(1); }
+        for (const g of tg.keys()) tg.set(g, tw.addGeometry(g)); parent.add(tw);
+      }
+      this.twins.push(tw);
       const items: Item[] = [];
       for (let q = 0; q < this.list.length; q++) {
-        const e = this.list[q], geo = e.piece.map((p) => (p?.[k] ? geos.get(p[k]!) : undefined)); if (geo.every((g) => g === undefined)) { items.push(undefined as never); continue; }
+        const e = this.list[q], src = e.piece.map((p) => p?.[k]), geo = src.map((g) => (g ? geos.get(g) : undefined)); if (geo.every((g) => g === undefined)) { items.push(undefined as never); continue; }
         const first = geo.find((g) => g !== undefined)!, id = b.addInstance(first); b.setMatrixAt(id, e.m); b.setColorAt(id, e.c as never);
+        const tgeo = tw ? [0, 1, 2].map((l) => tg.get(coarse(src, l))) : []; let tid = -1; if (tw) { tid = tw.addInstance(tgeo[0]!); tw.setMatrixAt(tid, e.m); tw.setColorAt(tid, e.c as never); }
         const s = (e.piece[0]?.[k] ?? e.piece[1]?.[k])!.boundingSphere!, w = s.center.clone().applyMatrix4(e.m); sc.setFromMatrixScale(e.m);
-        items.push({ m: e.m, c: e.c, r: s.radius * Math.max(sc.x, sc.y, sc.z), x: w.x, y: w.y, z: w.z, near: e.near, far: e.far, lod: -2, geo, id });
+        items.push({ m: e.m, c: e.c, r: s.radius * Math.max(sc.x, sc.y, sc.z), x: w.x, y: w.y, z: w.z, near: e.near, far: e.far, lod: -2, geo, id, tid, tgeo });
       }
       this.items.push(items); this.meshes.push(b); parent.add(b);
     }
     return this;
   }
   /** Move an instance (moving batches only). */
-  move(i: number, m: THREE.Matrix4) { let q = 0; for (const items of this.items) { if (!items.length) continue; const b = this.meshes[q++], e = items[i]; if (!e) continue; b.setMatrixAt(e.id, m); const p = m.elements; e.x = p[12]; e.y = p[13]; e.z = p[14]; } }
-  show(i: number, on: boolean) { let q = 0; for (const items of this.items) { if (!items.length) continue; const b = this.meshes[q++], e = items[i]; if (e) b.setVisibleAt(e.id, on); } }
+  move(i: number, m: THREE.Matrix4) { let q = 0; for (const items of this.items) { if (!items.length) continue; const t = this.twins[q], b = this.meshes[q++], e = items[i]; if (!e) continue; b.setMatrixAt(e.id, m); t?.setMatrixAt(e.tid, m); const p = m.elements; e.x = p[12]; e.y = p[13]; e.z = p[14]; } }
+  show(i: number, on: boolean) { let q = 0; for (const items of this.items) { if (!items.length) continue; const t = this.twins[q], b = this.meshes[q++], e = items[i]; if (e) { b.setVisibleAt(e.id, on); t?.setVisibleAt(e.tid, on); } } }
   /** LOD and distance culling, a slice of the list per frame. */
   update(cam: THREE.Vector3, scale: number, all = false) {
     const parts = all ? 1 : 6; this.cur = (this.cur + 1) % parts; let q = 0;
     for (const items of this.items) {
-      if (!items.length) continue; const b = this.meshes[q++];
+      if (!items.length) continue; const t = this.twins[q], b = this.meshes[q++];
       for (let i = this.cur; i < items.length; i += parts) {
         const e = items[i]; if (!e) continue; const d = Math.sqrt((e.x - cam.x) ** 2 + (e.y - cam.y) ** 2 + (e.z - cam.z) ** 2) - e.r;
         const k = e.near * scale; let lod = d > e.far * scale * (e.lod === -1 ? 1 : 1.04) ? -1 : d > k * 3.2 * (e.lod < 2 ? 1.06 : 1) ? 2 : d > k * (e.lod === 0 ? 1.08 : 1) ? 1 : 0;
         while (lod > 0 && e.geo[lod] === undefined) lod--; if (lod === 0 && e.geo[0] === undefined) lod = e.geo[1] !== undefined ? 1 : 2;
-        if (lod === e.lod) continue; const g = lod < 0 ? undefined : e.geo[lod]; b.setVisibleAt(e.id, g !== undefined); if (g !== undefined) b.setGeometryIdAt(e.id, g); e.lod = lod;
+        if (lod === e.lod) continue; const g = lod < 0 ? undefined : e.geo[lod]; b.setVisibleAt(e.id, g !== undefined); if (g !== undefined) b.setGeometryIdAt(e.id, g); if (t) { t.setVisibleAt(e.tid, g !== undefined); if (lod >= 0) t.setGeometryIdAt(e.tid, e.tgeo[lod]!); } e.lod = lod;
       }
     }
   }
-  dispose() { for (const m of this.meshes) { m.removeFromParent(); m.dispose(); } }
+  dispose() { for (const m of [...this.meshes, ...this.twins]) { m?.removeFromParent(); m?.dispose(); } }
 }
 
 // ───────────────────────── sweeps ─────────────────────────

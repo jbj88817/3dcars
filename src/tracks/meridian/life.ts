@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { EnvContext, TrackRuntime } from '../../core/types';
 import { PREMULT } from '../../render';
 import { Batch, IVORY, WOOD, mix, type Kit, type Sweeper } from './kit';
-import { hairpin, rng, STANDS, sunGap, tint, type Station, type World } from './place';
+import { hairpin, PODS, rng, STANDS, sunGap, tint, type Station, type World } from './place';
 import { QUAY } from './site';
 
 const V = THREE.Vector3;
@@ -89,18 +89,26 @@ export interface Life { update(dt: number, time: number, cam: THREE.Vector3): vo
 
 export function buildLife(ctx: EnvContext, w: World, kit: Kit, parent: THREE.Group): Life {
   const { T, S } = w, R = rng(5), fr = T.makeFrame(), start = S('start'), extra: THREE.Mesh[] = [], hi = w.density;
-  // ───── crowds ─────
+  // ───── crowds: they thin out with the distance ─────
+  const crowds: { g: THREE.InstancedBufferGeometry; m: THREE.Mesh; c: THREE.Vector3; r: number; n: number }[] = [];
   const people = (list: [number, number, number, number, number][], c: THREE.Vector3, r: number, fine = false) => {
-    const a: number[] = [], b: number[] = [], k: number[] = []; for (const [x, y, z, yaw, ph] of list) { a.push(x, y, z, yaw); b.push(R(), 0.9 + R() * 0.2, ph, 0); const q = CLOTHES[Math.floor(R() * CLOTHES.length)]; k.push(q.r, q.g, q.b, 0); } const m = swarm(ctx, 0, figure(fine), a, b, k, c, r); parent.add(m); extra.push(m); return m;
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)), t = list[i]; list[i] = list[j]; list[j] = t; } // any first part of the list is an even sample
+    const a: number[] = [], b: number[] = [], k: number[] = []; for (const [x, y, z, yaw, ph] of list) { a.push(x, y, z, yaw); b.push(R(), 0.9 + R() * 0.2, ph, 0); const q = CLOTHES[Math.floor(R() * CLOTHES.length)]; k.push(q.r, q.g, q.b, 0); } const m = swarm(ctx, 0, figure(fine), a, b, k, c, r); parent.add(m); extra.push(m); crowds.push({ g: m.geometry as THREE.InstancedBufferGeometry, m, c, r, n: list.length }); return m;
   };
   const seats: [number, number, number, number, number][] = [], front: typeof seats = [], p = new V(), m4 = new THREE.Matrix4();
-  for (const s of STANDS(start)) { m4.copy(w.side(s, -1, 5.2, 0)); T.frameAt(s, fr); const yaw = Math.atan2(-fr.r.x, -fr.r.z) + Math.PI; for (let i = 0; i < 9; i++) for (let j = 0; j < 27; j++) { if (R() > 0.78 * (0.4 + 0.6 * hi)) continue; p.set(0.9 - i * 1.0 - 0.45, 1.6 + i * 0.52, (j - 13) * 0.62 + (R() - 0.5) * 0.2).applyMatrix4(m4); (i < 4 ? front : seats).push([p.x, p.y, p.z, yaw, (s + j * 0.6) * 0.08]); } }
-  const c1 = T.toWorld(start, -20, 5, new V()).clone(), crowdA = [people(seats, c1, 150), people(front, c1, 150, true)];
+  for (const s of STANDS(start)) { m4.copy(w.side(s, -1, 5.2, 0)); T.frameAt(s, fr); const yaw = Math.atan2(-fr.r.x, -fr.r.z) + Math.PI; for (let i = 0; i < 9; i++) for (let j = 0; j < 27; j++) { if (R() > 0.78 * (0.4 + 0.6 * hi)) continue; p.set(0.9 - i * 1.0 - 0.45, 1.6 + i * 0.52, (j - 13) * 0.62 + (R() - 0.5) * 0.2).applyMatrix4(m4); (i < 3 ? front : seats).push([p.x, p.y, p.z, yaw, (s + j * 0.6) * 0.08]); } }
+  const c1 = T.toWorld(start, -20, 5, new V()).clone(); people(seats, c1, 110); people(front, c1, 110, true);
   const hp = hairpin(T, S), ring: typeof seats = []; { let r = 78, z = 1.9; for (let i = 0; i < 16; i++) { const rr = (r + 0.6) * 1.06, y = hp.y - 0.6 + (z + 0.42) * 1.06, n = Math.round((rr * 3.34) / 1.15); for (let j = 0; j < n; j++) { if (R() > 0.62 * (0.35 + 0.65 * hi)) continue; const a = hp.a + ((j + R() * 0.4) / n - 0.5) * 3.30; if (sunGap(a - 0.1) || sunGap(a + 0.1)) continue; ring.push([hp.x + Math.cos(a) * rr, y, hp.z + Math.sin(a) * rr, Math.atan2(Math.cos(a), Math.sin(a)) + Math.PI, a * 5]); } r += 1.25; z += 0.42 + 0.012 * i; if (i === 7) r += 1.6; } }
-  const c2 = new V(hp.x, hp.y + 6, hp.z), crowdB = people(ring, c2, 120);
+  people(ring, new V(hp.x, hp.y + 6, hp.z), 105);
+
+  // near the road: balconies of the viaduct and the causeway, the edge of the trench, strollers on the quay. One swarm per sector, drawn only near by.
+  const local = (list: typeof seats) => { if (!list.length) return; const c = new V(); for (const q of list) c.add(p.set(q[0], q[1], q[2])); c.divideScalar(list.length); let r = 0; for (const q of list) r = Math.max(r, c.distanceTo(p.set(q[0], q[1], q[2]))); people(list, c.clone(), r + 3); }, keep = 0.45 + 0.55 * hi;
+  { const pods = PODS(S), sets: (typeof seats)[] = [[], [], [], []]; pods.forEach(([s, sd], i) => { const m = m4.copy(w.side(s, sd, 0.75, 0.1)), yaw = Math.atan2(-m.elements[0], -m.elements[2]), n = 13; for (let k = 0; k < n; k++) { if (R() > keep) continue; const a = (k / (n - 1) - 0.5) * 2.5, rr = k % 3 === 1 ? 0.45 : 0.82; p.set(-3.7 * Math.cos(a) * rr + 0.1, 0.40, 4.9 * Math.sin(a) * rr).applyMatrix4(m); sets[i < 5 ? 0 : i < 8 ? 1 : i < 12 ? 2 : 3].push([p.x, p.y, p.z, yaw + (R() - 0.5) * 0.9, R() * 6]); } }); sets.forEach(local); }
+  { const list: typeof seats = []; for (let s = S('landed', 34); s < S('mouth', -66); s += 1.5) { T.frameAt(s, fr); const top = 4.55; if (top < fr.pos.y + 1.2) continue; for (const sd of [-1, 1]) { if (R() > 0.36 * keep) continue; const o = sd * (fr.width / 2 + 3.9 + R() * 1.6), l = Math.hypot(fr.r.x, fr.r.z); list.push([fr.pos.x + (fr.r.x / l) * o, top - 0.05, fr.pos.z + (fr.r.z / l) * o, Math.atan2(fr.r.x * sd, fr.r.z * sd), R() * 6]); } } local(list); }
+  { const lists: (typeof seats)[] = [[], []]; for (let s = S('shellOut', 40) - T.length; s < S('t1x', 20); s += 2.1) { if (R() > 0.42 * keep) continue; const q = (s + T.length) % T.length; T.frameAt(q, fr); const o = fr.width / 2 + 8.6 + R() * (QUAY - 9.8), l = Math.hypot(fr.r.x, fr.r.z); lists[s < S('start', 60) ? 0 : 1].push([fr.pos.x + (fr.r.x / l) * o, fr.pos.y + 0.12, fr.pos.z + (fr.r.z / l) * o, R() < 0.6 ? Math.atan2(fr.r.x, fr.r.z) : R() * 6.28, R() * 6]); } lists.forEach(local); }
 
   // ───── gulls ─────
-  { const a: number[] = [], b: number[] = [], c: number[] = []; for (const [x, y, z, r, n] of [[250, 26, -330, 60, 12], [1090, 40, -10, 46, 12], [600, 30, -90, 60, 8], [2000, 34, 220, 60, 9], [350, 22, 330, 70, 9], [1300, 30, 470, 50, 7]] as const) for (let i = 0; i < n; i++) { a.push(x + (R() - 0.5) * 30, y + (R() - 0.5) * 16, z + (R() - 0.5) * 30, r * (0.4 + 0.8 * R())); b.push(R(), 3 + 4 * R(), (9 + 4 * R()) * (R() < 0.5 ? -1 : 1), 1.0 + 0.5 * R()); c.push(1, 1, 1, 0); } const g = kit.get('gull')[0].solid!, m = swarm(ctx, 1, g, a, b, c, new V(1000, 30, 0), 5000); m.frustumCulled = false; parent.add(m); extra.push(m); }
+  { const a: number[] = [], b: number[] = [], c: number[] = []; for (const [x, y, z, r, n] of [[250, 26, -330, 60, 12], [1090, 40, -10, 46, 12], [600, 30, -90, 60, 8], [2000, 34, 220, 60, 9], [350, 22, 330, 70, 9], [1300, 30, 470, 50, 7], [1022, 46, -300, 20, 9], [1046, 30, -110, 18, 9], [1130, 14, 150, 24, 8], [880, 13, 372, 22, 8], [700, 12, 290, 20, 9], [500, 13, 352, 20, 8], [300, 13, 330, 24, 8], [560, 28, -560, 22, 8], [150, 15, -420, 18, 7]] as const) for (let i = 0; i < n; i++) { a.push(x + (R() - 0.5) * 30, y + (R() - 0.5) * 16, z + (R() - 0.5) * 30, r * (0.4 + 0.8 * R())); b.push(R(), 3 + 4 * R(), (9 + 4 * R()) * (R() < 0.5 ? -1 : 1), 1.0 + 0.5 * R()); c.push(1, 1, 1, 0); } const g = kit.get('gull')[0].solid!, m = swarm(ctx, 1, g, a, b, c, new V(1000, 30, 0), 5000); m.frustumCulled = false; parent.add(m); extra.push(m); }
 
   // ───── moored boats ─────
   const boats = new Batch('boats', kit, { layer: 0, shadow: true }), hulls = ['#0f7f86', '#e2543c', '#134e57', '#ffb25a', '#f7efe2', '#7a2a18'];
@@ -121,8 +129,8 @@ export function buildLife(ctx: EnvContext, w: World, kit: Kit, parent: THREE.Gro
 
   // ───── movers ─────
   const mv = new Batch('movers', kit, { layer: 0, shadow: true }), I = new THREE.Matrix4();
-  const loops = [[[300, -430], [560, -500], [800, -330], [985, -160], [900, -40], [720, -20], [690, -200], [440, -210]], [[1180, -520], [1600, -260], [2300, -200], [2500, -700], [1900, -1000], [1300, -900]]].map((pts) => new Path(new THREE.CatmullRomCurve3(pts.map(([x, z]) => new V(x, 0, z)), true)));
-  const foils = [0, 1, 2].map((i) => ({ id: mv.put('hydrofoil', I, tint('#ff8a4c', 0.3 * i), 200, 4000), l: i === 2 ? 1 : 0, u: i * 0.47, v: 17 }));
+  const loops = [[[300, -430], [560, -500], [800, -330], [985, -160], [900, -40], [720, -20], [690, -200], [440, -210]], [[1180, -520], [1600, -260], [2300, -200], [2500, -700], [1900, -1000], [1300, -900]], [[930, 286], [780, 278], [560, 268], [400, 262], [240, 268], [120, 240], [150, 160], [360, 120], [640, 130], [900, 180], [985, 250]]].map((pts) => new Path(new THREE.CatmullRomCurve3(pts.map(([x, z]) => new V(x, 0, z)), true)));
+  const foils = [0, 1, 2, 3, 4, 5].map((i) => ({ id: mv.put('hydrofoil', I, tint(i > 2 ? '#0f7f86' : '#ff8a4c', 0.3 * (i % 3)), i > 2 ? 90 : 200, 4000), l: i > 2 ? 2 : i === 2 ? 1 : 0, u: i > 2 ? i * 0.333 : i * 0.47, v: i > 2 ? 26 : 17 }));
   const liner = mv.put('liner', I, tint('#0f7f86', 2.4), 260, 5000);
   const ships = ([[-0.6, 640, 175, 460, 0.05], [0.9, 1500, 230, 900, 0.03], [2.6, 420, 150, 620, 0.04]] as const).map(([a, r, y, d, sp]) => ({ id: mv.put('airship', I, tint('#ffffff', 0.4), 420, 9000), a, r, y, d, sp }));
   // maglev: city → over the boulevard → past the spire → out over the sea
@@ -145,7 +153,7 @@ export function buildLife(ctx: EnvContext, w: World, kit: Kit, parent: THREE.Gro
       for (const s of ships) { const a = s.a + time * s.sp * 0.12; p.set(1000 + Math.cos(a) * s.r, s.y + 3 * Math.sin(time * 0.2 + s.r), -120 + Math.sin(a) * s.d); t.set(-Math.sin(a) * s.r, 0, Math.cos(a) * s.d).normalize(); look(t); mv.move(s.id, M.compose(p, q, one)); }
       for (const r of trains) for (let c = 0; c < 4; c++) { const d = (((r.u0 * RL + r.dir * time * 46 + c * 27.6) % RL) + RL) % RL; rail.at(d / RL, p, t); if (c < 2) t.negate(); look(t); p.y += 0.25; mv.move(r.ids[c], M.compose(p, q, one)); }
       for (const d of taxis) { const a = d.a + time * d.v; p.set(d.x + Math.cos(a) * d.r, d.y + 2 * Math.sin(time * 0.5 + d.a), d.z + Math.sin(a) * d.r); t.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(Math.sign(d.v)); look(t); mv.move(d.id, M.compose(p, q, one)); }
-      const k = 0.6 + 0.4 * hi; mv.update(cam, k, tick < 3); boats.update(cam, k, tick < 3); crowdA[0].visible = crowdA[1].visible = cam.distanceToSquared(c1) < 420 * 420; crowdB.visible = cam.distanceToSquared(c2) < 420 * 420;
+      const k = 0.6 + 0.4 * hi; mv.update(cam, k, tick < 3); boats.update(cam, k, tick < 3); for (const g of crowds) { const d = cam.distanceTo(g.c) - g.r; g.m.visible = d < 260; g.g.instanceCount = Math.ceil(g.n * Math.min(1, Math.max(0.3, 1.1 - d / 200))); }
     },
     dispose() { for (const m of extra) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } wg.dispose(); wm.dispose(); mv.dispose(); boats.dispose(); },
   };

@@ -90,7 +90,8 @@ def hedge(path2, z, h=.8, w=.7, seed=0, dens=1.0, hang=1.4, mat=LEAF):
 def terrace(planfn, floors, fh=3.9, back=1.9, k=72, ribs=14, seed=1, base=True, green=1.0, crown=True, shrink=None):
     """Hanging-garden building. planfn(f, th) gives the balcony outline of floor f (0..1 up the building)."""
     m = []
-    th = np.linspace(0, TAU, sg(k, 20), endpoint=False)
+    far = B.Q < .25  # seen from half a kilometre and more: slab edges, recessed floors, main ribs
+    th = np.linspace(0, TAU, 15 if far else sg(k, 20), endpoint=False)
     g = rnd(seed)
     outs = []
     for i in range(floors + 1):
@@ -100,8 +101,12 @@ def terrace(planfn, floors, fh=3.9, back=1.9, k=72, ribs=14, seed=1, base=True, 
         z = 5.2 + (i - 1) * fh if i else .9
         if i == 0:
             m.append(plan_grid(lambda j, t: o * 1.0, (-3.0, z), len(th), STONE))
-        m.append(slab(o, z, th=.55 if i else .4, tag=20, inset=back + 1.2))
-        if i:
+        if far:
+            m.append(grid(np.stack([np.column_stack([o, np.full(len(th), a)]) for a in (z - .75, z + .5)]), mat=IVORY, tag=20, cv=True, flip=True))
+            m.append(cap(o, z + .3, STONE))
+        else:
+            m.append(slab(o, z, th=.55 if i else .4, tag=20, inset=back + 1.2))
+        if i and not far:
             m.append(cap(K.inset2d(o, 1.4), z + .02, STONE))
         if i < floors:
             zt = 5.2 + i * fh
@@ -110,7 +115,7 @@ def terrace(planfn, floors, fh=3.9, back=1.9, k=72, ribs=14, seed=1, base=True, 
             w = np.stack([np.column_stack([gl, np.full(len(th), a)]) for a in (z, zt - .55)])
             m.append(grid(w, mat=FACADE, tag=int(g.integers(30, 220)), cv=True, flip=True))
             # glass parapet with brass rail
-            if i:
+            if i and not far:
                 e = K.inset2d(o, .14)
                 if B.Q > .6:
                     m.append(rib(np.column_stack([e, np.full(len(th), z + 1.05)]), .035, .035, up=(0, 0, 1), mat=BRASS, n=5, closed=True))
@@ -128,10 +133,14 @@ def terrace(planfn, floors, fh=3.9, back=1.9, k=72, ribs=14, seed=1, base=True, 
     for j in range(kr):
         a = TAU * (j + .5) / kr
         t2 = np.linspace(0, 1, floors + 1)
+        if far:
+            keep = sorted({0, 1, *range(1, floors + 1, max(2, floors // 4)), floors})
         pts = np.array([[*planfn(f, np.array([a]))[0], 5.2 + (i - 1) * fh if i else -2.0] for i, f in enumerate(t2)])
         cen = np.array([[*planfn(f, th).mean(0), 0] for f in t2])
         out = unit((pts - cen) * [1, 1, 0])
         pts = pts + out * .28
+        if far:
+            pts, out = pts[keep], out[keep]
         tip = pts[-1] + np.array([0, 0, 4.2]) - out[-1] * 2.6
         pth = catmull(np.vstack([pts, tip]), max(1, sg(2, 1)))
         s = np.linspace(0, 1, len(pth))
@@ -199,20 +208,21 @@ def tower(h, prof, lobes, amp, twist, ribs, rk=.5, sq=1.0, k=60, rows=40, bands=
     m.append(body)
     m.append(cap(at(h, th), h, STONE))
     for dir_ in ((1, -1) if counter else (1,)):
-        nr = max(4, int(round(ribs * (1 if B.Q > .6 else .7))))
+        tiny = B.Q < .25
+        nr = max(4, int(round(ribs * (1 if B.Q > .6 else .55 if tiny else .7))))
         for j in range(nr):
-            zp = np.concatenate([[-4], zs, h + crown * np.linspace(.25, 1, 4)])
+            zp = np.concatenate([[-4], zs[::2] if tiny and not counter else zs, h + crown * np.linspace(.3 if tiny else .25, 1, 2 if tiny else 4)])
             pts = []
             for z in zp:
                 q = min(1.0, max(0.0, z / h))
                 e = max(0.0, (z - h) / max(1e-3, crown))
                 a = TAU * j / nr + (0 if dir_ > 0 else -2 * tw * q + .2)
-                p = at(min(max(z, 0), h), np.array([a]), .35 * rk + (1.6 * e - 3.4 * e * e) * R(1.0) * .28)[0]
+                p = at(min(max(z, 0), h), np.array([a]), .35 * rk + (.7 if tiny else 0) + (1.6 * e - 3.4 * e * e) * R(1.0) * .28)[0]
                 pts.append((*p, z))
             pts = np.array(pts)
             out = unit(pts * [1, 1, 0])
             s = np.linspace(0, 1, len(pts))
-            sc = (1 if dir_ > 0 else .55) * rk
+            sc = (1 if dir_ > 0 else .55) * rk * (1.35 if tiny else 1)
             m.append(rib(pts, curve([(0, .95 * sc), (.75, .6 * sc), (1, .04)])(s), curve([(0, 1.35 * sc), (.75, .8 * sc), (1, .06)])(s), up=out, n=8, sharp=.4))
     for i in range(bands):
         z = h * (i + 1) / (bands + 1)

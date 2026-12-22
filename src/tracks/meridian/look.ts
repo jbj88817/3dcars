@@ -7,8 +7,8 @@ export const SUN: [number, number, number] = [0.848, 0.2, -0.53];
 
 export const LOOK: Look = {
   ...DEFAULT_LOOK,
-  sunDir: SUN, sunColor: '#ffc186', sunIntensity: 6.4, hemiSky: '#9ab4e6', hemiGround: '#8f6f58', hemiIntensity: 0.74, envIntensity: 0.95, exposure: 0.86,
-  fog: { color: '#b79a9e', density: 0.00021, heightFalloff: 0.0075, baseY: 0, sunScatter: '#ffa968', sunScatterPower: 22, sunScatterStrength: 0.17, maxOpacity: 0.95 },
+  sunDir: SUN, sunColor: '#ffc186', sunIntensity: 6.4, hemiSky: '#b2b3dc', hemiGround: '#a9774f', hemiIntensity: 0.78, envIntensity: 0.95, exposure: 0.86,
+  fog: { color: '#cba08f', density: 0.00025, heightFalloff: 0.0075, baseY: 0, sunScatter: '#ffa968', sunScatterPower: 22, sunScatterStrength: 0.17, maxOpacity: 0.95 },
   bloom: { threshold: 1.25, knee: 0.5, strength: 0.12, radius: 0.8 }, flare: 0.65, godrays: 0.11,
   grade: { lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1], saturation: 1.14, contrast: 1.13, shadowTint: '#2f6a80', highlightTint: '#ffdcb4', tintStrength: 0.16 },
   ssr: { strength: 1, maxRoughness: 0.5 }, ao: { strength: 1.05, radius: 1.8 }, vignette: 0.22, grain: 0.015,
@@ -25,9 +25,9 @@ export const DEEP: Look = {
 };
 
 /** The Shell faces the sun squarely: paler light and less grade keep the ivory ivory. */
-export const PEARL: Look = { ...LOOK, sunColor: '#ffd0a4', sunIntensity: 5.3, hemiSky: '#a9bdf0', hemiIntensity: 0.84, grade: { ...LOOK.grade, saturation: 1.06, contrast: 1.17, tintStrength: 0.1 } };
+export const PEARL: Look = { ...LOOK, sunColor: '#ffdcbc', sunIntensity: 4.2, hemiSky: '#a9bdf0', hemiGround: '#93827c', hemiIntensity: 0.86, grade: { ...LOOK.grade, saturation: 1.05, contrast: 1.17, highlightTint: '#fff0dd', tintStrength: 0.1 } };
 
-export const ROAD: RoadStyle = { kind: 'ceramic', base: '#c2b5a0', line: '#f7f0e2', edge: '#ffa04a', edgeEmissive: 3.2, kerbA: '#e0573a', kerbB: '#f6efe2', roughness: 0.34, wetness: 0, rail: 'glass', railColor: '#ebe3d4' };
+export const ROAD: RoadStyle = { kind: 'ceramic', base: '#cbb594', line: '#f7f0e2', edge: '#ffa04a', edgeEmissive: 3.2, kerbA: '#e0573a', kerbB: '#f6efe2', roughness: 0.34, wetness: 0, rail: 'glass', railColor: '#ebe3d4' };
 
 const hex = (a: number) => Math.round(a).toString(16).padStart(2, '0');
 const blendHex = (a: string, b: string, t: number) => { let r = '#'; for (let i = 1; i < 7; i += 2) { const x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16); r += hex(x + (y - x) * t); } return r; };

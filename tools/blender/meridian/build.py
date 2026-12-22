@@ -11,7 +11,7 @@ sys.path.insert(0, HERE)
 import numpy as np
 import base as B
 from base import *
-import kit_road, kit_city, kit_life  # noqa: F401
+import kit_road, kit_city, kit_life, kit_rush  # noqa: F401
 from kit_road import P as PIECES
 
 ROOT = os.path.abspath(os.path.join(HERE, '../../..'))

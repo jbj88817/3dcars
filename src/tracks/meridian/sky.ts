@@ -18,6 +18,8 @@ export function makeSky(pano: THREE.Texture, under: THREE.IUniform<number>): THR
         float disc = smoothstep(0.0190, 0.0165, ang), up = smoothstep(-0.004, 0.004, d.y);
         c += vec3(1.0, 0.72, 0.40) * 46.0 * disc * smoothstep(0.15, 0.85, p.a) * up;
         c += vec3(1.0, 0.56, 0.24) * (0.55 * exp(-ang * 26.0) + 0.16 * exp(-ang * 7.0)) * (0.35 + 0.65 * p.a);
+        float el = degrees(asin(clamp(d.y, 0.0, 1.0))), anti = smoothstep(0.5, -0.5, mu); // the glow goes all the way round: peach at the horizon opposite the sun, rose above it
+        c = mix(c, vec3(1.02, 0.50, 0.27), 0.42 * anti * exp(-el * 0.30)); c = mix(c, vec3(0.86, 0.42, 0.40), 0.20 * anti * exp(-pow((el - 9.0) * 0.16, 2.0)));
         c = mix(c, vec3(0.30, 0.24, 0.22), smoothstep(0.0, -0.25, d.y));
         gl_FragColor = vec4(c + (agHash21(gl_FragCoord.xy) - 0.5) * 0.004, 0.0);
       }`,

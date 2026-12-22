@@ -378,7 +378,7 @@ def karst_b():
 
 
 # ───────────────────────── under water ─────────────────────────
-@piece('coral_branch', reach=1.5, lods=(1.0, .4), ground=.3)
+@piece('coral_branch', reach=1.5, lods=(1.0, .4, .15), ground=.3)
 def coral_branch():
     g = rnd(6)
     m = []
@@ -409,12 +409,12 @@ def coral_plate():
     return join(m)
 
 
-@piece('coral_brain', reach=1.5, lods=(1.0, .4), ground=.4)
+@piece('coral_brain', reach=1.5, lods=(1.0, .4, .15), ground=.4)
 def coral_brain():
     return join(noise_blob(1.5, 4, .16, 3.2, (1.15, 1, .8), 22, True, CORAL, 200), noise_blob(.9, 7, .16, 3.0, (1, 1.1, .85), 16, True, CORAL, 230).move(1.7, .6, -.2))
 
 
-@piece('coral_fan', reach=1.5, lods=(1.0, .4), ground=.3)
+@piece('coral_fan', reach=1.5, lods=(1.0, .4, .15), ground=.3)
 def coral_fan():
     """Sea fan: a flat lace, holes are cut in the shader (tag 255)."""
     m = []
@@ -428,7 +428,7 @@ def coral_fan():
     return join(m)
 
 
-@piece('kelp', reach=1.5, lods=(1.0, .4), ground=0)
+@piece('kelp', reach=1.5, lods=(1.0, .4, .15), ground=0)
 def kelp():
     """Ribbon plants, 9 m; the shader sways them by height."""
     g = rnd(9)

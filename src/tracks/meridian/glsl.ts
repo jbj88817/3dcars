@@ -107,6 +107,14 @@ void main() {
     rough = 0.42; trans = 0.10 + vTag * 0.55;
     if (abs(vTag - 0.51) < 0.004) { // mother of pearl: thin-film colour that drifts with the angle
       float ph = dot(N, V) * 1.35 + vU.y * 0.012 + gr.r * 0.55 + vU.x * 0.018; vec3 film = 0.5 + 0.5 * cos(6.2832 * (ph + vec3(0.0, 0.30, 0.62))); alb = mix(vec3(0.80, 0.75, 0.68), vec3(0.62, 0.55, 0.52) + 0.42 * film, 0.42) * mix(0.62, 1.0, ao); rough = 0.27; trans = 0.12; }
+    if (abs(vTag - 0.7843) < 0.004) { // glazed tile mural of the trench: waves rising from the road, suns above them. vU = metres along, metres up (road at 3.4)
+      const float TS = 0.36; float tf = 1.0 - smoothstep(0.25, 0.8, max(fw.x, fw.y) / TS); vec2 ti = floor(vU / TS); float s = vU.x, y = vU.y - 3.4, r = agHash21(ti), e = max(fw.y + fw.x * 0.3, 0.02);
+      float a1 = 0.85 + 0.50 * sin(s * 0.115) + 0.22 * sin(s * 0.27 + 1.0), a2 = 1.95 + 0.60 * sin(s * 0.093 + 1.7) + 0.22 * sin(s * 0.31), a3 = 3.0 + 0.65 * sin(s * 0.071 + 3.1) + 0.25 * sin(s * 0.22 + 0.6);
+      vec3 sky = mix(vec3(0.86, 0.72, 0.52), vec3(0.84, 0.42, 0.22), smoothstep(3.0, 8.0, y)); vec2 sc = vec2((fract(s / 46.8 + 0.5) - 0.5) * 46.8, y - 3.9); float rr = length(sc);
+      sky = mix(sky, vec3(0.78, 0.17, 0.06), smoothstep(e, -e, rr - 1.75) * step(0.16 - 0.05 * sc.y, abs(fract(sc.y * 1.6) - 0.5))); sky = mix(sky, vec3(0.90, 0.52, 0.22), smoothstep(e, -e, abs(rr - 2.3) - 0.10));
+      vec3 mu = mix(vec3(0.16, 0.52, 0.47), sky, smoothstep(-e, e, y - a3)); mu = mix(vec3(0.035, 0.30, 0.32), mu, smoothstep(-e, e, y - a2)); mu = mix(vec3(0.020, 0.15, 0.19), mu, smoothstep(-e, e, y - a1));
+      mu = mix(mu, vec3(0.86, 0.80, 0.70), max(max(smoothstep(e, -e, abs(y - a1) - 0.10), smoothstep(e, -e, abs(y - a2) - 0.13)), smoothstep(e, -e, abs(y - a3) - 0.10)));
+      vec2 g = abs(fract(vU / TS) - 0.5) * TS; alb = mu * (1.0 + (r - 0.5) * 0.34 * tf) * (1.0 - 0.45 * tf * max(agLine(TS * 0.5 - g.x, 0.012, fw.x), agLine(TS * 0.5 - g.y, 0.012, fw.y))); N = normalize(N + (agHash22(ti) .xyx - 0.5) * 0.05 * tf); rough = 0.31; trans = 0.0; }
   } else if (m == 2) { // golden glass skin
     vec2 pn = vec2(1.75, 3.9), c = vU / pn, id = floor(c), f = fract(c); float fade = 1.0 - smoothstep(0.15, 0.6, max(fw.x / pn.x, fw.y / pn.y));
     float mul = max(agLine((fract(c.x + 0.5) - 0.5) * pn.x, 0.045, fw.x), max(agLine((fract(c.y + 0.5) - 0.5) * pn.y, 0.09, fw.y), agLine((f.y - 0.24) * pn.y, 0.035, fw.y)));
@@ -118,6 +126,9 @@ void main() {
     float thru = pow(max(dot(-V, L), 0.0), 3.0); inside *= mix(vec3(0.45, 0.6, 0.7), vec3(1.0), gold); inside += sun * mix(vI.rgb * vI.rgb * 0.30, vec3(0.50, 0.21, 0.05), gold) * (0.035 + 0.20 * thru) * (0.6 + 0.4 * f.y); // low sun shines through both skins
     vec3 H = normalize(L + V); spec = sun * sh * max(nl, 0.0) * ggx(max(dot(N, H), 0.0), 0.012) * 0.02 * F0;
     vec3 c0 = inside * (1.0 - F) + rf * mix(F0, vec3(1.0), F);
+    // with the sun behind us the skin glows warm, and panes that stand a little open flash
+    c0 += sun * sh * max(dot(Ng, L), 0.0) * mix(vI.rgb * 0.10, vec3(0.105, 0.055, 0.020), gold);
+    { float lv = exp2(ceil(log2(max(max(fw.x / pn.x, fw.y / pn.y) * 2.5, 1.0)))); vec2 gi = floor(c / lv), gt = (agHash22(gi * 1.31 + lv * 7.0 + vTag * 19.0) - 0.5) * 0.34; vec3 Nf = normalize(Ng + gt.x * normalize(cross(vec3(0, 1, 0), Ng) + 1e-4) + vec3(0, gt.y, 0)); c0 += sun * sh * F0 * 2.6 * smoothstep(0.9965, 0.9995, dot(reflect(-V, Nf), L)) * step(0.35, agHash21(gi + 3.7)); }
     vec3 fr = vec3(0.70, 0.55, 0.38) * (agIrr(Ng) * ao + sun * max(dot(Ng, L), 0.0) * sh) / AG_PI;
     gl_FragColor = vec4(mix(c0 + min(spec, vec3(30.0)), fr, mul * 0.85), 0.0); return;
   } else if (m == 3) { // facade with rooms
@@ -164,7 +175,7 @@ void main() {
   else if (m == 16) { float r = fract(vU.y * 3.2 + 0.15 * sin(vU.x * 6.0)); alb = mix(vec3(0.22, 0.155, 0.10), vec3(0.38, 0.29, 0.20), smoothstep(0.0, 0.5, r)) * (0.75 + 0.5 * g2.r); rough = 0.8; }
   else if (m == 19) { // rock with moss
     float st = agNoise(vec2(vW.y * 0.35 + gr.r * 3.0, 3.0)); alb = mix(vec3(0.25, 0.215, 0.18), vec3(0.46, 0.39, 0.31), st * 0.6 + 0.4 * gr.g); float mo = smoothstep(0.35, 0.75, N.y + (gr.r - 0.5) * 0.9) * smoothstep(1.0, 4.0, vW.y);
-    if (vTag > 0.7) mo = max(mo, smoothstep(0.42, 0.62, g2.r + N.y * 0.6)); alb = mix(alb, mix(vec3(0.05, 0.10, 0.025), vec3(0.12, 0.16, 0.04), gr.g), mo); alb = mix(alb, alb * 0.45, smoothstep(1.6, 0.3, vW.y)); rough = 0.8; }
+    if (vTag > 0.7) { float vs = agNoise(vec2((vW.x + vW.z) * 0.075, vW.y * 0.010)), v2 = agNoise(vec2((vW.x - vW.z) * 0.021, vW.y * 0.016) + 7.0); alb = mix(vec3(0.33, 0.255, 0.20), vec3(0.66, 0.51, 0.38), vs * 0.65 + 0.35 * v2); mo = smoothstep(0.42, 0.60, N.y * 0.9 + 0.55 * v2 - 0.18 * vs); } alb = mix(alb, mix(vec3(0.05, 0.10, 0.025), vec3(0.12, 0.16, 0.04), gr.g), mo); alb = mix(alb, alb * 0.45, smoothstep(1.6, 0.3, vW.y)); rough = 0.8; }
   else if (m == 23) { // sponsor boards
     float rep = vU.x * (floor(vI.w) == 4.0 ? 1.0 : 2.0); vec2 u = vec2(fract(rep), clamp(vU.y, 0.0, 1.0)); float k = floor(mod(seed * 10.0 + floor(rep) * 3.0, 10.0));
     vec2 a = vec2(mod(k, 2.0), floor(k / 2.0)); vec2 uvS = vec2((a.x + clamp(u.x, 0.004, 0.996)) * 0.5, 1.0 - (a.y + 1.0 - clamp(u.y, 0.02, 0.98)) * 160.0 / 2048.0);
