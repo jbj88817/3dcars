@@ -3,8 +3,9 @@
  * Cost of whole frames (simulation, visuals, interface, renderer) on the real tracks.
  *   node src/render/preview/trackperf.mjs [--tracks a,b] [--scan 24] [--top 3] [--runs high@1920x1080,high@2560x1440] [--rounds 8] [--parts 1] [--s 100,900] [--params "mode=versus"]
  * Scans the lap for the heaviest places at the first setting, then measures those carefully at every setting. `frame` = wall time per frame with
- * the GPU kept busy (16 frames, then a one pixel read back), fastest of N interleaved rounds, so other programs disturb it little; `cpu` = main thread
- * share. `--parts 1` also switches parts of the pipeline off one by one.
+ * the GPU kept busy (16 frames, then a one pixel read back); `cpu` = main thread share. `--parts 1` also switches parts of the pipeline off one by one.
+ * Other programs on the GPU can only add time. So samples are taken until enough of them agree: the value is the middle of all samples within 8 % of the
+ * fastest, `agree` says how many of how many that were. A value marked `<` has fewer than 5 such samples: an upper bound, not a measurement.
  */
 import { createServer as net } from 'node:net';
 import { resolve } from 'node:path';
@@ -30,17 +31,22 @@ for (const track of (A.tracks ?? 'meridian,shinkai,perihelion,boreal').split(','
       const N = +(A.scan ?? 24), best = await p.evaluate(({ N, L }) => { const o = Array.from({ length: N }, (_, i) => ({ s: Math.round(i / N * L), ms: 1e9 })); for (let r = 0; r < 3; r++) for (const x of o) x.ms = Math.min(x.ms, window.__cost(x.s, 10).ms); return o; }, { N, L });
       console.log(`${track} scan ${r}: ${best.map((x) => `${x.s}:${x.ms.toFixed(1)}`).join(' ')}`); spots = best.sort((x, y) => y.ms - x.ms).slice(0, +(A.top ?? 3)).map((x) => x.s);
     }
-    const out = await p.evaluate(({ spots, rounds, parts }) => {
-      const e = window.__ag.engine, o = spots.map((s) => ({ s, ms: 1e9, cpu: 1e9, all: [], calls: 0, tris: 0, parts: {} }));
-      for (let r = 0; r < rounds; r++) for (const x of o) {
-        const c = window.__cost(x.s, 16); x.all.push(c.ms); x.ms = Math.min(x.ms, c.ms); x.cpu = Math.min(x.cpu, c.cpu); x.calls = Math.max(x.calls, c.calls); x.tris = Math.max(x.tris, c.tris);
-        if (parts) for (const k of ['shadow', 'cube', 'ao', 'ssr', 'taa', 'motion', 'env', 'road', 'cars', 'vfx']) {
-          const st = window.__ag.app.stage, g = { env: [st.env.group], road: [st.road.group], cars: st.visuals.map((v) => v.group), vfx: [st.vfx.group] }[k]; if (g) g.forEach((m) => { m.__p = m.parent; m.removeFromParent(); }); else e.skip.add(k);
-          x.parts[k] = Math.min(x.parts[k] ?? 1e9, window.__cost(x.s, 12).ms); if (g) g.forEach((m) => m.__p.add(m)); else e.skip.delete(k);
-        }
-      } return o;
-    }, { spots, rounds: +(A.rounds ?? 8), parts: !!A.parts });
-    for (const x of out) { const md = x.all.sort((a, b) => a - b)[x.all.length >> 1]; console.log(`${track.padEnd(10)} ${r.padEnd(16)} s=${String(x.s).padEnd(5)} frame ${x.ms.toFixed(1).padStart(5)} ms (median ${md.toFixed(1)}), cpu ${x.cpu.toFixed(1)}, calls ${x.calls}, tris ${(x.tris / 1e6).toFixed(2)}M${A.parts ? ' | saves ' + Object.entries(x.parts).map(([k, v]) => `${k} ${(x.ms - v).toFixed(1)}`).join(', ') : ''}`); }
+    const o = spots.map((s) => ({ s, all: [], calls: 0, tris: 0, parts: {} })), names = A.parts ? (A.parts === '1' ? 'shadow,cube,ao,ssr,taa,motion,env,road,cars,vfx' : A.parts).split(',') : [], want = +(A.rounds ?? 8), end = Date.now() + 1000 * +(A.patience ?? 60);
+    const agree = (list) => { const m = Math.min(...list.map((c) => c.ms)); return list.filter((c) => c.ms < m * 1.08); }, OK = 5;
+    // rounds until every place has enough samples that agree, or patience runs out
+    for (let r = 0; r < want || (Date.now() < end && o.some((x) => agree(x.all).length < OK)); r++) {
+      for (const x of o) {
+        const c = await p.evaluate(([s]) => window.__cost(s, 16), [x.s]); x.all.push(c); x.calls = Math.max(x.calls, c.calls); x.tris = Math.max(x.tris, c.tris);
+        for (const k of names) (x.parts[k] ??= []).push(await p.evaluate(([s, k]) => {
+          const e = window.__ag.engine, st = window.__ag.app.stage, g = { env: [st.env.group], road: [st.road.group], cars: st.visuals.map((v) => v.group), vfx: [st.vfx.group] }[k]; if (g) g.forEach((m) => { m.__p = m.parent; m.removeFromParent(); }); else e.skip.add(k);
+          const c = window.__cost(s, 12); if (g) g.forEach((m) => m.__p.add(m)); else e.skip.delete(k); return c;
+        }, [x.s, k]));
+      }
+      if (r >= want) await new Promise((ok) => setTimeout(ok, 700));
+    }
+    const mid = (a) => a.sort((x, y) => x - y)[a.length >> 1], value = (list) => { const c = agree(list); return [mid(c.map((x) => x.ms)), c.length]; };
+    if (A.raw) for (const x of o) console.log(x.all.map((c) => c.ms.toFixed(1)).join(' '));
+    for (const x of o) { const [ms, n] = value(x.all), cpu = Math.min(...x.all.map((c) => c.cpu)); console.log(`${track.padEnd(10)} ${r.padEnd(16)} s=${String(x.s).padEnd(5)} frame ${n >= OK ? ' ' : '<'}${ms.toFixed(1).padStart(5)} ms (agree ${n}/${x.all.length}), cpu ${cpu.toFixed(1)}, calls ${x.calls}, tris ${(x.tris / 1e6).toFixed(2)}M${names.length ? ' | saves ' + names.map((k) => { const [v, c] = value(x.parts[k]); return `${k} ${c >= 3 ? '' : '<'}${(ms - v).toFixed(1)}`; }).join(', ') : ''}`); }
     await p.close();
   }
 }

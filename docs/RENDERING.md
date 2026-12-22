@@ -100,19 +100,43 @@ the cubemap cheap. A simple proxy on 2 or 3 can stand in for a heavy building.
 at tunnel mouths: write into `out`, allocate nothing. In tunnels set `weather.kind = 'none'`, lower the sun and raise `exposure` a little.
 Night effects (underglow, head lights, calmer trails) follow the key light: full below about 0.5, off above 1.7. Light roads: `RoadStyle.base` near `#c2b8a6`; pure white clips.
 
+## Light on the cars
+
+Car paint and tech materials (`AG_CAR_RIG` in `src/cars/materials.ts`) get a camera-side key, a soft box highlight and a rim in the shader, no real
+lights. It only fills what the place leaves dark, follows the exposure and leans towards the sky colour. `Look.carLight` scales it (default 1, 0 = off,
+the garage uses 0). Values: `Engine.rig`. The car the view follows gets the full rig, others `rig.rival`.
+
+## Several views (split screen)
+
+```ts
+engine.setViews([{ x, y, w, h, focus: carA.group }, { x, y, w, h, focus: carB.group }]); // canvas pixels, origin bottom left; null = one view again
+engine.resize(W, H, 1);
+engine.useView(0); engine.setLook(lookA); engine.render(camA, fxA, dt, time);
+engine.useView(1); engine.setLook(lookB); engine.render(camB, fxB, dt, time); engine.useView(0);
+```
+
+Each view keeps its own look, history and reflections; `focus` is the car that gets the light rig and must stay sharp in motion blur.
+Call `resetView()` after a camera cut. Working example: `src/app/duo.ts`.
+
+## Effects near the camera
+
+Glows, rings, hot smoke and debris fade before they fill the picture, puffs between camera and player turn thin, and a blast close to the camera is
+smaller. Keep that rule for new effects: **the road ahead stays readable**. The wide glow has a memory of 0.09 s, so posts passing in front of the sun
+do not make the picture blink.
+
 ## Performance
 
 `high`, 1920x1080, M1 Max: GPU < 11 ms, CPU < 5 ms, < 450 draw calls, < 2.5M triangles.
-Measured CPU + GPU in the preview, wet night (eight real cars, stand-in city of simple boxes; the range is the same code on a quiet and a busy
-machine): low 1.6-1.9, medium 4.3, high **5.8-7.3**, ultra 7.0 ms; high at 2560x1440 **8.8-10.9 ms**.
-High at 1080p by part: road 1.2-1.7, motion blur 0.7-1.1, reflection cubemap 0.7-0.8, SSR 0.4-0.8, TAA 0.4-0.6 ms.
+Measured on the real tracks: see [PERF.md](PERF.md).
 **Plan for at most 3.5 ms and 250 calls for an environment.**
 
 - Repeat with `InstancedMesh` or `BatchedMesh`, split into chunks of 100-300 m so they can be culled. Call `computeBoundingSphere()`.
 - Every shadow caster is drawn once per cascade, and everything on layer 0 again in the cubemap. Turn `castShadow` off for small or distant things.
-- Create all materials and objects before `warmup`. A material first seen mid-race compiles mid-race. Never toggle `defines`, light counts or `castShadow`.
+- Create all materials and objects before `warmup`, also hidden ones: it draws everything in the scene once, whatever `visible` says. A material first
+  seen mid-race compiles mid-race. Never toggle `defines`, light counts, `castShadow` or `material.side`. Check with `race.mjs`.
 - Allocate nothing in `update()`.
-- `stats().gpuMs` reads far too high when the GPU is idle (it clocks down). Compare with `perf.mjs`.
+- `stats().gpuMs` reads too high when the GPU is idle (it clocks down) or shared. Nothing decides on it: resolution and quality follow the time between
+  frames. Compare with `trackperf.mjs`.
 
 ## Tools
 
@@ -122,7 +146,9 @@ URL options are listed at the top of `preview/main.ts`. All scripts are in `src/
 | Script | Use |
 |---|---|
 | `shot.mjs out.png "look=day&s=560"` | screenshot, `--batch file.json` for many |
-| `perf.mjs "look=night&s=640" 1920 1080` | frame time and what each part costs |
+| `trackperf.mjs --tracks shinkai --parts 1` | whole-frame cost at the heaviest places of the real tracks |
+| `race.mjs --tracks shinkai` | a real race with every item in use: late shaders, slow frames |
+| `perf.mjs "look=night&s=640" 1920 1080` | frame time and what each part costs, in the preview |
 | `hitch.mjs` | shaders compiled after warmup, slow frames |
 | `alloc.mjs` | garbage per frame by file and function |
 | `nan.mjs` | NaN and black-frame check, all tiers and looks |
