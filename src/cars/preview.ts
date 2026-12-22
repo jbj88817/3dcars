@@ -61,7 +61,7 @@ export function fakeState(livery: Livery): VehicleState {
 }
 export interface Shot {
   car?: string; livery?: string; env?: EnvName; az?: number; el?: number; dist?: number; fov?: number; ty?: number; tz?: number; tx?: number; lod?: 0 | 1 | 2; t?: number;
-  state?: Partial<Omit<VehicleState, 'input' | 'info'>>; input?: Partial<VehicleState['input']>; pose?: { x: number; z: number; yaw: number; h?: number; car: string; livery: string }[]; black?: boolean; bloom?: number; settle?: number;
+  state?: Partial<Omit<VehicleState, 'input' | 'info'>>; input?: Partial<VehicleState['input']>; pose?: { x: number; z: number; yaw: number; h?: number; car: string; livery: string }[]; black?: boolean; fog?: boolean; bloom?: number; settle?: number;
 }
 const cars = new Map<string, { v: CarVisual; st: VehicleState }>();
 function get(slot: string, car: string, livery: string) {
@@ -79,7 +79,7 @@ const black = new THREE.MeshBasicMaterial({ color: '#000' }); const DEG = Math.P
 
 function place(o: Shot) {
   const env = o.env ?? 'studio', L = LOOKS[env], tex = getEnv(env);
-  scene.background = new THREE.Color(o.black ? '#fff' : L.bg); scene.fog = o.black || env === 'zebra' ? null : new THREE.Fog(L.bg, env === 'studio' || env === 'night' ? 9 : 14, env === 'studio' || env === 'night' ? 24 : 42); scene.overrideMaterial = null;
+  scene.background = new THREE.Color(o.black ? '#fff' : L.bg); scene.fog = o.black || o.fog === false || env === 'zebra' ? null : new THREE.Fog(L.bg, env === 'studio' || env === 'night' ? 9 : 14, env === 'studio' || env === 'night' ? 24 : 42); scene.overrideMaterial = null;
   scene.environment = tex; scene.environmentIntensity = L.env; floor.visible = !o.black && env !== 'zebra'; floorMat.color.set(L.floor); floorMat.roughness = L.rough;
   sun.color.set(L.sun[0]); sun.intensity = L.sun[1]; sun.position.set(L.sun[2], L.sun[3], L.sun[4]); hemi.intensity = L.hemi; renderer.toneMappingExposure = L.exp; bloom.strength = o.black ? 0 : o.bloom ?? 0.22;
   for (const e of cars.values()) e.v.group.visible = false;

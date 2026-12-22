@@ -32,7 +32,7 @@ export const layouts: Record<string, DecalLayout> = {
   shrike: {
     side: [{ z: 1.86, y: 1.36, size: 0.27 }, { z: -0.10, y: 0.63, size: 0.13 }],
     topText: [{ x: 0, z: 1.80, size: 0.075, s: 0 }],
-    sideText: [{ z: 0.70, y: 0.56, size: 0.050, s: 1 }, { z: 1.94, y: 1.10, size: 0.055, s: 2 }],
+    sideText: [{ z: 0.665, y: 0.56, size: 0.032, s: 1 }, { z: 1.94, y: 1.10, size: 0.055, s: 2 }],
     sideFrom: 0.4,
   },
 };

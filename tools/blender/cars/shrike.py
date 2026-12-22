@@ -374,7 +374,7 @@ def build():
     c.wheels(dict(x=FX, y=FY, r=FR, w=FW, inner=(.40, FY, .335), style='arrow', rim='fork', pitches=32, fold=dict(x=.20, y=.27, out=.24)),
              dict(x=RX, y=RY, r=RR, w=RW, inner=(.36, RY, .37), style='arrow', rim='fork', pitches=34, damper=.14, fold=dict(x=.20, y=.28, out=.26)))
     c.meta.update(size=[2.12, 1.76, 4.28], nozzles=nz, tail=[[-SP, -2.22, 1.40], [SP, -2.22, 1.40]], head=[[-.8, 1.7, .44], [.8, 1.7, .44]],
-                  wing=dict(brake=40, boost=-9), flap=dict(drift=34), gravLift=.11)
+                  wing=dict(brake=21, boost=-7), flap=dict(drift=34), gravLift=.11)
     return c
 
 

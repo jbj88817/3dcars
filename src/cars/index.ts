@@ -1,5 +1,5 @@
 /**
- * Cars: four modelled hypercars, their liveries and the runtime that drives them from VehicleState.
+ * Cars: six modelled hypercars, their liveries and the runtime that drives them from VehicleState.
  *
  * Notes for the other modules
  *  - `update()` writes group.position/quaternion from the state; add `visual.group` straight to the scene.
