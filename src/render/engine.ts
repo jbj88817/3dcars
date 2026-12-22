@@ -245,7 +245,7 @@ export class Engine implements RenderEngine {
     f('sunVis', G.SUN_VIS, { tDepth: tex(), tPrev: tex(), uSun: v4(), uK: { value: 1 } });
     f('lens', G.LENS, { uRain: { value: new THREE.Vector3() } });
     f('dof', G.DOF, { tColor: tex(), tVel: tex(), uDof: v4() }, { DOF_TAPS: t.dofTaps });
-    f('dofMix', G.DOF_MIX, { tColor: tex(), tDof: tex() });
+    f('dofMix', G.DOF_MIX, { tColor: tex(), tDof: tex(), uFill: { value: new THREE.Vector2() } });
     f('grade', GRADE, {
       tColor: tex(), tBloom: tex(), tStreak: tex(), tSunVis: tex(), tLens: tex(), tDistort: tex(), uBloom: v4(), uSun: v4(), uSunTint: { value: new THREE.Vector3() }, uOptics: v4(),
       uLift: { value: new THREE.Vector3() }, uGamma: { value: new THREE.Vector3(1, 1, 1) }, uGain: { value: new THREE.Vector3(1, 1, 1) }, uShadowTint: { value: new THREE.Vector3() }, uHighTint: { value: new THREE.Vector3() }, uTone: v4(),
@@ -286,13 +286,27 @@ export class Engine implements RenderEngine {
     });
   }
 
+  /**
+   * three shares one depth material between all shadow casters. Its program depends on the kind of mesh, so mixing plain, skinned,
+   * instanced and batched casters rebuilds the program key on every switch (~30 KB of garbage per frame). One material per kind avoids it.
+   */
+  private splitDepth(root: THREE.Object3D) {
+    root.traverse((o) => {
+      const m = o as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; isBatchedMesh?: boolean }; if (!m.isMesh || !m.castShadow || m.customDepthMaterial || Array.isArray(m.material)) return;
+      const kind = m.isSkinnedMesh ? 'skinned' : m.isBatchedMesh ? 'batched' : m.isInstancedMesh ? 'instanced' : ''; if (!kind) return;
+      const x = m.material as THREE.MeshStandardMaterial; if (x.alphaTest > 0 || x.alphaToCoverage || x.displacementMap || x.clippingPlanes) return; // three clones a depth material for these
+      m.customDepthMaterial = this.depthMats[kind] ??= new THREE.MeshDepthMaterial();
+    });
+  }
+  private depthMats: Record<string, THREE.MeshDepthMaterial> = {};
+
   /** Cars and other rigid movers; index 0 = player (kept sharp). Boxes are in the object's local space, wheels at y = 0. */
   setMovers(list: { object: THREE.Object3D; size: [number, number, number] }[]) {
     for (const m of this.movers) this.noReflect.delete(m.object);
     this.movers.length = 0;
     for (const { object, size } of list.slice(0, AG_CARS)) {
       this.movers.push({ object, half: new THREE.Vector3(size[0] * 0.5 + 0.12, size[1] * 0.5 + 0.27, size[2] * 0.5 + 0.2), centerY: size[1] * 0.5 + 0.31, /* generous on top: roof gear and raised wings */ inv: new THREE.Matrix4(), cur: new THREE.Matrix4(), prev: new THREE.Matrix4(), fresh: true });
-      this.noReflect.add(object);
+      this.noReflect.add(object); this.splitDepth(object);
     }
   }
 
@@ -319,7 +333,7 @@ export class Engine implements RenderEngine {
 
   async warmup(camera: THREE.Camera): Promise<void> {
     const r = this.renderer, cam = camera as THREE.PerspectiveCamera;
-    this.warmers.forEach((f) => f(true));
+    this.warmers.forEach((f) => f(true)); this.splitDepth(this.scene);
     this.snapLook();
     r.setRenderTarget(this.rtMain);
     const all: THREE.Object3D[] = [];
@@ -499,9 +513,9 @@ export class Engine implements RenderEngine {
       this.timer.section('dof');
       const u = m.dof.uniforms; u.tColor.value = color; u.tVel.value = this.rtVel.texture;
       const focus = fx.focus && fx.dof.focusDistance <= 0 ? fx.focus.distanceTo(this.cameraPos) : Math.max(0.2, fx.dof.focusDistance);
-      (u.uDof.value as THREE.Vector4).set(focus, 0.6 + fx.dof.aperture * 5, 0.004 + 0.034 * Math.min(1, fx.dof.aperture), this.rw / this.rh);
+      (u.uDof.value as THREE.Vector4).set(focus, 0.5 + fx.dof.aperture * 2.4, 0.004 + 0.034 * Math.min(1, fx.dof.aperture), this.rw / this.rh);
       P.draw(m.dof, this.rtDof[0]);
-      m.dofMix.uniforms.tColor.value = color; m.dofMix.uniforms.tDof.value = this.rtDof[0].texture; P.draw(m.dofMix, this.rtDof[1]); color = this.rtDof[1].texture;
+      m.dofMix.uniforms.tColor.value = color; m.dofMix.uniforms.tDof.value = this.rtDof[0].texture; const gap = (u.uDof.value as THREE.Vector4).z * 0.95 * Math.sqrt(Math.PI / t.dofTaps) * 0.68; (m.dofMix.uniforms.uFill.value as THREE.Vector2).set(gap * this.rh / this.rw, gap); P.draw(m.dofMix, this.rtDof[1]); color = this.rtDof[1].texture;
     }
     // motion blur, normalised to a 60 Hz shutter so it looks the same at any frame rate
     if (t.mb > 0 && fx.motionBlur > 0.01 && !this.skip.has('motion')) {
@@ -588,6 +602,6 @@ export class Engine implements RenderEngine {
 
   stats() { return { gpuMs: this.gpuAvg, calls: this.lastCalls, tris: this.lastTris, scale: (this.rw / Math.max(1, Math.round(this.w * this.dpr))) }; }
 
-  dispose() { this.disposeTargets(); this.probe?.dispose(); for (const k in this.m) this.m[k].dispose(); this.block.dispose(); this.renderer.dispose(); }
+  dispose() { this.disposeTargets(); this.probe?.dispose(); for (const k in this.m) this.m[k].dispose(); for (const k in this.depthMats) this.depthMats[k].dispose(); this.block.dispose(); this.renderer.dispose(); }
 }
 const _v = new THREE.Vector3(), _pc = new THREE.Vector3(), _sun = new THREE.Vector3(), _c = new THREE.Color(), _v4 = new THREE.Vector4();

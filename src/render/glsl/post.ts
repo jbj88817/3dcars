@@ -282,9 +282,11 @@ void main() {
     }
     #endif
     // occlusion belongs to ambient light: spare bright (directly lit, emissive) pixels
+    if (uK.x > 0.0) { // pow(0, 0) is NaN on some drivers: no occlusion pass must mean no occlusion, not a black frame
     float l = agLuma(col) * agMisc.w; float a = mix(ao.x, 1.0, smoothstep(0.35, 2.2, l) * 0.85);
-    a = pow(max(a, 0.0), uK.x);
+    a = pow(max(a, 1e-3), uK.x);
     col *= mix(vec3(a), vec3(1.0), 0.25 * col / (agLuma(col) + 1e-3) * (1.0 - a) * step(0.001, agLuma(col)));
+    }
     vec4 fg = agFog(cameraPosition + rd); col = col * fg.a + fg.rgb;
   } else {
     vec4 fg = agFog(cameraPosition + rd); col = mix(col, col * fg.a + fg.rgb, uK.w);
@@ -530,9 +532,13 @@ void main() {
 }
 `;
 export const DOF_MIX = /* glsl */`
-varying vec2 vUv; uniform sampler2D tColor; uniform sampler2D tDof;
+varying vec2 vUv; uniform sampler2D tColor; uniform sampler2D tDof; uniform vec2 uFill; // half the distance between bokeh samples, uv
 void main() {
   vec2 t = 0.75 / vec2(textureSize(tDof, 0)); vec4 d = 0.25 * (textureLod(tDof, vUv + t, 0.0) + textureLod(tDof, vUv - t, 0.0) + textureLod(tDof, vUv + vec2(t.x, -t.y), 0.0) + textureLod(tDof, vUv + vec2(-t.x, t.y), 0.0));
+  // small lights would show the sample pattern as dots: close the gaps where the blur is wide
+  vec4 g = d * 2.0; float w = 2.0;
+  for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982 + 0.39; vec4 q = textureLod(tDof, vUv + vec2(cos(a), sin(a)) * uFill * d.a, 0.0); float k = q.a; g += vec4(q.rgb, d.a) * k; w += k; }
+  d.rgb = g.rgb / w;
   gl_FragColor = vec4(mix(textureLod(tColor, vUv, 0.0).rgb, d.rgb, d.a), 1.0);
 }
 `;
