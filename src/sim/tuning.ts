@@ -47,9 +47,13 @@ export const FEEL = {
   chargeRate: 1, tier: [0.62, 1.5, 2.6] as const, // seconds of ideal drifting per tier
   // boosts: [seconds, top speed multiplier, instant kick m/s]
   boost: {
-    pad: [1.0, 1.28, 9], drift1: [0.7, 1.2, 5], drift2: [1.3, 1.24, 7], drift3: [2.1, 1.28, 10], surge: [1.7, 1.3, 12],
-    slip: [1.1, 1.18, 5], trick: [0.75, 1.2, 6], start: [1.5, 1.25, 8], comet: [0.3, 1.42, 6],
+    pad: [1.1, 1.22, 8], drift1: [0.8, 1.15, 5], drift2: [1.5, 1.19, 7], drift3: [2.4, 1.23, 10], surge: [1.9, 1.25, 11],
+    slip: [1.2, 1.14, 5], trick: [0.85, 1.15, 5], start: [1.6, 1.2, 8], comet: [0.3, 1.3, 6],
   } as Record<string, readonly [number, number, number]>,
+  /** A second boost on top of a running one adds this share of the shorter time, and no speed. */
+  boostStack: 0.75, boostMax: 4.5,
+  /** Nothing goes much faster than this × class speed (Pro 420, Apex 520 km/h): photons, tow, boost and slopes share it. */
+  vCap: 1.3,
   boostAccel: 86,
   overspeedDecay: 0.48,               // momentum: how slowly extra speed fades
   // air

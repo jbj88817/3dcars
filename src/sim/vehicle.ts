@@ -11,13 +11,13 @@ import { clamp, clamp01, damp, lerp } from '../core/math';
 import type { TrackRuntimeEx } from './track';
 import { ACCEL_REF, BRAKE_REF, CLASS_TOP, FEEL, GRAVITY, gripScale, latScale } from './tuning';
 
-export interface CarParams { top: number; accel: number; lat: number; response: number; charge: number; drift: number; mass: number; halfW: number; halfL: number; brake: number }
+export interface CarParams { /** class speed */ cls: number; top: number; accel: number; lat: number; response: number; charge: number; drift: number; mass: number; halfW: number; halfL: number; brake: number }
 
 export function carParams(spec: CarSpec, difficulty: Difficulty): CarParams {
   const st = spec.stats, cls = CLASS_TOP[difficulty], q = (v: number, a: number, b: number) => lerp(a, b, clamp(v, 0, 10) / 10);
   const ls = latScale(cls);
   return {
-    top: cls * q(st.speed, 0.972, 1.022), accel: ACCEL_REF * ls * q(st.accel, 0.8, 1.22), lat: 60 * ls * q(st.handling, 0.93, 1.08),
+    cls, top: cls * q(st.speed, 0.972, 1.022), accel: ACCEL_REF * ls * q(st.accel, 0.8, 1.22), lat: 60 * ls * q(st.handling, 0.93, 1.08),
     response: q(st.handling, 0.88, 1.14), charge: q(st.drift, 0.86, 1.16), drift: q(st.drift, 0.95, 1.05), mass: q(st.weight, 0.72, 1.35),
     halfW: spec.size[0] / 2, halfL: spec.size[2] / 2, brake: BRAKE_REF * ls,
   };
@@ -78,14 +78,19 @@ const F: TrackFrame = { s: 0, pos: new THREE.Vector3(), t: new THREE.Vector3(), 
 const co: [number, number] = [0, 0];
 const n3 = new THREE.Vector3(), p3 = new THREE.Vector3(), r3 = new THREE.Vector3();
 
+/** Speed a boost pulls towards; flattens out near the cap everybody shares. */
+const boostTarget = (c: Car, top: number) => { const v = top * c.boostMul, knee = c.p.cls * FEEL.vCap * 0.96; return v > knee ? knee + (v - knee) * 0.3 : v; };
+
 export function giveBoost(w: World, c: Car, kind: BoostKind, scale = 1) {
-  const [t, mul, kick] = FEEL.boost[kind];
+  const B = FEEL.boost[kind], t = B[0] * scale, mul = B[1];
   if (c.empTime > 0 && kind !== 'comet') return;
-  c.boostTime = Math.max(c.boostTime, t * scale);
-  c.boostMul = c.boostTime > 0 && c.boostKind ? Math.max(c.boostMul, mul) : mul;
+  // boosts add up in time, not in speed: the stronger one sets the pace, the shorter one makes it last
+  const left = c.boostTime;
+  c.boostTime = left > 0 ? Math.max(left, Math.min(FEEL.boostMax, Math.max(left, t) + Math.min(left, t) * FEEL.boostStack)) : t;
+  c.boostMul = left > 0 ? Math.max(c.boostMul, mul) : mul;
   c.boostKind = kind;
-  const target = c.topSpeed * mul;
-  if (c.V < target) c.V = Math.min(target, c.V + kick);
+  const target = boostTarget(c, c.topSpeed || c.p.top);
+  if (c.V < target) c.V = Math.min(target, c.V + B[2]);
   w.bus.emit('boost', { car: c.info.id, kind });
 }
 
@@ -239,7 +244,7 @@ export function stepCar(w: World, c: Car, dt: number) {
 
   // ── speed ──
   let acc = 0;
-  const boosting = c.boostTime > 0, target = top * c.boostMul;
+  const boosting = c.boostTime > 0, target = boosting ? boostTarget(c, top) : top, cap = p.cls * FEEL.vCap;
   if (boosting && V < target) acc += FEEL.boostAccel * latScale(p.top) * (1 - Math.pow(Math.max(0, V) / target, 5)) * (onGround ? 1 : 0.6) * (1 - brake);
   if (onGround || boosting) {
     const lim = boosting ? target : top;
@@ -250,6 +255,7 @@ export function stepCar(w: World, c: Car, dt: number) {
     if (!w.live && aV < 1) { c.V = 0; acc = 0; }
     acc += clamp(gT, -5, 5);
   } else acc -= 0.012 * V;
+  if (V > cap) acc -= (V - cap) * 3;
   if (c.drift && onGround) acc -= V * FEEL.driftDrag * (Math.abs(c.beta) / 0.5) * (boosting ? 0.4 : 1);
   else if (onGround) acc -= V * FEEL.scrub * Math.min(1, Math.abs(Math.sin(c.beta))) ;
   if (stunned) acc -= V * 0.9;

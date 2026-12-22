@@ -9,7 +9,7 @@ import { autopilot, createDriver, drive, SKILL, type Driver } from './ai';
 import type { Ghost, GhostRecorder } from './ghost';
 import { ROSTER, type Racer } from './roster';
 import type { TrackRuntimeEx } from './track';
-import { GRAVITY, STEP } from './tuning';
+import { FEEL, GRAVITY, STEP } from './tuning';
 import { createCar, giveBoost, interpolateCar, poseAt, record, snap, spinOut, startRespawn, stepCar, type Car, type World } from './vehicle';
 
 export interface Entry { spec: CarSpec; livery: Livery; racer: Racer | null; isPlayer: boolean; name: string; code: string }
@@ -218,8 +218,8 @@ export function createRace(o: RaceOptions): Race {
     if (c.input.item && c.item && c.itemRoll <= 0 && c.stunTime <= 0 && c.cometTime <= 0 && !c.finished) useItem(c);
     c.input.item = false;
     if (c.cometTime > 0) {
-      c.cometTime = Math.max(0, c.cometTime - dt); c.invuln = Math.max(c.invuln, 0.3); c.boostTime = 0.3; c.boostMul = 1.42; c.boostKind = 'comet';
-      if (c.cometTime === 0) { c.boostTime = 0.7; c.boostMul = 1.2; }
+      c.cometTime = Math.max(0, c.cometTime - dt); c.invuln = Math.max(c.invuln, 0.3); c.boostTime = 0.3; c.boostMul = FEEL.boost.comet[1]; c.boostKind = 'comet';
+      if (c.cometTime === 0) { c.boostTime = 0.8; c.boostMul = 1.18; }
     }
   }
 
