@@ -67,10 +67,16 @@ void main() {
   vec3 c = alb * (1.0 - 0.72 * metal) * irr;
   vec3 F0 = mix(vec3(0.04), alb, metal), F = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - NoV, 5.0);
   float open = agLuma(irr); open = open / (open + 0.10);
-  c += agEnvRadiance(boxDir(vP, reflect(-V, N)), rough) * F * open;
+  c += agEnvRadiance(boxDir(vP, reflect(-V, N)), rough) * F * open * (1.0 - 0.85 * smoothstep(0.52, 0.68, rough));
+  if (pat == 8) { // the cup is a small thing in a large dark room: give it its own soft boxes
+    vec3 R = reflect(-V, N); float az = atan(R.x, R.z), w = 0.10 + rough * 0.6; float top = smoothstep(0.55 - w, 0.80, R.y), side = exp(-agSq((az - 1.05) / (0.20 + w))) + 0.7 * exp(-agSq((az + 1.25) / (0.16 + w))), back = exp(-agSq((abs(az) - 2.6) / 0.35)); side *= smoothstep(-0.55, -0.1, R.y) * smoothstep(0.95, 0.5, R.y);
+    c += F0 * (vec3(1.0, 0.92, 0.82) * (top * 0.7 + side * 1.15) + uEmi[1] * back * 0.4 + 0.035);
+  }
   if (em > 0) {
     vec3 e = uEmi[min(em, ${EMI - 1})];
-    if (em <= 3) { float s = (vUv.y - uSweep.x) / uSweep.y; e *= (uSweep.z + uSweep.w * exp(-s * s)) * mix(0.62, 1.0, smoothstep(0.0, 0.32, 0.5 - abs(vUv.x - 0.5))); }
+    if (pat == 6) { float k = fract(vUv.x + agTime.x * 0.085); e *= 0.42 + 1.5 * exp(-k * 5.5) + 0.35 * exp(-(1.0 - k) * 60.0); } // light runs round the ring and fades behind itself
+    else if (pat == 7) { float x = vUv.x, k = 0.5 + 0.5 * sin(x * 9.0 - agTime.x * 1.7 + vUv.y * 11.0); e = mix(e, e * vec3(1.0, 0.36, 0.16), smoothstep(0.0, 0.7, x)) * pow(1.0 - x, 1.5) * (0.55 + 0.6 * k); }
+    else if (em <= 3) { float s = (vUv.y - uSweep.x) / uSweep.y; e *= (uSweep.z + uSweep.w * exp(-s * s)) * mix(0.62, 1.0, smoothstep(0.0, 0.32, 0.5 - abs(vUv.x - 0.5))); }
     else if (em == 5 || em == 6) e = screen(vUv, em == 5 ? 0.0 : 1.0, e);
     else if (em == 7) e *= 0.75 + 0.25 * sin(agTime.x * 1.6 + vP.x * 2.0);
     c = c * 0.2 + e * (agCam.w > 0.5 ? uCube : 1.0);
@@ -98,7 +104,7 @@ vec3 mirror(vec3 p, vec2 bend, float spread) {
   vec4 h = uMirrorVP * vec4(p, 1.0); vec2 uv = h.xy / h.w * 0.5 + 0.5 + bend; float z0 = h.w, size = float(textureSize(tMirror, 0).y), asp = size / float(textureSize(tMirror, 0).x);
   float n = agDither(gl_FragCoord.xy) * 6.2832; vec3 s = vec3(0.0); float w = 0.0;
   // how far behind the floor the reflected thing is: a few probes, nearest wins softly
-  float dz = 0.0; for (int i = 0; i < 4; i++) { float a = n + float(i) * 1.5708; dz += min(max(mirrorDist(uv + vec2(cos(a) * asp, sin(a) * 2.0) * 0.006 * float(i)) - z0, 0.0), 40.0); } dz *= 0.25;
+  vec2 j = vec2(cos(n) * asp, sin(n) * 2.0) * 0.0015; float dz = min(max(min(mirrorDist(uv), mirrorDist(uv + j)) - z0, 0.0), 40.0);
   float r = spread * dz / (dz + z0); r = max(r, 0.7 / size); float lod = clamp(log2(r * size * 0.55), 0.0, 5.0);
   for (int i = 0; i < 10; i++) {
     float a = n + float(i) * 2.399963, q = sqrt((float(i) + 0.5) / 10.0) * r; vec2 t = uv + vec2(cos(a) * asp * 0.6, sin(a) * 1.7) * q;

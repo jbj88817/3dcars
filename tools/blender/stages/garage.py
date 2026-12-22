@@ -9,12 +9,12 @@ from bake import Table, export
 
 SPP = int(sys.argv[sys.argv.index('--spp') + 1]) if '--spp' in sys.argv else 256
 M = Table(); A = M.add
-A('cush', (.66, .645, .62), .5); A('slot', .75, .5); A('soffit', .055, .55, .2, pat=1); A('fin', .10, .5, .3)
+A('cush', (.70, .685, .66), .66); A('slot', .75, .5); A('soffit', .055, .55, .2, pat=1); A('fin', .10, .5, .3)
 A('shell', (.70, .69, .66), .30); A('graph', .040, .42, .5); A('graph2', .085, .4, .5); A('black', .010, .35); A('steel', .52, .28, .9); A('rubber', .014, .75)
 A('walnut', (.23, .115, .055), .42, pat=2); A('bronze', (.42, .25, .13), .34, .85); A('accent', (.86, .22, .03), .35); A('glassy', .01, .06)
 A('panel', .075, .38, .35, pat=3); A('pale', (.46, .45, .43), .36, .15); A('perf', .06, .45, .6, pat=4)
 A('bandW', .75, .6); A('bandA', (.85, .42, .02), .6); A('bandR', (.72, .035, .02), .6); A('red', (.55, .03, .02), .3)
-A('blade1', emi=1, group=0, power=9); A('blade2', emi=2, group=0, power=9); A('blade3', emi=3, group=0, power=9)
+A('blade1', emi=1, group=0, power=11); A('blade2', emi=2, group=0, power=11); A('blade3', emi=3, group=0, power=11)
 A('led', emi=4, group=1, power=14); A('screen', emi=5, group=2, power=1.2); A('screen2', emi=6, group=2, power=1.2); A('status', .02, .3, emi=7); A('line', emi=8, group=1, power=5)
 A('cool', emi=9, group=2, power=5)
 A('floor', .028, .2)
@@ -22,7 +22,7 @@ A('x_window', group=2, power=1.0, export=False); A('x_ring', group=3, power=8, e
 
 ZB, ZF, Z0, X1, X2, YS = -16.0, 12.0, .4, 6.1, 11.6, 3.22
 H = lambda z: lerp(3.42, 4.45, smooth01((np.asarray(z, float) + 16) / 18))
-D = (1.15, 2.95, 4.85); SW = .13
+D = (1.15, 2.95, 4.85); SW = .10
 
 
 def upath(d, v):

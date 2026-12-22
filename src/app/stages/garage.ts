@@ -13,7 +13,7 @@ import { floorMaterial, lightCard, setMaterial, setUniforms, type SetUniforms } 
 import { FloorMirror } from './mirror';
 
 export const ATELIER: Look = {
-  ...structuredClone(DEFAULT_LOOK), sunDir: [-0.35, 0.86, 0.36], sunColor: '#fff4e8', sunIntensity: 0.8, hemiSky: '#c9d4e4', hemiGround: '#2a2624', hemiIntensity: 0.08, envIntensity: 1, exposure: 1,
+  ...structuredClone(DEFAULT_LOOK), sunDir: [0.42, 0.70, -0.58], sunColor: '#eef4ff', sunIntensity: 1.5, hemiSky: '#c9d4e4', hemiGround: '#2a2624', hemiIntensity: 0.08, envIntensity: 1, exposure: 1,
   fog: { color: '#2a3444', density: 0.006, heightFalloff: 0.02, baseY: 0, sunScatter: '#000000', sunScatterPower: 8, sunScatterStrength: 0, maxOpacity: 0.16 },
   bloom: { threshold: 1.1, knee: 0.6, strength: 0.22, radius: 0.72 },
   grade: { lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1], saturation: 1.04, contrast: 1.06, shadowTint: '#6f7f98', highlightTint: '#8c8378', tintStrength: 0.10 },
@@ -25,7 +25,7 @@ uniform vec3 uRing; uniform vec4 uTable; // table angle, landing pulse radius, p
 void floorDetail(vec3 p, inout vec3 alb, inout vec3 emi, inout float spread, inout float shine, inout vec2 bend) {
   float r = length(p.xz), fr = fwidth(r); vec2 q = p.xz / vec2(3.05, 4.0) + vec2(0.0, 0.32), fq = fwidth(q);
   float n = agFbm(p.xz * 0.9), n2 = agNoise(p.xz * 7.0);
-  shine *= mix(1.0, 0.34, smoothstep(3.2, 6.5, p.z)); alb *= 0.75 + 0.5 * n; spread = mix(0.035, 0.075, smoothstep(0.35, 0.75, n)) + 0.01 * n2; bend = (vec2(agNoise(p.xz * 1.3 + 7.0), agNoise(p.xz * 1.3 + 31.0)) - 0.5) * 0.0022;
+  shine *= mix(1.0, 0.13, smoothstep(2.6, 5.4, p.z)); alb *= 0.75 + 0.5 * n; spread = mix(0.035, 0.075, smoothstep(0.35, 0.75, n)) + 0.01 * n2; bend = (vec2(agNoise(p.xz * 1.3 + 7.0), agNoise(p.xz * 1.3 + 31.0)) - 0.5) * 0.0005;
   float seam = max(agLine(abs(fract(q.x) - 0.5) - 0.5, 0.0012, fq.x), agLine(abs(fract(q.y) - 0.5) - 0.5, 0.0009, fq.y)) * step(3.52, r);
   shine *= 1.0 - 0.75 * seam; alb *= 1.0 - 0.6 * seam;
   // turntable: brushed ring with a scale like a watch bezel, hairline of light at its edge
@@ -64,12 +64,12 @@ export class GarageSet implements StageSet {
   private plain() { const f = new THREE.Mesh(new THREE.CircleGeometry(16, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#24272d', roughness: 0.4 })); this.group.add(f); }
 
   private build() {
-    const g = this.group, city = cityMesh({ seed: 11, altitude: 300, count: this.quality === 'low' ? 220 : 420, rMin: 950, rMax: 7000, sector: 0.50, rise: [66, 430] }, this.glow);
+    const g = this.group, city = cityMesh({ seed: 11, altitude: 300, count: this.quality === 'low' ? 220 : 420, rMin: 950, rMax: 7000, sector: 0.50, rise: [70, 330] }, this.glow);
     g.add(city, traffic(70, [{ from: [-260, 12, -420], to: [260, 22, -380], speed: 24 }, { from: [300, 30, -560], to: [-300, 20, -600], speed: 28 }, { from: [-90, -8, -200], to: [160, 34, -900], speed: 34 }, { from: [420, 58, -900], to: [-420, 66, -860], speed: 30 }]));
     const card = (w: number, h: number, c: string, k: number, fall: number, p: [number, number, number], look: [number, number, number]) => { const m = lightCard(w, h, c, k, fall); m.position.set(...p); m.lookAt(...look); this.cards.push(m); m.userData.k = k; g.add(m); return m; };
     // lamps only the paint can see: a long strip overhead, a rim strip behind, a tall graded wall behind the camera, two uprights
     card(10, 0.32, '#fff6ea', 16, 0.0, [0, 3.7, 0.9], [0, 0.6, 0]); card(12, 0.34, '#eaf2ff', 14, 0.0, [0, 3.0, -5.8], [0, 0.6, 0]);
-    card(13, 1.7, '#fff0de', 4.2, 2.2, [0, 3.0, 8.6], [0, 0.7, 0]); card(0.35, 3.4, '#ffe9d2', 9, 0.6, [-8.6, 1.9, 3.2], [0, 1, 0]); card(0.35, 3.4, '#dfeaff', 9, 0.6, [8.6, 1.9, 3.2], [0, 1, 0]);
+    card(12, 0.62, '#fff0de', 11, 0.7, [0, 2.75, 8.2], [0, 0.7, 0]); card(13, 1.5, '#ffe9d4', 2.0, 1.7, [0, 1.6, 8.8], [0, 0.7, 0]); card(0.35, 3.4, '#ffe9d2', 9, 0.6, [-8.6, 1.9, 3.2], [0, 1, 0]); card(0.35, 3.4, '#dfeaff', 9, 0.6, [8.6, 1.9, 3.2], [0, 1, 0]);
     this.mirror = new FloorMirror(this.engine);
   }
   private async load() {
@@ -150,7 +150,7 @@ void main() { float k = vU.z < 0.5 ? uK.x : vU.z < 1.5 ? uK.y : uK.z; float s = 
     // camera: a slow figure of eight, plus a push-in whenever a car arrives
     this.intro *= Math.exp(-dt * 1.35); const q = ease(clamp01(this.intro)), cam = this.camera, a = this.t * 0.11;
     cam.position.set(0.15 + Math.sin(a) * 0.55 + q * this.lead * 0.9, 1.02 + Math.sin(a * 1.7 + 1) * 0.10 + q * 0.20, 9.0 + Math.sin(a * 0.8) * 0.18 + q * 1.0); this.focus.set(0, 0.62, 0);
-    cam.up.set(0, 1, 0); cam.lookAt(0.02, cam.position.y - 0.02, 0); setLens(cam, 34, 0.022, 0.158); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    cam.up.set(0, 1, 0); cam.lookAt(0.02, cam.position.y - 0.02, 0); setLens(cam, 34, 0.008, 0.158); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     if (this.mirror && this.loaded) this.mirror.render(cam, this.flat, this.quality);
     const env = this.engine.updateReflections(PROBE); if (this.sweep.t < this.sweep.dur) this.engine.updateReflections(PROBE);
     for (const c of this.items) c.visual.setEnvMap(env, c === main ? this.look.envIntensity : lerp(0.16, 1, smoothstep(5.5, 1.0, Math.hypot(c.x, c.z))));
@@ -160,14 +160,14 @@ void main() { float k = vU.z < 0.5 ? uK.x : vU.z < 1.5 ? uK.y : uK.z; float s = 
     // ignition runs from the outer blade inwards; afterwards all burn at full level
     for (let i = 0; i < 3; i++) this.blades[i] += ((this.power > 0.12 + (2 - i) * 0.2 ? 1 : 0) - this.blades[i]) * damp(6, dt);
     const busy = Math.sin(Math.PI * k) ** 0.6 || 0, base = 1 - 0.42 * busy * Math.min(1, s.gain); u.uSweep.value.set(lerp(-0.15, 1.15, ease(k)), 0.075, base, s.t > 0 && k < 1 ? s.gain * 1.3 : 0);
-    const lvl = (this.blades[0] + this.blades[1] + this.blades[2]) / 3 * base; for (let i = 0; i < 3; i++) col('#fff5ea', 2.5 * this.blades[i], u.uEmi.value[i + 1]);
+    const lvl = (this.blades[0] + this.blades[1] + this.blades[2]) / 3 * base; for (let i = 0; i < 3; i++) col('#fff5ea', 1.9 * this.blades[i], u.uEmi.value[i + 1]);
     col('#fff3e6', S[0] * 0.42 * lvl, u.uLight.value[0]); col('#ffa45c', S[1] * 0.55 * this.power, u.uLight.value[1]); col('#7ea3d8', S[2] * 0.36 * this.power, u.uLight.value[2]);
     this.ringC.lerp(this.ringT, damp(5, dt)); this.pulse += dt; const pk = Math.exp(-this.pulse * 2.6), rc = this.ringC; u.uLight.value[3].set(rc.r, rc.g, rc.b).multiplyScalar(S[3] * (0.16 + 0.8 * pk) * this.power);
     this.own.uRing.value.set(rc.r, rc.g, rc.b).multiplyScalar(this.power * (1 + 1.5 * pk)); this.own.uTable.value.set(this.angle, 1.5 + this.pulse * 3.2, pk * smoothstep(0, 0.05, this.pulse), 0);
-    col('#ffb06a', 3.2 * this.power, u.uEmi.value[4]); col('#8fd0ff', 0.9, u.uEmi.value[5]); col('#a9dcff', 0.9, u.uEmi.value[6]); col('#ffab4a', 2.2, u.uEmi.value[7]); col('#ff9a55', 1.6 * this.power, u.uEmi.value[8]); col('#bcd8ff', 1.0 * this.power, u.uEmi.value[9]); u.uCube.value = 5;
+    col('#ffb06a', 3.2 * this.power, u.uEmi.value[4]); col('#8fd0ff', 0.9, u.uEmi.value[5]); col('#a9dcff', 0.9, u.uEmi.value[6]); col('#ffab4a', 2.2, u.uEmi.value[7]); col('#ff9a55', 1.6 * this.power, u.uEmi.value[8]); col('#bcd8ff', 1.0 * this.power, u.uEmi.value[9]); u.uCube.value = 8;
     for (const c of this.cards) c.material.uniforms.uK.value.z = lvl; this.haze?.uniforms.uK.value.set(this.blades[0], this.blades[1], this.blades[2]);
   }
-  frameFx(fx: FrameFx) { fx.focus = this.focus; fx.speedFx = 0; fx.boost = 0; }
+  frameFx(fx: FrameFx) { fx.focus = this.focus; fx.speedFx = 0; fx.boost = 0; fx.dof.enabled = false; }
   dispose() { for (const i of this.items) i.visual.dispose(); this.items = []; this.mirror?.dispose(); this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); } }); }
 }
 const PROBE = new THREE.Vector3(0, 0.75, 0);

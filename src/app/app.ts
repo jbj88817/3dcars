@@ -198,7 +198,7 @@ export class App implements AppApi {
   private showPodium() {
     if (!this.results) return;
     const rows = [...this.results.rows].sort((a, b) => b.total - a.total || a.rank - b.rank), race = this.race!;
-    const top = rows.slice(0, 3).map((r) => ({ carId: race.cars[r.car].spec.id, livery: race.cars[r.car].info.livery }));
+    const top = rows.slice(0, 3).map((r) => ({ carId: race.cars[r.car].spec.id, livery: race.cars[r.car].info.livery, name: r.name, code: r.code }));
     this.setup = { ...this.setup, carId: this.setup.carId }; this.enterGarage(); this.garage!.podium(top); this.setScreen('podium');
   }
 
@@ -322,6 +322,7 @@ export class App implements AppApi {
     if (gpDone) { const pos = 1 + g!.totals.filter((t) => t > g!.totals[me]).length, cup = (pos === 1 ? 3 : pos === 2 ? 2 : pos === 3 ? 1 : 0) as 0 | 1 | 2 | 3; if (cup > (sv.cups[s.difficulty] ?? 0)) sv.cups[s.difficulty] = cup; }
     sv.stars = this.countStars(); this.dirty();
     this.results = { rows, mode: s.mode, trackId: s.trackId, newBestLap, newBestTotal, medal, starsEarned: sv.stars - before, gp: g ? { round: g.round + 1, rounds: g.order.length, finished: gpDone } : null };
+    if (gpDone) void this.garage?.prepare(); // the podium set downloads while the results are read
     this.stage!.rig.setMode('cine'); this.setScreen('results');
   }
   /** Stars are derived from records, so they can never be farmed or lost. */

@@ -12,7 +12,7 @@ export const PREMULT = {
 
 /** What the app needs from a set. */
 export interface StageSet {
-  readonly group: THREE.Group; readonly look: Look; readonly sky: THREE.Object3D; readonly camera: THREE.PerspectiveCamera; readonly focus: THREE.Vector3;
+  readonly group: THREE.Group; readonly look: Look; readonly sky: THREE.Object3D; readonly camera: THREE.PerspectiveCamera; readonly focus: THREE.Vector3; readonly loaded: boolean;
   update(dt: number, time: number): void; frameFx(fx: FrameFx): void; resume(): void; dispose(): void;
 }
 export interface ShowCar { visual: CarVisual; state: Car; carId: string; livery: Livery }

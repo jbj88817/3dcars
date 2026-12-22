@@ -12,14 +12,14 @@ export function nightSky(glow: THREE.Vector4, stars = 1): THREE.Mesh<THREE.Spher
 #include <ag_common>
 varying vec3 v; uniform vec4 uGlow; uniform float uStars;
 void main() {
-  vec3 d = normalize(v); float h = d.y, up = max(h, 0.0); float az = dot(normalize(d.xz + 1e-5), normalize(uGlow.xz)) * 0.5 + 0.5;
-  vec3 c = mix(vec3(0.013, 0.043, 0.074), vec3(0.0035, 0.0055, 0.013), smoothstep(0.0, 0.55, up));
+  vec3 d = normalize(v); float h = d.y, up = max(h, 0.0), ug = up / (1.0 + uGlow.y); /* uGlow.y stretches the afterglow upwards */ float az = dot(normalize(d.xz + 1e-5), normalize(uGlow.xz)) * 0.5 + 0.5;
+  vec3 c = mix(vec3(0.016, 0.060, 0.098), vec3(0.0035, 0.0055, 0.013), smoothstep(0.0, 0.55, up));
   float lobe = pow(az, 5.0) * uGlow.w;
-  vec3 ember = vec3(1.0, 0.56, 0.22) * exp(-up * 95.0) * 0.85 + vec3(0.95, 0.22, 0.06) * exp(-up * 38.0) * 0.42 + vec3(0.38, 0.11, 0.10) * exp(-up * 16.0) * 0.15;
+  vec3 ember = vec3(1.0, 0.56, 0.22) * exp(-ug * 85.0) * 1.15 + vec3(0.95, 0.22, 0.06) * exp(-ug * 40.0) * 0.46 + vec3(0.30, 0.10, 0.16) * exp(-ug * 15.0) * 0.14;
   c += ember * lobe;
   vec2 q = d.xz / (up + 0.09); float n = agFbm(q * vec2(0.55, 0.55) + vec2(agTime.x * 0.004, 3.0)), n2 = agFbm(q * 1.9 + 11.0);
   float cl = smoothstep(0.46, 0.80, n * 0.72 + n2 * 0.28) * smoothstep(0.0, 0.05, up) * smoothstep(0.75, 0.15, up);
-  vec3 lit = vec3(0.030, 0.040, 0.060) + vec3(0.95, 0.27, 0.10) * lobe * exp(-up * 7.0) * 0.55 * (0.4 + 0.9 * n2);
+  vec3 lit = vec3(0.030, 0.040, 0.060) + vec3(0.95, 0.25, 0.09) * lobe * exp(-ug * 16.0) * 0.42 * (0.4 + 0.9 * n2);
   c = mix(c, lit, cl * 0.85);
   vec3 g = d * 210.0, id = floor(g); float s = agHash31(id); if (s > 0.9965) { float r = length(fract(g) - 0.5); c += vec3(0.8, 0.88, 1.0) * uStars * smoothstep(0.28, 0.0, r) * (0.25 + 0.75 * agHash31(id + 7.0)) * smoothstep(0.08, 0.35, h) * (1.0 - cl) * 0.9; }
   if (h < 0.0) c = mix(c, vec3(0.012, 0.016, 0.026) + ember * lobe * 0.12, smoothstep(0.0, -0.10, h));
@@ -43,9 +43,9 @@ export function cityMesh(o: CityOptions, glow: THREE.Vector4): THREE.Mesh {
   void B;
   for (let i = 0; i < o.count; i++) {
     const k = Math.pow((i + 0.5) / o.count, 0.72), r = o.rMin + (o.rMax - o.rMin) * k, a = (rng() * 2 - 1) * o.sector, x = Math.sin(a) * r, z = -Math.cos(a) * r;
-    const hero = rng() < 0.16, top = -o.altitude + (o.altitude + o.rise[0] + (o.rise[1] - o.rise[0]) * k) * (hero ? 0.86 + 0.24 * rng() : 0.30 + 0.62 * Math.pow(rng(), 0.8)), w = (hero ? 26 : 22 + 26 * rng()) * (1 + k * 0.7), d = w * (0.7 + 0.6 * rng()), yaw = rng() * 1.57, seed = rng(), y0 = -o.altitude - 30, H = top - y0;
+    const hero = rng() < 0.16, top = -o.altitude + (o.altitude + o.rise[0] + (o.rise[1] - o.rise[0]) * k) * (hero ? 0.86 + 0.24 * rng() : 0.22 + 0.56 * Math.pow(rng(), 1.1)), w = (hero ? 26 : 22 + 26 * rng()) * (1 + k * 0.7), d = w * (0.7 + 0.6 * rng()), yaw = rng() * 1.57, seed = rng(), y0 = -o.altitude - 30, H = top - y0;
     const kind = hero ? 1 + Math.floor(rng() * 3) : 0;
-    if (hero && rng() < 0.6) { let y = y0, ww = 1; const n = 3; for (let j = 0; j < n; j++) { const y1 = y0 + H * [0.62, 0.86, 1][j]; box(x, z, w * ww, d * ww, y, y1, 0.97, yaw, seed + j * 0.01, kind); y = y1; ww *= 0.74; } box(x, z, 1.6, 1.6, top, top + 14 + 40 * rng(), 0.3, yaw, seed, 5); }
+    if (hero && rng() < 0.7) { let y = y0, ww = 1; const n = 3; for (let j = 0; j < n; j++) { const y1 = y0 + H * [0.62, 0.86, 1][j]; box(x, z, w * ww, d * ww, y, y1, 0.97, yaw, seed + j * 0.01, kind); y = y1; ww *= 0.74; } box(x, z, 1.6, 1.6, top, top + 14 + 40 * rng(), 0.3, yaw, seed, 5); }
     else if (hero) { box(x, z, w, d, y0, top, 0.42 + 0.3 * rng(), yaw, seed, kind); box(x, z, 1.4, 1.4, top, top + 10 + 24 * rng(), 0.3, yaw, seed, 5); }
     else { box(x, z, w, d, y0, top, 1, yaw, seed, 0); if (rng() < 0.6) box(x, z, w * 0.6, d * 0.5, top, top + 4 + 9 * rng(), 1, yaw, seed, 4); }
   }
@@ -72,13 +72,13 @@ void main() {
     c += tint * m * (0.20 + 0.95 * pow(agHash21(id * 1.7 + 9.0), 3.0));
     if (kind == 1) { float s = agLine(abs(vT.z) - 1.2, 0.35, fwidth(vT.z)); c += vec3(1.0, 0.50, 0.18) * s * 0.9; }
     if (kind == 2) { float y = vT.w; c += vec3(0.75, 0.90, 1.0) * agLine(mod(y, 26.0) - 2.0, 0.5, fwidth(y)) * smoothstep(110.0, 20.0, y) * 1.1; }
-    if (kind == 3) c += vec3(1.0, 0.70, 0.42) * smoothstep(16.0, 0.0, vT.w) * 0.55;
+    if (kind == 3) c += vec3(1.0, 0.66, 0.36) * (agLine(vT.w - 2.0, 0.7, fwidth(vT.w)) * 1.2 + agLine(vT.w - 9.0, 0.35, fwidth(vT.w)) * 0.7);
     if (kind == 0) c += vec3(0.9, 0.85, 0.75) * agLine(vT.w - 1.0, 0.30, fwidth(vT.w)) * step(0.72, agHash11(seed * 7.0)) * 0.5;
   }
-  if (kind == 5) c = vec3(0.01) + vec3(1.0, 0.06, 0.03) * smoothstep(3.0, 0.0, vT.w) * 6.0 * smoothstep(0.55, 1.0, sin(agTime.x * 1.9 + seed * 40.0) * 0.5 + 0.5);
+  if (kind == 5) c = vec3(0.01) + vec3(1.0, 0.06, 0.03) * smoothstep(3.0, 0.0, vT.w) * 5.0 * step(0.6, seed) * smoothstep(0.55, 1.0, sin(agTime.x * 1.9 + seed * 40.0) * 0.5 + 0.5);
   // city haze: glows towards the sunset, fills the streets
-  float az = pow(dot(normalize(rd.xz), normalize(uGlow.xz)) * 0.5 + 0.5, 5.0) * uGlow.w; float haze = 1.0 - exp(-L / uFar * 1.75); haze = max(haze, smoothstep(40.0, -260.0, vP.y - cameraPosition.y) * 0.55 * smoothstep(0.0, uFar * 0.4, L));
-  vec3 hc = vec3(0.012, 0.034, 0.055) + vec3(0.85, 0.27, 0.075) * az * (0.34 * exp(-max(rd.y, 0.0) * 42.0));
+  float az = pow(dot(normalize(rd.xz), normalize(uGlow.xz)) * 0.5 + 0.5, 5.0) * uGlow.w; float haze = 1.0 - exp(-L / uFar * 1.35); haze = max(haze, smoothstep(40.0, -260.0, vP.y - cameraPosition.y) * 0.55 * smoothstep(0.0, uFar * 0.4, L));
+  vec3 hc = vec3(0.012, 0.034, 0.055) + vec3(0.85, 0.27, 0.075) * az * (0.62 * exp(-max(rd.y, 0.0) * 46.0 / (1.0 + uGlow.y)));
   c = mix(c, hc, clamp(haze, 0.0, 0.94));
   c = mix(c, hc * 1.25, smoothstep(uCloud + 26.0, uCloud - 14.0, vP.y));
   gl_FragColor = vec4(c, 0.0);
@@ -99,4 +99,22 @@ attribute vec4 aA; attribute vec4 aB; attribute vec4 aC; varying vec2 vQ; varyin
 void main() { vec3 d = aB.xyz - aA.xyz; float L = length(d), t = fract(aA.w + agTime.x * aB.w / L); vec3 p = aA.xyz + d * t; vec4 v = viewMatrix * vec4(p, 1.0); float px = -v.z * 0.0011; v.xy += position.xy * max(px * 1.6, 0.9); vQ = position.xy; vC = aC; vC.a *= smoothstep(0.0, 0.06, t) * smoothstep(1.0, 0.94, t); gl_Position = projectionMatrix * v; }`,
     fragmentShader: 'varying vec2 vQ; varying vec4 vC; void main() { float r = dot(vQ, vQ); if (r > 1.0) discard; float k = exp(-r * 5.0) * vC.a; gl_FragColor = vec4(vC.rgb * k * 3.2, k * 0.25); }' });
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.name = 'stage-traffic'; mesh.layers.set(1); return mesh;
+}
+
+/** Top of the cloud layer far below: billows lit by the horizon, patches glow where the city is bright underneath. */
+export function cloudSea(glow: THREE.Vector4, y: number, far = 7000): THREE.Mesh {
+  const g = new THREE.CircleGeometry(far, 96).rotateX(-Math.PI / 2); const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'stage-clouds', uniforms: { uGlow: { value: glow }, uFar: { value: far } },
+    vertexShader: 'varying vec3 vP; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: /* glsl */`
+#include <ag_common>
+varying vec3 vP; uniform vec4 uGlow; uniform float uFar;
+float field(vec2 q) { float a = agFbm(q), b = agFbm(q * 3.1 + a * 1.4 + 5.0); return a * 0.68 + b * 0.32; }
+void main() {
+  vec3 rd = vP - cameraPosition; float L = length(rd); rd /= L; vec2 q = vP.xz * 0.0085 + vec2(agTime.x * 0.004, 0.0); vec2 toG = normalize(uGlow.xz);
+  float h = field(q), e = 0.16 + L * 0.00012, h2 = field(q + toG * e); float slope = (h - h2) / e; float near = smoothstep(2600.0, 300.0, L);
+  float az = pow(dot(normalize(rd.xz), toG) * 0.5 + 0.5, 5.0) * uGlow.w; vec3 c = mix(vec3(0.006, 0.013, 0.024), vec3(0.030, 0.052, 0.080), smoothstep(0.34, 0.72, h));
+  c += vec3(0.95, 0.30, 0.10) * az * clamp(0.10 - slope * 0.55, 0.0, 0.6) * near * smoothstep(0.35, 0.6, h);
+  float city = smoothstep(0.52, 0.80, agNoise(vP.xz * 0.0042 + 9.0)) * smoothstep(0.62, 0.36, h); c += vec3(1.0, 0.52, 0.22) * city * 0.16;
+  vec3 hc = vec3(0.012, 0.034, 0.055) + vec3(0.85, 0.27, 0.075) * az * 0.55; c = mix(c, hc, 1.0 - exp(-L / uFar * 4.2)); gl_FragColor = vec4(c, 0.0);
+}` })); m.position.y = y; m.name = 'stage-clouds'; m.renderOrder = 8; return m;
 }
