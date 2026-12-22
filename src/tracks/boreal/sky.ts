@@ -18,7 +18,7 @@ export function makeSky(shared: Record<string, THREE.IUniform>, clouds: THREE.Te
           float e = (c1 + c2) * fold * (0.35 + 1.3 * smoothstep(0.35, 0.75, ray)); vec3 col = mix(vec3(0.10, 0.95, 0.50), vec3(0.85, 0.28, 0.72), smoothstep(0.15, 0.85, h));
           s += col * e * exp(-h * 1.7) * smoothstep(0.0, 0.08, h);
         }
-        return s / float(AURORA_STEPS) * smoothstep(0.08, 0.30, up) * smoothstep(6.0, 2.5, length(d.xz) / up);
+        return s / float(AURORA_STEPS) * smoothstep(0.10, 0.24, up) * smoothstep(7.5, 3.0, length(d.xz) / up);
       }
       void main() {
         vec3 d = normalize(vD); float y = max(d.y, -0.02), mu = dot(d, agSunDir.xyz); vec2 sh = normalize(agSunDir.xz), dh = normalize(d.xz + 1e-5); float az = dot(sh, dh);
@@ -34,7 +34,7 @@ export function makeSky(shared: Record<string, THREE.IUniform>, clouds: THREE.Te
         c += sunC * (pow(m, 7.0) * 0.18 + pow(m, 48.0) * 0.42 + pow(m, 500.0) * 1.1);
         // stars, only high and away from the sun
         vec3 g = d * 260.0, id = floor(g), f = fract(g) - 0.5; float hs = agHash31(id); c += step(0.992, hs) * smoothstep(0.30, 0.0, length(f)) * smoothstep(0.35, 0.9, y) * (1.0 - S * 0.8) * (hs - 0.992) * 60.0 * vec3(0.8, 0.9, 1.0);
-        vec3 au = aurora(d); c += au * vec3(0.85, 0.80, 0.85) * (1.0 - S * 0.72) * 1.5;
+        vec3 au = aurora(d); c += au * vec3(0.85, 0.80, 0.85) * (1.0 - S * 0.60) * 3.0;
         // cirrus: long combed fibres
         float yy = max(d.y, 0.0) + 0.09; vec2 q = d.xz / yy; q = vec2(q.x * 0.6 + q.y * 0.8, -q.x * 0.8 + q.y * 0.6); vec2 drift = vec2(agTime.x * 0.0004, 0.0);
         vec4 w1 = texture(agNoiseTex, q * 0.022 + drift), w2 = texture(agNoiseTex, vec2(q.x * 0.020, q.y * 0.11) + w1.rg * 0.10 + drift * 2.0), w3 = texture(agNoiseTex, vec2(q.x * 0.075, q.y * 0.42) + w1.gr * 0.22 + drift * 3.0);

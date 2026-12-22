@@ -66,7 +66,7 @@ export async function buildLand(ctx: EnvContext): Promise<Land> {
       vec3 c = snowLight(vP, N, Ng, V, lit, m.a, shade, dist);
       // rock breaks through where the slope sheds its snow
       vec4 r1 = texture(agNoiseTex, vP.xz / 310.0), r2 = texture(agNoiseTex, vec2(vP.x + vP.z, vP.y * 2.6) / 74.0), r3 = texture(agNoiseTex, vec2(vP.x - vP.z, vP.y * 1.5) / 21.0);
-      float st = 1.0 - Ng.y, rk = smoothstep(0.36, 0.52, st + (r2.r - 0.5) * 0.34 + (r1.g - 0.5) * 0.16 + (r3.g - 0.5) * 0.10 * smoothstep(1500.0, 300.0, dist)) * smoothstep(70.0, 160.0, vP.y + r1.r * 60.0);
+      float st = 1.0 - Ng.y, nf = smoothstep(2600.0, 500.0, dist), rk = smoothstep(0.375 - 0.02 * (1.0 - nf), 0.475 + 0.09 * (1.0 - nf), st + (m.a - 0.62) * 0.22 + (r2.r - 0.5) * 0.13 * nf + (r1.g - 0.5) * 0.16 + (r3.g - 0.5) * 0.07 * nf) * smoothstep(70.0, 160.0, vP.y + r1.r * 60.0);
       if (rk > 0.003) {
         vec3 rn = normalize(Ng + vec3(r3.r - 0.5, 0.0, r2.g - 0.5) * 1.1); vec3 alb = mix(vec3(0.050, 0.062, 0.090), vec3(0.130, 0.135, 0.158), r2.b * 0.6 + r3.b * 0.4) * (0.7 + 0.6 * r3.r);
         vec3 rc = alb / AG_PI * (agSunColor.rgb * max(dot(rn, agSunDir.xyz), 0.0) * lit + (agAmbient(rn) + AG_PI * agEnvIrradiance(rn)) * m.a); c = mix(c, rc, rk * 0.94);
@@ -78,7 +78,7 @@ export async function buildLand(ctx: EnvContext): Promise<Land> {
     void main() {
       vec3 V = cameraPosition - vP; float dist = length(V); V /= dist; vec3 Ng = normalize(vN); vec4 d = vI;
       float lit = min(d.w * 1.2, agSunShadow(vP, Ng)); vec4 nz = texture(agNoiseTex, vP.xz / 17.0);
-      float top = smoothstep(0.56, 0.74, vJ.x * 2.0 - 1.0 + (nz.r - 0.5) * 0.24) * smoothstep(0.10, 0.34, d.x + (nz.g - 0.5) * 0.2);
+      float top = smoothstep(0.56, 0.74, vJ.x * 2.0 - 1.0 + (nz.r - 0.5) * 0.24) * smoothstep(0.10, 0.34, d.x + (nz.g - 0.5) * 0.2) * smoothstep(118.0, 136.0, length((vP - vec3(-250.3, 88.0, -1941.7)) * vec3(1.0, 1.1, 1.0)));
       vec3 c = vec3(0.0); float gloss = 0.0;
       if (top < 0.99) { IceOut o = iceShade(vP, Ng, V, d, vJ, lit, dist); c = o.c; gloss = o.gloss; }
       if (top > 0.01) { float shade; vec3 N = snowDetail(vP, Ng, dist, shade); vec3 s = snowLight(vP, N, Ng, V, lit, 0.12 + 0.88 * d.x, shade, dist) + LAMP * vJ.z * 1.7; s += iceAbsorb(1.6) * d.z * agSky.rgb * 0.10; c = mix(c, s, top); gloss *= 1.0 - top; }
@@ -89,7 +89,7 @@ export async function buildLand(ctx: EnvContext): Promise<Land> {
   const land = batch(tm, landMat, 'land'), iceB_ = batch(im, iceMat, 'ice'); iceB_.castShadow = true; group.add(land, iceB_);
   // hills shade the road through a lowered copy that only exists for the shadow maps: no self-shadowing at this low sun
   const near = tm.filter((m) => !m.name.startsWith('out')), sm = new THREE.MeshBasicMaterial(), sh = batch(near.filter((m) => m.name.startsWith('in')), sm, 'landShadow'); sh.position.y = -1.6; sh.castShadow = true; sh.layers.set(3); group.add(sh);
-  group.add(makeWater(ctx, uniforms));
+  group.add(makeWater(ctx, uniforms), makeFloor(uniforms));
   return { group, uniforms, iceMat, dispose() { [land, iceB_, sh].forEach((b) => b.dispose()); landMat.dispose(); iceMat.dispose(); sm.dispose(); inRT.dispose(); outRT.dispose(); snow.dispose(); iceN.dispose(); iceB.dispose(); } };
 }
 
@@ -115,4 +115,21 @@ function makeWater(ctx: EnvContext, uniforms: Record<string, THREE.IUniform>): T
       gl_FragColor = vec4(mix(wc, ic, ice), mix(1.0 + g, 0.12, ice));
     }` });
   const g = new THREE.PlaneGeometry(1010, 1500, 1, 1).rotateX(-Math.PI / 2).translate(625, LAKE_Y, -1370), o = new THREE.Mesh(g, m); o.name = 'water'; void ctx; return o;
+}
+
+/** Mirror ice on the floor of the cathedral: black and clear, white fracture planes going down into it, wind-swept snow along the walls. */
+function makeFloor(uniforms: Record<string, THREE.IUniform>): THREE.Mesh {
+  const m = new THREE.ShaderMaterial({ name: 'borealFloor', uniforms, vertexShader: 'varying vec3 vP; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vP = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }', fragmentShader: /* glsl */`
+    #include <ag_common>
+    #include <ag_env>
+    varying vec3 vP; uniform sampler2D agNoiseTex; uniform sampler2D uIceN; uniform sampler2D uIceB;
+    void main() {
+      vec3 V = cameraPosition - vP; float dist = length(V); V /= dist; vec2 u = vP.xz / 34.0; vec4 n = texture(agNoiseTex, vP.xz / 41.0), n2 = texture(agNoiseTex, vP.xz / 9.0); vec3 R = refract(-V, vec3(0, 1, 0), 1.0 / 1.31); vec2 r = R.xz / max(-R.y, 0.2);
+      vec4 a = texture(uIceN, u), b = texture(uIceN, u * 0.8 + r * 0.030 + 0.3), c = texture(uIceN, u.yx * 0.55 + r.yx * 0.075 + 0.6); float mid = 1.0 / (1.0 + dist * 0.004);
+      vec3 toA = vec3(-246.0, 70.0, -1938.0) - vP, toB = vec3(-284.0, 70.0, -1962.0) - vP; float pool = exp(-dot(toA.xz, toA.xz) / 620.0) * 1.5 + exp(-dot(toB.xz, toB.xz) / 300.0) * 1.0, la = 1.0 / (1.0 + dot(toA, toA) / 2600.0); vec3 day = vec3(0.62, 0.88, 1.05), L = day * (0.42 + 0.75 * la + 2.6 * pool), warm = vec3(1.0, 0.50, 0.17) * 0.9 / (1.0 + dot(toA, toA) / 500.0);
+      float cr = a.b * 0.9 + b.b * 0.55 + c.b * 0.35, cloud = smoothstep(0.45, 0.8, n.r); vec3 ice = vec3(0.012, 0.085, 0.150) * (0.8 + 2.4 * cloud * (0.6 + 0.8 * b.r) + 1.2 * smoothstep(0.4, 0.8, texture(agNoiseTex, u * 0.7 + r * 0.12).g)) + cr * vec3(0.20, 0.42, 0.50) * (0.35 + 0.65 * mid) + texture(uIceB, u * 1.4 + r * 0.04).b * vec3(0.16, 0.30, 0.36);
+      float rad = length(vP.xz - vec2(-250.3, -1941.7)), sn = smoothstep(0.60, 0.74, n.g * 0.60 + n2.r * 0.32 + smoothstep(96.0, 122.0, rad) * 0.22 - 0.02); vec3 col = ice * (L + warm * 0.6); col = mix(col, vec3(0.74, 0.82, 0.90) * (L + warm) * 0.55, sn * 0.9);
+      float g = mix(0.93, 0.0, sn); vec2 sl = (a.rg - 0.5) * 0.02 + (n2.rg - 0.5) * 0.010; vec3 N = normalize(vec3(sl.x, 1.0, sl.y)); col += agEnvRadiance(reflect(-V, N), agGlossToRough(g)) * agMirror(g, max(dot(N, V), 0.0)) * 0.16 + agFxDiffuse(vP, N, 0.4) * 0.1; gl_FragColor = vec4(col, g);
+    }` });
+  const o = new THREE.Mesh(new THREE.CircleGeometry(150, 48).rotateX(-Math.PI / 2).translate(-250.3, 65, -1941.7), m); o.name = 'mirrorFloor'; return o;
 }

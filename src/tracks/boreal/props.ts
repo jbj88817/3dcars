@@ -4,7 +4,7 @@ import { assetUrl } from '../../app/loader';
 import type { EnvContext } from '../../core/types';
 import type { Land } from './land';
 
-export interface Sites { names: string[]; d: number[]; cable: number[][]; fires: number[][]; vents: number[][] }
+export interface Sites { names: string[]; d: number[]; cable: number[][]; fires: number[][]; vents: number[][]; glow: number[][]; drift: number[][]; chimneys: number[][] }
 const STRIDE = 14, CELL = 420;
 
 const VERT = /* glsl */`
@@ -74,21 +74,21 @@ interface Priv { _multiDrawStarts: Int32Array; _multiDrawCounts: Int32Array; _mu
 
 /** BatchedMesh with a lean culling loop: frustum and size on screen, no sorting, nothing allocated. */
 export class Batch extends THREE.BatchedMesh {
-  private n = 0; private sph: Float32Array; private gid: Uint16Array; private st: number[] = []; private ct: number[] = []; private gs: THREE.Sphere[] = []; private ids = new Map<THREE.BufferGeometry, number>(); tiny = 0.0022; tinyShadow = 0.4;
+  private n = 0; private sph: Float32Array; private gid: Uint16Array; private st: number[] = []; private ct: number[] = []; private gs: THREE.Sphere[] = []; private noShadow: Uint8Array; private ids = new Map<THREE.BufferGeometry, number>(); tiny = 0.0022; tinyShadow = 0.4;
   constructor(max: number, geos: THREE.BufferGeometry[], mat: THREE.Material) {
-    let v = 0, i = 0; for (const g of geos) { v += g.attributes.position.count; i += g.index!.count; } super(max, v, i, mat); this.sph = new Float32Array(max * 4); this.gid = new Uint16Array(max); this.sortObjects = false; this.perObjectFrustumCulled = false;
+    let v = 0, i = 0; for (const g of geos) { v += g.attributes.position.count; i += g.index!.count; } super(max, v, i, mat); this.sph = new Float32Array(max * 4); this.gid = new Uint16Array(max); this.noShadow = new Uint8Array(max); this.sortObjects = false; this.perObjectFrustumCulled = false;
     for (const g of geos) { const id = this.addGeometry(g), r = this.getGeometryRangeAt(id)!; this.ids.set(g, id); this.st[id] = r.start; this.ct[id] = r.count; if (!g.boundingSphere) g.computeBoundingSphere(); this.gs[id] = g.boundingSphere!; }
   }
-  put(g: THREE.BufferGeometry, m: THREE.Matrix4, tint: number, seed: number) { const id = this.ids.get(g)!, i = this.addInstance(id); this.gid[i] = id; this.n = i + 1; this.setColorAt(i, _v4.set(tint, seed, 0, 1) as unknown as THREE.Color); this.move(i, m); return i; }
+  put(g: THREE.BufferGeometry, m: THREE.Matrix4, tint: number, seed: number, shadow = true) { const id = this.ids.get(g)!, i = this.addInstance(id); this.gid[i] = id; this.n = i + 1; this.noShadow[i] = shadow ? 0 : 1; this.setColorAt(i, _v4.set(tint, seed, 0, 1) as unknown as THREE.Color); this.move(i, m); return i; }
   move(i: number, m: THREE.Matrix4) { this.setMatrixAt(i, m); const e = m.elements, s = this.gs[this.gid[i]], c = s.center, o = i * 4; this.sph[o] = e[0] * c.x + e[4] * c.y + e[8] * c.z + e[12]; this.sph[o + 1] = e[1] * c.x + e[5] * c.y + e[9] * c.z + e[13]; this.sph[o + 2] = e[2] * c.x + e[6] * c.y + e[10] * c.z + e[14]; this.sph[o + 3] = s.radius * Math.sqrt(Math.max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2], e[4] * e[4] + e[5] * e[5] + e[6] * e[6], e[8] * e[8] + e[9] * e[9] + e[10] * e[10])); }
   /** Bounds of the whole batch, so that it is skipped as one when out of view. */
   seal() { const b = new THREE.Box3(), s = this.sph; for (let i = 0; i < this.n; i++) { const r = s[i * 4 + 3]; b.expandByPoint(_p.set(s[i * 4] - r, s[i * 4 + 1] - r, s[i * 4 + 2] - r)); b.expandByPoint(_p.set(s[i * 4] + r, s[i * 4 + 1] + r, s[i * 4 + 2] + r)); } this.boundingBox = b; this.boundingSphere = b.getBoundingSphere(new THREE.Sphere()); return this; }
   private cull(cam: THREE.Camera, shadow: boolean) {
     _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _f.setFromProjectionMatrix(_m, cam.coordinateSystem, (cam as THREE.PerspectiveCamera).reversedDepth); _p.setFromMatrixPosition(cam.matrixWorld);
-    const t = this as unknown as Priv, out = t._indirectTexture.image.data as Uint32Array, st = t._multiDrawStarts, ct = t._multiDrawCounts, { sph, gid } = this, P = _f.planes, bytes = this.geometry.index!.array.BYTES_PER_ELEMENT, k2 = this.tiny * this.tiny; let k = 0;
+    const t = this as unknown as Priv, out = t._indirectTexture.image.data as Uint32Array, st = t._multiDrawStarts, ct = t._multiDrawCounts, { sph, gid } = this, P = _f.planes, bytes = this.geometry.index!.array.BYTES_PER_ELEMENT, k2 = cam.parent && (cam.parent as THREE.CubeCamera).isObject3D && cam.parent.type === 'CubeCamera' ? 0.0009 : this.tiny * this.tiny; let k = 0;
     next: for (let i = 0; i < this.n; i++) {
       const o = i * 4, x = sph[o], y = sph[o + 1], z = sph[o + 2], r = sph[o + 3];
-      if (shadow) { if (r < this.tinyShadow) continue; } else { const dx = x - _p.x, dy = y - _p.y, dz = z - _p.z; if (r * r < k2 * (dx * dx + dy * dy + dz * dz)) continue; }
+      if (shadow) { if (r < this.tinyShadow || this.noShadow[i]) continue; } else { const dx = x - _p.x, dy = y - _p.y, dz = z - _p.z; if (r * r < k2 * (dx * dx + dy * dy + dz * dz)) continue; }
       for (let q = 0; q < 6; q++) { const pl = P[q], N = pl.normal; if (N.x * x + N.y * y + N.z * z + pl.constant < -r) continue next; }
       const g = gid[i]; st[k] = this.st[g] * bytes; ct[k] = this.ct[g]; out[k++] = i;
     }
@@ -108,7 +108,7 @@ export async function buildProps(ctx: EnvContext, land: Land, signs: THREE.Textu
   for (let i = 0; i < n; i++) { const o = i * STRIDE; if (low && d[o + 13] === 0) continue; if (sites.names[d[o]] === 'rotor') { rotors.push(i); continue; } const k = `${Math.floor(d[o + 1] / CELL)},${Math.floor(d[o + 3] / CELL)}`, c = cells.get(k); if (c) c.push(i); else cells.set(k, [i]); }
   const matrix = (i: number, out: THREE.Matrix4) => { const o = i * STRIDE; return out.compose(_p.set(d[o + 1], d[o + 2], d[o + 3]), _q.set(d[o + 4], d[o + 5], d[o + 6], d[o + 7]), _s.set(d[o + 8], d[o + 9], d[o + 10])); }, M = new THREE.Matrix4();
   for (const list of cells.values()) {
-    const used = [...new Set(list.map((i) => geo.get(sites.names[d[i * STRIDE]])!))], b = new Batch(list.length, used, mat); b.name = 'kit'; for (const i of list) { const o = i * STRIDE; b.put(geo.get(sites.names[d[o]])!, matrix(i, M), d[o + 11], d[o + 12]); }
+    const used = [...new Set(list.map((i) => geo.get(sites.names[d[i * STRIDE]])!))], b = new Batch(list.length, used, mat); b.name = 'kit'; for (const i of list) { const o = i * STRIDE; b.put(geo.get(sites.names[d[o]])!, matrix(i, M), d[o + 11], d[o + 12], !/^(crowd|lamp|pole|sledcamp|flood|crates|fence)/.test(sites.names[d[o]])); }
     b.seal(); b.castShadow = true; if (low) b.tiny = 0.005; group.add(b); batches.push(b);
   }
   // ── things that move: rotors, cable cars, drones, the airship ──

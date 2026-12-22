@@ -35,7 +35,7 @@ print('cavern centre', CC.round(1), 'radius', round(RC, 1), 'road angles', wgt.s
 gi = T.idx(s_cave0 + 6); GP = T.p[gi]; GA = T.r[gi]; GB = -T.t[gi]
 rng = np.random.default_rng(5)
 COLS = []   # frozen falls: across, out, radius, tip height above the road (0 = down to the floor), flare
-for layer, (n, o0, o1, r0, r1) in enumerate(((22, 0, 4, 3.6, 6.4), (34, 5, 11, 1.7, 3.8), (26, 9, 15, 1.0, 2.2))):
+for layer, (n, o0, o1, r0, r1) in enumerate(((20, 0, 5, 3.4, 6.0), (30, 6, 13, 1.9, 4.2), (22, 12, 18, 1.5, 2.8))):
     for k in range(n):
         a = -64 + 128 * (k + rng.uniform(.1, .9)) / n; inp = abs(a) < 17.0; e = max(0.0, 1 - (abs(a) / 17.0) ** 2.4) ** .42; tip = 14.6 * e + rng.uniform(.4, 7.5) + layer * 1.5
         if layer == 2 and not inp and rng.random() < .45: tip = rng.uniform(12, 34); inp = True
@@ -183,7 +183,7 @@ def sdf(FI, CF, RT, COLS, PIL, ARCH, SKY, f, x, y, z, detail):
             if c[3] > 0: t = max(t, c[3] - yy)
             e = smin(e, t * .85, 1.7)
         e = max(e, y - top - 1.5)
-        d = smin(d, e, 2.0); w = ss(3.5, 0.0, e); amp *= 1 - 0.9 * w
+        d = smin(d, e, 2.0); w = ss(6.0, 0.0, e); amp *= 1 - 0.95 * w
         d = max(d, -max(((abs(ga) / (hw + 5.2)) ** 2.6 + (max(0.0, yy) / 15.2) ** 2.6) ** .3846 * 14 - 14, -0.8 - yy))
     # crevasse under the bridge: the slot narrows with depth
     if ch < 40 and s_cave1 - 120 < s < s_br1 + 400:
@@ -386,8 +386,8 @@ if __name__ == '__main__':
         nz, nx = m.shape; x = x0 + np.arange(nx) * h; z = z0 + np.arange(nz) * h; f = FI[np.clip(((z - GZ0) / 2).round().astype(int), 0, INNER_N - 1)][:, np.clip(((x - GX0) / 2).round().astype(int), 0, INNER_N - 1)]
         X, Zz = np.meshgrid(x, z)
         cav = np.hypot(X - CC[0], Zz - CC[1]) < RC + 22
-        near = (np.abs(f[..., 7]) < 26) | (f[..., 1] < 60) | (f[..., 10] < 14) | (f[..., 9] < 14)
-        return (m & near) | cav | (f[..., 10] < 3) | (f[..., 9] < 5) | ((f[..., 1] < 62) & (f[..., 2] > s_can0 - 30) & (f[..., 2] < s_cave0 + 20) & (f[..., 7] < 6))
+        near = (np.abs(f[..., 7]) < 26) | (f[..., 1] < 66) | ((f[..., 1] < 112) & (f[..., 2] > s_cave0 - 190) & (f[..., 2] < s_cave0 + 30)) | (f[..., 10] < 14) | (f[..., 9] < 14)
+        return (m & near) | cav | (f[..., 10] < 3) | (f[..., 9] < 5) | ((f[..., 1] < 62 + 46 * ((f[..., 2] > s_cave0 - 170) & (f[..., 2] < s_cave0 + 20))) & (f[..., 2] > s_can0 - 30) & (f[..., 2] < s_cave0 + 20) & (f[..., 7] < 6))
     if only in ('', 'glacier'): run('glacier', (-690, 420, -16, 214, -2130, -872), h, .85, .16, keep_g)
     def keep_p(m, x0, z0, h):
         nz, nx = m.shape; x = x0 + np.arange(nx) * h; z = z0 + np.arange(nz) * h; f = FI[np.clip(((z - GZ0) / 2).round().astype(int), 0, INNER_N - 1)][:, np.clip(((x - GX0) / 2).round().astype(int), 0, INNER_N - 1)]

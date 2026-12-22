@@ -147,7 +147,14 @@ cav('dome', 200, 14, 150, .95)
 for a, r, k in ((120, 34, 1.1), (142, 39, .95), (160, 44, 1.05), (262, 36, 1), (284, 42, 1.1)): cav('tent', a, r, sc=k, tint=int(rng.integers(1, 6)))
 for a, r in ((60, 24), (20, 40), (310, 30), (100, 52)): cav('fire', a, r); cav(f'crowd{rng.integers(4)}', a + 7, r + 1.5); cav('sledcamp', a - 7, r)
 for a, r, y in ((40, 36, 90), (325, 52, 200), (180, 52, 10)): cav('cat', a, r, y)
-for a in range(0, 360, 30): cav('lamp', a + 8, 66 + 6 * math.sin(a), sc=1.5); cav('pole', a + 20, 60, low=0)
+# the wall-ride looks down on the rim of the floor: people, tents and fires close below the road all the way round
+for k, sq in enumerate(np.arange(2105, 2660, 21.0)):
+    q = T.at(sq) - cc; a = math.degrees(math.atan2(q[2], q[0])); R0 = math.hypot(q[0], q[2]) - 13.5; m = k % 4
+    if m == 0: cav('fire', a, R0 - 5); cav(f'crowd{rng.integers(4)}', a + 1.6, R0 - 3.2); cav(f'crowd{rng.integers(4)}', a - 1.9, R0 - 8.0); cav('sledcamp', a - 1.9, R0 - 4)
+    if m == 1: [cav('tent', a + (j - 1) * 3.6, R0 - 7 - 5 * (j == 1), sc=rng_(1.0, 1.3), tint=int(rng.integers(1, 6))) for j in range(3)]; cav(f'crowd{rng.integers(4)}', a, R0 - 4, a + 180)
+    if m == 2: cav('cat', a, R0 - 8, a * 2.3); cav('crates', a + 3, R0 - 6); cav(f'crowd{rng.integers(4)}', a - 3, R0 - 3, a + 180)
+    if m == 3: cav('hut', a, R0 - 15); cav(f'crowd{rng.integers(4)}', a + 1, R0 - 6, a + 180); cav('fire', a - 3.4, R0 - 9)
+    cav('lamp', a + 2, R0 - 1.5, sc=1.5); cav('lamp', a - 3.4, R0 - 1.5, sc=1.5)
 for a, r in ((80, 40), (240, 30), (350, 28)): cav('crates', a, r)
 for a in (100, 220, 330): cav('flood', a, 48, a, 2.0)
 
@@ -209,5 +216,22 @@ if __name__ == '__main__':
     print(len(OUT_), 'instances;', 'in the way:', {k: sorted(v) for k, v in bad.items()} or 'nothing'); print('close to the camera:', sorted(set(far)))
     cnt = {n: sum(e[0] == n for e in OUT_) for n in NAMES}; tri = sum(cnt[n] * len(KIT[n + '.i']) for n in NAMES); print({k: v for k, v in cnt.items() if v}, tri, 'tris')
     names = [n for n in NAMES if cnt[n]]; D = [[names.index(e[0]), *np.round(e[1], 3).tolist(), *np.round(e[2], 4).tolist(), *np.round(e[3], 3).tolist(), int(e[4]), round(float(e[5]), 3), int(e[7])] for e in OUT_]
+    # light volumes: x, y, z, reach, strength, kind (0 steady, 1 fire, 2 white, halo only)
+    GL = {'lamp': [(0, 1.1, 0, 4.4, 1, 0)], 'flood': [(0, 1.2, .3, 12, 1.1, 0)], 'fire': [(0, .95, 0, 11, 1.5, 1)], 'tent': [(0, 1.0, .5, 5.5, .5, 0)], 'dome': [(0, 6, 4, 26, .9, 0)], 'hall': [(x, 3.5, 10.5, 15, .8, 0) for x in (-16, -5, 6, 17)], 'hut': [(0, 2.6, 5.5, 9, .8, 0)], 'mast': [(0, 10.0, 3.2, 9, .8, 2)],
+          'stand': [(-3, 6.4, -1.4, 7.5, .7, 0), (3, 6.4, -1.4, 7.5, .7, 0)], 'footbridge': [(x, -3.7, 0, 6, .9, 0) for x in (-15, -5, 5, 15)], 'cat': [(0, 1.6, 4.6, 7, .7, 2)], 'control': [(0, 25, 0, 14, .8, 0), (0, 2, 5, 8, .7, 0)], 'sledcamp': [(.4, 1.0, 0, 4, .5, 0)], 'pole': [(0, 3.05, 0, 2.2, .5, 0)], 'gantry': [(-10.5, 11.5, 1.6, 8, .8, 2), (10.5, 11.5, 1.6, 8, .8, 2)], 'hoop': [(-14.5, 3, 0, 9, .8, 0), (14.5, 3, 0, 9, .8, 0), (0, 14.4, 0, 8, .5, 0)], 'tower': [(0, 3, 2.4, 6, .5, 0)]}
+    glow = [np.round([*(e[1] + e[8] @ (np.array(g[:3]) * e[3])), g[3] * e[3].min() ** .5, g[4], g[5]], 2).tolist() for e in OUT_ for g in GL.get(e[0], [])]
+    # spindrift: where the wind (0.55, 0.83) leaves an edge; x, y, z, length, height
+    drift = []
+    for s in np.arange(CAN[0] + 30, CAN[1] - 20, 27):
+        for sd in (-1, 1):
+            i = T.idx(s); best = None
+            for x in np.arange(16, 90, 2.0):
+                p = T.p[i] + SIDE[i] * sd * x; y = ground(p[0], p[2])
+                if y > T.p[i][1] + 34: best = (p[0], y, p[2]); break
+            if best: drift.append([*best, rng_(38, 66), rng_(9, 17)])
+    for s in np.arange(4030, 4520, 34): i = T.idx(s); p, _ = at(s, -(T.w[i] / 2 + rng_(6, 20))); drift.append([p[0], ground(p[0], p[2]), p[2], rng_(40, 70), rng_(5, 10)])
+    for s in np.arange(4560, 5400, 60): i = T.idx(s); p, _ = at(s, -(T.w[i] / 2 + rng_(10, 40))); drift.append([p[0], ground(p[0], p[2]), p[2], rng_(40, 70), rng_(4, 8)])
+    for s in np.arange(5600, 6130, 30): i = T.idx(s); p, _ = at(s, -27); drift.append([p[0], ground(p[0], p[2]) - .5, p[2], rng_(26, 40), rng_(4, 7)])
+    drift = [np.round(v, 1).tolist() for v in drift]; chim = [np.round(e[1] + e[8] @ (np.array([1.2, 7.2, -2]) * e[3]), 2).tolist() for e in OUT_ if e[0] == 'hut' and np.hypot(e[1][0] + 250.3, e[1][2] + 1941.7) > 130]
     fires = [np.round(e[1], 2).tolist() for e in OUT_ if e[0] == 'fire']; vents = [np.round([x, pad(x, z) + 17 * k, z, 3.0 * k], 2).tolist() for x, z, k in STACKS]
-    json.dump({'names': names, 'd': [v for r in D for v in r], 'cable': PY, 'fires': fires, 'vents': vents}, open(os.path.join(OUT, 'sites.json'), 'w'), separators=(',', ':')); print('sites.json', os.path.getsize(os.path.join(OUT, 'sites.json')) // 1024, 'KB')
+    json.dump({'names': names, 'd': [v for r in D for v in r], 'cable': PY, 'fires': fires, 'vents': vents, 'glow': glow, 'drift': drift, 'chimneys': chim}, open(os.path.join(OUT, 'sites.json'), 'w'), separators=(',', ':')); print('sites.json', os.path.getsize(os.path.join(OUT, 'sites.json')) // 1024, 'KB')

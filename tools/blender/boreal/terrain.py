@@ -83,6 +83,8 @@ def main():
     outer = np.load(os.path.join(TMP, 'outer.npy')).astype(np.float64); od = OUTER_D / 2; on = outer.shape[0]; ox, oz = CX - OUTER_D * (OUTER_N - 1) / 2, CZ - OUTER_D * (OUTER_N - 1) / 2
     x = X0 + np.arange(N) * D; z = Z0 + np.arange(N) * D
     S = np.where(foot < 4, np.maximum(G, top * (1 - smooth(-6, 4, foot)) + G * smooth(-6, 4, foot)), G).astype(np.float64)
+    # the outermost strip runs into the ranges of the outer field
+    XX, ZZ = np.meshgrid(x, z); bd = np.minimum(D * (N - 1) / 2 - np.abs(XX - CX), D * (N - 1) / 2 - np.abs(ZZ - CZ)); kb = smooth(420, 30, bd); far_ = map_coordinates(outer, [(ZZ - oz) / od, (XX - ox) / od], order=3, mode='nearest') + 14; S = S * (1 - kb) + far_ * kb
     # the ice volumes replace the terrain in their columns
     M = np.zeros((N, N), bool); ice = {}
     for name in ('glacier', 'pipe'):
@@ -103,7 +105,7 @@ def main():
     # outer ring, a skirt's depth under the inner field where they overlap
     OX, OZ = np.meshgrid(ox + np.arange(on) * od, oz + np.arange(on) * od); inn = (np.abs(OX - CX) < D * (N - 1) / 2 - 40) & (np.abs(OZ - CZ) < D * (N - 1) / 2 - 40)
     si = map_coordinates(S, [(OZ - Z0) / D, (OX - X0) / D], order=1, mode='nearest'); inb = (np.abs(OX - CX) <= D * (N - 1) / 2) & (np.abs(OZ - CZ) <= D * (N - 1) / 2)
-    OH = np.where(inb, si, outer + 14); rr = np.hypot(OX - CX, OZ - CZ); OM = OH - 9 * inb
+    OH = np.where(inb, si, outer + 14); rr = np.hypot(OX - CX, OZ - CZ); OM = OH - 9 * (inb & (np.minimum(D * (N - 1) / 2 - np.abs(OX - CX), D * (N - 1) / 2 - np.abs(OZ - CZ)) > 4))
     # what blends between the two fields: the border of the inner one follows the outer (+14), so they meet
     tol = 2.2 + 0.0024 * np.clip(rr - 1500, 0, 9000); dropo = inn | (rr > 8350)
     E = rtin_errors(OM, tol); J = np.array(rtin_mesh(E, dropo), np.int64); Q = np.stack([ox + (I_ := np.arange(on * on)) % on * od, OM.ravel(), oz + I_ // on * od], 1)
