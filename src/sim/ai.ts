@@ -82,8 +82,9 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
   if (d.tick % 8 === 0) decide(d, race, track, c, cars);
   d.off += (d.offT - d.off) * K_OFF;
   d.dodge += (d.dodgeT - d.dodge) * K_DODGE;
-  // small human wander
-  d.noiseV += ((d.rng() - 0.5) * 18.4 * d.cfg.wobble - d.noise * 1.4 - d.noiseV * 1.1) * dt; d.noise += d.noiseV * dt;
+  // small human wander; somebody who gives everything is concentrated: steadier hands, tidier line, fewer mistakes
+  const calm = 1 - 0.7 * Math.max(0, d.effort);
+  d.noiseV += ((d.rng() - 0.5) * 18.4 * d.cfg.wobble * calm - d.noise * 1.4 - d.noiseV * 1.1) * dt; d.noise += d.noiseV * dt;
 
   // ── where to be: follow the racing line plus personal offsets ──
   const lead = V * 0.13, sL = c.s + lead, off = d.off + d.dodge + d.noise;
@@ -106,7 +107,7 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
   const lat = lateralLimit(track, c), demand = (omega * V) / lat;
 
   // ── speed ──
-  const pace = Math.min(1.02, d.cfg.pace + (d.effort > 0 ? d.effort * Math.max(0, 1.01 - d.cfg.pace) : d.effort * d.ease) + d.who.late * 0.03 * (race.laps > 1 ? 1.6 * Math.min(1, c.progress / (track.length * race.laps)) - 0.6 : 0));
+  const pace = Math.min(1.1, d.cfg.pace + (d.effort > 0 ? d.effort * Math.max(0, 1.06 - d.cfg.pace) : d.effort * d.ease));
   const sq = scale * pace * (1 + (c.drift ? 0.12 : 0));
   let vt = 999;
   const bd = c.p.brake * 0.8, reach = Math.max(1, (V * V) / 7000);
@@ -119,8 +120,8 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
     if (a > lip && a < lip + fly) continue;
     vt = Math.min(vt, Math.sqrt(lim * lim + 2 * bd * use));
   }
-  // running wide: the bend at the real position needs less speed than the line did
-  const kHere = track.kappaAt(c.s + V * 0.1), kx = Math.abs(kHere) / Math.max(0.5, 1 - kHere * c.x);
+  // running wide: the bend at the real position needs less speed than the line did. On the line itself, its own curve counts: through esses it goes nearly straight.
+  const kHere = track.kappaAt(c.s + V * 0.1), kx = lerp(Math.abs(track.lineCurvature(c.s + V * 0.1)), Math.abs(kHere) / Math.max(0.5, 1 - kHere * c.x), clamp01((Math.abs(ex) - 1) / 3));
   if (kx > 1 / 260) vt = Math.min(vt, Math.sqrt((lat * (c.drift ? 1.25 : 0.97)) / kx) * lerp(0.96, 1, clamp01(1 - Math.abs(ex) / 5)));
   if (Math.abs(demand) > 1.15 && Math.abs(ex) > 2.5) vt = Math.min(vt, V * 0.97);
   if (d.mistake > 0) { d.mistake -= dt; if (d.mistakeKind === 0) vt *= 1.22; }
@@ -192,7 +193,7 @@ function decide(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars:
   // personal line, changes every few seconds so nobody runs on rails
   if (t > d.offUntil) {
     const w1 = track.widthAt(c.s + V) * 0.5;
-    d.offT = clamp(who.side * 1.6 + rng.range(-1, 1) * (1.2 + (1 - who.precision) * 5), -w1 * 0.4, w1 * 0.4);
+    d.offT = clamp(who.side * 1.6 + rng.range(-1, 1) * (1.2 + (1 - who.precision) * 5), -w1 * 0.4, w1 * 0.4) * (1 - 0.6 * Math.max(0, d.effort));
     if (Math.abs(track.lineCurvature(c.s + V * 0.8)) > 1 / 120) d.offT *= 0.45;
     d.offUntil = t + rng.range(2, 6);
   }
@@ -253,7 +254,7 @@ function decide(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars:
   }
   if (t < d.guardUntil && best > 1e8) dodge = d.guardX - base;
   // ── mistakes: more of them with somebody in the mirrors and on the last lap ──
-  d.nextMistake -= (8 / 120) * (pressed ? 2.2 : 1) * (c.lap >= race.laps && c.rank <= 3 ? 1.4 : 1);
+  d.nextMistake -= (8 / 120) * (1 - 0.8 * Math.max(0, d.effort)) * (pressed ? 2.2 : 1) * (c.lap >= race.laps && c.rank <= 3 ? 1.4 : 1);
   if (d.nextMistake <= 0) {
     d.mistake = rng.range(0.35, 0.8); d.mistakeKind = rng.int(3) as 0 | 1 | 2;
     d.nextMistake = rng.range(30, 90) / Math.max(0.1, who.mistakes * (d.skill < 0.9 ? 1.6 : 1));
@@ -302,12 +303,12 @@ function useItem(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars
   let ahead = 1e9, behind = 1e9, a = -1, b = -1, crowd = 0, hurt = false;
   for (let i = 0; i < cars.length; i++) if (cars[i] !== c) {
     const o = cars[i], g = o.progress - c.progress;
-    if (g > 0) { if (g < ahead) { ahead = g; a = i; } if (g < 330 && !o.finished) crowd++; if (o.info.isPlayer && g < 700 && t - o.hitAt < sk.mercy) hurt = true; } else if (-g < behind) { behind = -g; b = i; }
+    if (g > 0) { if (g < ahead) { ahead = g; a = i; } if (g < 330 && !o.finished) crowd++; if (g < 700 && t - o.hitAt < sk.mercy) hurt = true; } else if (-g < behind) { behind = -g; b = i; }
   }
   // a gate is coming up: an item kept past it is an item not collected
   let gate = false; const bx = race.boxes; for (let i = 0; i < bx.length; i++) { const g = track.delta(c.s, bx[i].s); if (g > V * 0.6 && g < V * 2.6) { gate = true; break; } }
   const calm = d.effort < -0.45, ready = (t > d.itemAt || closing || (gate && d.who.hoard < 0.75)) && !(calm && !closing && t < d.itemAt + 14);
-  const spare = (i: number) => i >= 0 && !(cars[i].info.isPlayer && t - cars[i].hitAt < sk.mercy);   // somebody who has just been hit gets a break
+  const spare = (i: number) => i >= 0 && t - cars[i].hitAt >= sk.mercy * (cars[i].info.isPlayer ? 1 : 1.5);   // somebody who has just been hit gets a break, whoever chases a leader would never arrive otherwise
   let use = false; const th = c.threats, soon = Math.min(th.missile || 9, th.emp || 9, th.comet || 9) % 9;
   switch (c.item) {
     case 'surge': case 'surge3': use = ready && c.grounded && c.boostTime < 0.15 && (straight || (closing && left < V * 3)) && d.follow > 900; break;

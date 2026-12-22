@@ -56,8 +56,6 @@ export const FEEL = {
    * pumping it with short ones. `spoolUse`: share of the reserve a boost of tier 1, 2, 3 takes, so a small slide does not spoil the big one after it.
    */
   spool: 10.5, spoolPow: 2.2, spoolUse: [0.2, 0.6, 0.9] as const,
-  /** A slide that ends in a wall pays for this many tiers less. */
-  wallTier: 1,
   /** A faster class is through the same bend sooner, so it charges quicker: power of the speed ratio. */
   classCharge: 3,
   // boosts: [seconds, top speed multiplier, instant kick m/s]
@@ -80,7 +78,11 @@ export const FEEL = {
   /** Half-pipes and the outside of pipes hold a car at least this hard, m/s²: nobody floats off the inner wall for seconds. */
   pipeHold: 13,
   // walls
-  wallBounce: 0.22, wallLoss: 0.5, wallScrape: 9,
+  /**
+   * A touch takes the share `wallTouch` + `wallLoss` x sin(angle)^`wallPow` of the speed: 2% at 3 degrees, 9% at 8, 30% at 16. Speed alone comes back within a second, so from `wallHard[0]` to `wallHard[1]` (sin of the
+   * angle) the engine also gasps for up to `wallGasp` s and a running boost gets up to `wallBoost` s shorter. From `wallWipe` on the drift charge is gone.
+   */
+  wallBounce: 0.22, wallTouch: 0.005, wallLoss: 3.0, wallPow: 2.0, wallMax: 0.5, wallHard: [0.14, 0.34] as const, wallGasp: 0.9, wallBoost: 0.4, wallWipe: 0.26, wallScrape: 9,
   /** `grind` (0..1) grows with every knock and every second along the wall and fades away from it. Up to `grindFree` it costs nothing extra: a brush is forgiven, leaning on the barrier is not. */
   grindHit: 0.1, grindAngle: 1.3, grindTime: 0.95, grindFade: 0.32, grindFree: 0.22, grindDrag: 1.28, grindHitLoss: 1.6,
   /** Unrailed edges pull a car back that slides out slowly: metres of reach and the most it can do, m/s². */

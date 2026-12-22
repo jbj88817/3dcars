@@ -6,7 +6,8 @@
  *   npm run sim -- --study               only the average human / drift expert / no-drift comparison and medal check
  *   npm run sim -- --feel                step responses: launch, steering, drift, wall, jump (numbers; --png writes shots/sim/feel.png)
  *   npm run sim -- --human [--races 25]  a person at the keyboard (src/sim/human.ts) against the field: who wins, how close and how contested the races are, with the targets
- *   npm run sim -- --par [--track <id>]  finds the par times of the rivals (PAR in src/sim/race.ts) after a change of handling, items or track
+ *   npm run sim -- --pace                how fast rivals are at each effort (PACE in src/sim/pace.ts); run it, then --par, after a change of handling, items, cars or a track
+ *   npm run sim -- --par [--track <id>]  finds the par times of the rivals (PAR in src/sim/pace.ts)
  *   npm run sim -- --rules               launch, cost of hits, walls without steering, drift tiers per corner, for a human driver, with the targets
  *   npm run sim -- --map --track <id>    where on the lap cars touch walls, bump, fall and overtake, per 100 m
  */
@@ -30,17 +31,23 @@ async function people(cells) {
   const lane = async () => { while (next < jobs.length) { const j = jobs[next++]; await new Promise((ok, no) => { const p = spawn(process.execPath, [fileURLToPath(import.meta.url), '--cell', JSON.stringify(j)], { stdio: ['ignore', 'pipe', 'inherit'] }); let t = ''; p.stdout.on('data', (q) => (t += q)); p.on('close', (e) => { if (e) return no(new Error(`cell ${j.t} ${j.d} ${j.w} failed`)); out[j.i].push(...JSON.parse(t)); ok(); }); }); } };
   await Promise.all(Array.from({ length: Math.max(1, cpus().length - 1) }, lane)); return out;
 }
-if (arg('cell')) {
+if (arg('cell') && JSON.parse(arg('cell')).e !== undefined) {
+  const j = JSON.parse(arg('cell')), def = (await importTs(`src/tracks/${j.t}/layout.ts`)).def, R = Array.from({ length: j.n }, (_, i) => H.paceAt(def, j.d, specs, j.e, j.s0 + i * 23)).flat();
+  await new Promise((ok) => process.stdout.write(JSON.stringify(R), ok)); process.exit(0);
+} else if (arg('pace')) {
+  const cells = defs.flatMap((def) => ['cadet', 'pro', 'apex'].flatMap((d) => H.EFFORTS.map((e) => ({ t: def.id, d, w: 'rivals', e, n: +arg('races', 12) })))), R = await people(cells);
+  console.log('PACE for src/sim/pace.ts:'); for (const def of defs) console.log(`  ${def.id}: { ${['cadet', 'pro', 'apex'].map((d) => { const v = H.EFFORTS.map((e) => { const r = R[cells.findIndex((c) => c.t === def.id && c.d === d && c.e === e)].sort((a, b) => a - b); return r[r.length >> 1]; }); for (let k = 1; k < v.length; k++) v[k] = Math.min(v[k], v[k - 1] - 0.1); return `${d}: [${v.map((x) => x.toFixed(1)).join(', ')}]`; }).join(', ')} },`);
+  process.exit(0);
+} else if (arg('cell')) {
   const j = JSON.parse(arg('cell')), def = (await importTs(`src/tracks/${j.t}/layout.ts`)).def; if (j.par !== undefined) (H.PAR[j.t] ??= {})[j.d] = j.par;
-  const R = Array.from({ length: j.n }, (_, i) => { const r = H.runHuman(def, j.d, j.s0 + i * 23, specs, H.HUMANS[j.w]); return { ...r, prog: 0, drifts: 0, best: Math.min(...r.field.slice(1)) }; });
+  const R = Array.from({ length: j.n }, (_, i) => { const r = H.runHuman(def, j.d, j.s0 + i * 23, specs, H.PEOPLE[j.w]); return { ...r, prog: 0, drifts: 0, best: Math.min(...r.field.slice(1)) }; });
   await new Promise((ok) => process.stdout.write(JSON.stringify(R), ok)); process.exit(0);
 } else if (arg('par')) {
-  // who the best rival is measured against, and how much earlier (seconds) that rival should be home on average
-  const aim = { cadet: ['decent', 0.1], pro: ['decent', 1.2], apex: ['expert', 0.3] }, n = +arg('races', 50), ks = klass ? [klass] : ['cadet', 'pro', 'apex'];
-  const cells = defs.flatMap((def) => ks.map((d) => ({ t: def.id, d, w: aim[d][0], n, par: H.PAR[def.id]?.[d] ?? Math.round(def.medals[2] * { cadet: 1.25, pro: 1, apex: 0.855 }[d]) })));
-  for (let round = 0; round < 4; round++) { cells.forEach((c) => (c.s0 = 3000 + round * 5000)); const R = await people(cells);
-    cells.forEach((c, i) => { const x = R[i].map((r) => r.time - r.best).sort((p, q) => p - q).slice(Math.floor(n * 0.1), Math.ceil(n * 0.9)), lead = mean(x); console.log(`round ${round + 1}  ${c.t.padEnd(11)} ${c.d.padEnd(5)} par ${c.par.toFixed(1)}: the best rival is home ${lead.toFixed(2)} s before the ${c.w} person (want ${aim[c.d][1]}), who wins ${Math.round(mean(R[i].map((r) => +(r.rank === 1))) * 100)}%`); (c.all ??= []).push(c.par + (lead - aim[c.d][1]) * 0.8); c.par = +c.all.at(-1).toFixed(1); }); }
-  console.log('\nPAR for src/sim/race.ts (mean of the last three rounds):'); for (const def of defs) console.log(`  ${def.id}: { ${cells.filter((c) => c.t === def.id).map((c) => `${c.d}: ${+mean(c.all.slice(1)).toFixed(1)}`).join(', ')} },`);
+  // The best rival's plan is the average race time of two kinds of driver (src/sim/human.ts: one brakes, one never lifts) plus so many seconds. Their own times hardly depend on the rivals, so one round is enough.
+  const aim = { cadet: [['decent', 'sloppyDecent'], +arg('cadet', -3.5)], pro: [['decent', 'sloppyDecent'], +arg('pro', -2.7)], apex: [['expert', 'sloppyGood'], +arg('apex', -2.9)] }, n = +arg('races', 30), extra = { perihelion: { cadet: -1.5, pro: -1.8, apex: -0.3 } }; // the finale is a little harder
+  const cells = defs.flatMap((def) => ['cadet', 'pro', 'apex'].flatMap((d) => aim[d][0].map((w) => ({ t: def.id, d, w, n, s0: 3000 })))), R = await people(cells);
+  const time = (t, d, w) => { const x = R[cells.findIndex((c) => c.t === t && c.d === d && c.w === w)].map((r) => r.time).sort((p, q) => p - q); return mean(x.slice(Math.floor(n * 0.1), Math.ceil(n * 0.9))); };
+  console.log('PAR for src/sim/pace.ts:'); for (const def of defs) console.log(`  ${def.id}: { ${['cadet', 'pro', 'apex'].map((d) => `${d}: ${(mean(aim[d][0].map((w) => time(def.id, d, w))) + aim[d][1] + (extra[def.id]?.[d] ?? 0)).toFixed(1)}`).join(', ')} },   // ${['cadet', 'pro', 'apex'].map((d) => aim[d][0].map((w) => `${w} ${time(def.id, d, w).toFixed(1)}`).join(', ')).join(' | ')}`);
   process.exit(0);
 }
 
@@ -73,8 +80,8 @@ if (arg('rules')) {
   console.log('launch, metres 4 s after GO (throttle down this long before GO):'); for (const d of ks) console.log(`   ${d.padEnd(6)}` + [['perfect 0.6', 0.6], ['good 1.2', 1.2], ['held 3.2', 3.2], ['at GO', 0.02], ['0.3 late', -0.3]].map(([n, h]) => { const r = H.launch(real[0], d, specs[0], h); return `${n}: ${Math.round(r.dist)} m${r.overheat > 0.5 ? ' (hot)' : ''}`; }).join('   '));
   console.log('cost of a hit, seconds (lowest speed kept):'); for (const d of ks) console.log(`   ${d.padEnd(6)}` + ['missile', 'mine', 'comet', 'emp'].map((it) => { const R = real.flatMap((def) => [0.02, 0.31, 0.55, 0.83].map((f) => H.hitCost(def, d, specs[0], it, H.getTrack(def).length * f))); const lost = R.map((r) => r.lost).sort((a, b) => a - b); return `${it} ${f1(mean(lost))} (${f1(lost[0])}-${f1(lost.at(-1))}, ${Math.round(mean(R.map((r) => r.low)) * 100)}%)`; }).join('   '));
   for (const def of real) for (const d of ks) {
-    const L = H.getTrack(def).length, n = 5, run = (w, o) => Array.from({ length: n }, (_, i) => H.runHuman(def, d, 40 + i * 7, specs, w, { solo: true, laps: 3, car: specs[0].id, ...o })), lap = (R) => mean(R.flatMap((r) => r.laps.slice(1)));
-    const drv = run({ ...H.HUMANS.decent, noise: 0.5, react: 0 }), dec = run(H.HUMANS.decent), grip = run({ ...H.HUMANS.decent, drift: false }), none = run({ noise: 0, react: 0, drift: false, items: true, hold: 0.6 }, { noSteer: true });
+    const L = H.getTrack(def).length, n = 12, run = (w, o) => Array.from({ length: n }, (_, i) => H.runHuman(def, d, 40 + i * 7, specs, w, { solo: true, laps: 3, car: specs[0].id, ...o })), lap = (R) => mean(R.flatMap((r) => r.laps.slice(1)));
+    const drv = run({ ...H.HUMANS.decent, noise: 0.5, react: 0 }), dec = run(H.HUMANS.decent), grip = run({ ...H.HUMANS.decent, drift: false }), none = run({ noise: 0, react: 0, drift: false, items: true, hold: 0.6, dare: 14 }, { noSteer: true });
     const t3 = {}; let t2 = 0, all = 0; for (const r of dec) for (const q of r.drifts) { const k = Math.round((((q.s % L) + L) % L) / 60); all++; if (q.charge >= 2) t2++; if (q.charge >= 2.99) t3[k] = (t3[k] ?? 0) + 1; }
     const places = Object.entries(t3).filter(([, v]) => v >= n * 3 * 0.3); // reached on at least 3 laps in 10
     const hit = mean(['missile', 'mine', 'comet'].flatMap((it) => [0.02, 0.31, 0.55, 0.83].map((f) => H.hitCost(def, d, specs[0], it, L * f).lost))), slow = lap(none) / lap(drv) - 1, gain = lap(grip) - lap(dec);
@@ -114,9 +121,9 @@ for (const def of defs) {
     check(mean(R.map((r) => r.overtakes)) > 15, `${def.id}/${d}: processional race (${f1(mean(R.map((r) => r.overtakes)))} overtakes)`);
     check(mean(gap) > 2 && mean(gap) < 45, `${def.id}/${d}: finish spread ${f1(mean(gap))} s`);
   }
-  // people against the field: car 0 is driven like a person of a given level
+  // people against the field: car 0 is driven by a rival held back until it is as quick as the beginner and the decent player of src/sim/human.ts
   if (!arg('study')) {
-    const P = { novice: { drift: 0.05, pace: 0.8, wobble: 1.4, mistakes: 6, start: 3 }, average: { drift: 0.45, pace: 0.9, wobble: 0.8, mistakes: 2.5, start: 1 }, expert: { drift: 1, pace: 1, wobble: 0.05, mistakes: 0.2, start: 0.6 } }, n = Math.max(12, races);
+    const P = { novice: { drift: 0.05, pace: 0.74, wobble: 1.4, mistakes: 6, start: 3 }, average: { drift: 0.3, pace: 0.84, wobble: 0.9, mistakes: 2.5, start: 1 }, expert: { drift: 1, pace: 1, wobble: 0.05, mistakes: 0.2, start: 0.6 } }, n = Math.max(12, races);
     console.log('average finishing place (starting last): ' + [['novice', 'cadet', 1, 5.5], ['average', 'cadet', 1, 3.5], ['average', 'pro', 1.5, 5], ['expert', 'pro', 1, 2.5], ['expert', 'apex', 1, 4.6]].map(([w, d, lo, hi]) => { const r = mean(Array.from({ length: n }, (_, i) => H.runRace(def, d, 900 + i * 31, specs, { player: P[w] }).playerRank)); check(r >= lo && r <= hi, `${def.id}: ${w} player finishes ${f1(r)} on ${d} (want ${lo}-${hi})`); return `${w} on ${d} ${f1(r)}`; }).join(', '));
   }
   // determinism
@@ -124,17 +131,18 @@ for (const def of defs) {
   // drivers
   const seeds = [1, 2, 3, 4, 5], study = (n, cfg) => { const r = seeds.map((s) => H.runSolo(def, 'pro', cfg, s, specs[0])); const lap = mean(r.flatMap((q) => q.laps)); console.log(`  ${n.padEnd(22)} race ${f1(mean(r.map((q) => q.time)))}s (best ${f1(Math.min(...r.map((q) => q.time)))})  lap ${lap.toFixed(2)}s  walls ${f1(mean(r.map((q) => q.walls)))}  falls ${f1(mean(r.map((q) => q.falls)))}  tiers ${[0, 1, 2].map((k) => f1(mean(r.map((q) => q.tiers[k])))).join('/')}  ghost ${Math.round(r[0].ghostBytes / 102.4) / 10} KB`); return { lap, time: mean(r.map((q) => q.time)), r }; };
   console.log('time trial at Pro:');
-  const nov = study('novice', { drift: 0.05, pace: 0.8, wobble: 1.4, mistakes: 6, start: 3, items: true });
-  const avg = study('average human', { drift: 0.45, pace: 0.9, wobble: 0.8, mistakes: 2.5, start: 1 });
+  const nov = study('novice', { drift: 0.05, pace: 0.74, wobble: 1.4, mistakes: 6, start: 3, items: true });
+  const avg = study('average human', { drift: 0.3, pace: 0.84, wobble: 0.9, mistakes: 2.5, start: 1 });
   const grip = study('clean, never drifts', { drift: 0, pace: 1, wobble: 0.05 });
   const exp = study('drift expert', { drift: 1, pace: 1.0, wobble: 0.05 });
   const gain = grip.lap - exp.lap; console.log(`  drifting is worth ${gain.toFixed(2)} s per lap (goal 3-6)`);
   check(gain > 2, `${def.id}: drifting gains only ${gain.toFixed(2)} s per lap`);
-  // medals: silver is what somebody who plays racing games does, bronze a first evening, gold halfway to the scripted expert, author the expert. People: src/sim/human.ts, average of all cars
-  const person = (w) => mean(specs.flatMap((sp) => [40, 47, 54].map((s) => H.runHuman(def, 'pro', s, specs, H.HUMANS[w], { solo: true, car: sp.id }).time))), first = person('beginner'), dec = person('decent'), top = mean(specs.map((sp) => H.runSolo(def, 'pro', { drift: 1, pace: 1, wobble: 0.05 }, 1, sp).time));
-  const [au, go, si, br] = def.medals, medal = (t) => (t <= au ? 'author' : t <= go ? 'gold' : t <= si ? 'silver' : t <= br ? 'bronze' : 'none'), want = [top * 1.002, (top + dec) / 2, dec * 1.012, first * 1.02].map((v) => Math.round(v));
-  console.log(`  medals ${def.medals.join('/')}: beginner ${f1(first)} s ${medal(first)}, decent ${f1(dec)} s ${medal(dec)}, expert ${f1(top)} s ${medal(top)}   suggested ${want.join('/')}`);
-  check(medal(first) === 'bronze' && medal(dec) === 'silver' && medal(top) === 'author', `${def.id}: medals ${def.medals.join('/')} do not fit the sim, suggested ${want.join('/')}`);
+  // medals: author is the scripted expert, gold a clean lap by somebody who knows the circuit, silver what somebody who plays racing games does, bronze a first evening. Somebody fast who leans on
+  // the walls 20 times (`sloppyDecent`) gets silver. People: src/sim/human.ts, average of all cars
+  const runs = (w) => specs.flatMap((sp) => [40, 47, 54].map((s) => H.runHuman(def, 'pro', s, specs, H.PEOPLE[w], { solo: true, car: sp.id }).time)), first = mean(runs('beginner')), dec = mean(runs('decent')), rough = mean(runs('sloppyDecent')), clean = Math.min(...runs('expert'), ...runs('sloppyGood')), top = mean(specs.map((sp) => H.runSolo(def, 'pro', { drift: 1, pace: 1, wobble: 0.05 }, 1, sp).time));
+  const [au, go, si, br] = def.medals, medal = (t) => (t <= au ? 'author' : t <= go ? 'gold' : t <= si ? 'silver' : t <= br ? 'bronze' : 'none'), want = [top * 1.005, Math.min(rough * 0.992, clean * 1.005), dec * 1.012, first * 1.02].map((v) => Math.round(v));
+  console.log(`  medals ${def.medals.join('/')}: beginner ${f1(first)} s ${medal(first)}, decent ${f1(dec)} s ${medal(dec)}, fast but rough ${f1(rough)} s ${medal(rough)}, best clean run ${f1(clean)} s ${medal(clean)}, scripted expert ${f1(top)} s ${medal(top)}   suggested ${want.join('/')}`);
+  check(medal(first) === 'bronze' && medal(dec) === 'silver' && (medal(rough) === 'silver' || def.id === 'proving') && ['gold', 'author'].includes(medal(clean)) && medal(top) === 'author', `${def.id}: medals ${def.medals.join('/')} do not fit the sim, suggested ${want.join('/')}`);
   check(Math.abs(exp.r[0].ghostEnd - exp.r[0].length * def.laps) < 40, `${def.id}: ghost does not end at the line`);
 }
 console.log(fails.length ? `\nFAILED\n - ${fails.join('\n - ')}` : '\nALL CHECKS PASSED'); process.exitCode = fails.length ? 1 : 0;

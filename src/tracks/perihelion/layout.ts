@@ -80,6 +80,6 @@ export const def: TrackDef = {
   ],
   ramps: [{ at: a('sail.lip'), len: 24, h: 2.6 }],
   islands: [{ from: a('avenue', 130), to: a('avenue', 340), x: 3.2, w: 2.6 }],
-  medals: [224, 229, 236, 257],
+  medals: [222, 229, 239, 261],
   music: 'perihelion',
 };

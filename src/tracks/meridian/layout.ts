@@ -79,6 +79,6 @@ export const def: TrackDef = {
   ],
   ramps: [{ at: a('jump.lip'), len: 24, h: 2.8 }],
   islands: [{ from: a('split', 20), to: a('splitX', -10), x: 0, w: 4.5 }],
-  medals: [191, 196, 204, 225],
+  medals: [190, 193, 204, 228],
   music: 'meridian',
 };

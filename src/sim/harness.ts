@@ -2,17 +2,21 @@
 import { createBus } from '../core/bus';
 import type { CarSpec, Difficulty, TrackDef } from '../core/types';
 import { FALLBACK_LIVERIES, FALLBACK_SPECS } from './fallbackSpecs';
-import { createRace, DIRECTOR, LUCK, PAR, type Entry, type Race } from './race';
+import { EFFORTS, PACE, PAR } from './pace';
+import { createRace, DIRECTOR, LUCK, type Entry, type Race } from './race';
+import { SKILL } from './ai';
 import { ROSTER } from './roster';
 import { createTrack, type TrackRuntimeEx } from './track';
 import { CLASS_TOP, FEEL, STEP } from './tuning';
 import type { Car } from './vehicle';
 import { createRecorder, loadGhost } from './ghost';
-import { createHuman, HUMANS, type HumanStyle } from './human';
+import { createHuman, createSloppy, HUMANS, SLOPPY, type HumanStyle, type SloppyStyle } from './human';
 
-export { CLASS_TOP, createTrack, DIRECTOR, LUCK, PAR, FEEL, STEP, FALLBACK_SPECS, ROSTER };
+export { CLASS_TOP, createTrack, DIRECTOR, LUCK, EFFORTS, PACE, PAR, FEEL, STEP, FALLBACK_SPECS, ROSTER };
 export { lintTrack } from './lint';
-export { HUMANS };
+export { HUMANS, SLOPPY };
+/** Everybody the lab can put behind the keyboard. */
+export const PEOPLE: Record<string, HumanStyle | SloppyStyle> = { ...HUMANS, ...SLOPPY };
 
 const cache = new Map<string, TrackRuntimeEx>();
 export const getTrack = (def: TrackDef) => { let t = cache.get(def.id); if (!t) cache.set(def.id, (t = createTrack(def))); return t; };
@@ -90,6 +94,14 @@ export function profile(def: TrackDef, spec: CarSpec, who: 'ai' | 'human', drift
   return bins;
 }
 
+/** The same for any of the PEOPLE. */
+export function profileOf(def: TrackDef, spec: CarSpec, who: string, difficulty: Difficulty = 'pro') {
+  const track = getTrack(def), race = createRace({ track, bus: createBus(), mode: 'trial', difficulty, laps: 3, entries: entries([spec], 1), seed: 1 }), c = race.cars[0], L = track.length, st = PEOPLE[who], h = 'sloppy' in st ? createSloppy(race, 0, st, 1) : createHuman(race, 0, st, 1);
+  race.setAuto(0, false); const bins = Array.from({ length: Math.ceil(L / 100) }, () => ({ t: 0, v: 0, n: 0 }));
+  for (let k = 0; k < 120 * 400 && !race.allDone; k++) { if (!(k & 1)) h.frame(); race.step(); if (c.progress > L && c.progress < 3 * L) { const b = bins[Math.min(bins.length - 1, Math.floor((((c.s % L) + L) % L) / 100))]; b.t += STEP / 2; b.v += c.V; b.n++; } }
+  for (const b of bins) if (b.n) b.v /= b.n; return bins;
+}
+
 export interface Sample { t: number; s: number; x: number; h: number; V: number; yaw: number; beta: number; phi: number; omega: number; drift: number; charge: number; roll: number; pitch: number; boost: number; latG: number; grounded: boolean }
 /** Scripted inputs on a given stretch of road: `f(t)` returns the controls. */
 export function trace(track: TrackRuntimeEx, spec: CarSpec, difficulty: Difficulty, s0: number, v0: number, x0: number, T: number, f: (t: number, c: Car, r: Race) => { throttle?: number; brake?: number; steer?: number; drift?: boolean }): Sample[] {
@@ -108,26 +120,29 @@ export function trace(track: TrackRuntimeEx, spec: CarSpec, difficulty: Difficul
 }
 
 /** One race as a person at the keyboard lives it. All distances in metres, times in seconds. */
-export function runHuman(def: TrackDef, difficulty: Difficulty, seed: number, specs: CarSpec[], style: HumanStyle, o: { solo?: boolean; laps?: number; car?: string; noSteer?: boolean } = {}) {
+export function runHuman(def: TrackDef, difficulty: Difficulty, seed: number, specs: CarSpec[], style: HumanStyle | SloppyStyle, o: { solo?: boolean; laps?: number; car?: string; noSteer?: boolean } = {}) {
   const track = getTrack(def), bus = createBus(), e = entries(specs, o.solo ? 1 : 8, seed); e[0] = { ...e[0], spec: specs.find((s) => s.id === o.car) ?? specs[seed % specs.length] };
   const race = createRace({ track, bus, mode: o.solo ? 'trial' : 'single', difficulty, laps: o.laps ?? def.laps, entries: e, seed }), me = race.cars[0]; race.cars.forEach((_, i) => race.setAuto(i, i > 0));
-  const h = createHuman(race, 0, style, seed), rivals = race.cars.slice(1); let n = 0, co2 = 0, lead150 = 0, lead150b = 0, nb = 0, sumLead = 0, lastLead = 0, lead = -1, leadChanges = 0, vMe = 0, vAi = 0, vAiFree = 0, alone = 0, hits = 0, dealt = 0, d4 = 0; const ranks: number[] = [], prog: number[] = [], hitLog: { t: number; item: string; by: number }[] = [];
+  const h = 'sloppy' in style ? createSloppy(race, 0, style, seed) : createHuman(race, 0, style, seed), rivals = race.cars.slice(1); let n = 0, led = 0, chaseSum = 0, chased = 0, co2 = 0, lead150 = 0, lead150b = 0, nb = 0, sumLead = 0, lastLead = 0, lead = -1, leadChanges = 0, vMe = 0, vAi = 0, vAiFree = 0, alone = 0, hits = 0, dealt = 0, d4 = 0; const ranks: number[] = [], prog: number[] = [], hitLog: { t: number; item: string; by: number }[] = [];
   bus.on('hit', (q) => { if (!q.blocked) { if (q.car === 0) { hits++; hitLog.push({ t: race.time, item: q.item, by: q.by }); } else if (q.by === 0) dealt++; } }); bus.on('lap', (q) => { if (q.car === 0) ranks.push(me.rank); });
+  /** Every touch of a wall: degrees, km/h lost, in a slide, how rough it was before. */ const wallLog: { a: number; dv: number; drift: boolean; g: number }[] = []; let v0 = 0, w0 = 0, dr0 = 0, g0 = 0, ph0 = 0;
   const leadLog: { from: number; to: number; p: number; why: string }[] = [], fallLog: { s: number; x: number; V: number; why: string }[] = []; let edge = { s: 0, x: 0, V: 0, why: '' }; bus.on('respawn', (q) => { if (q.car === 0) fallLog.push(edge); });
   for (let k = 0; k < 120 * 60 * 9 && !(me.finished && (o.solo || race.cars.every((c) => c.finished))); k++) {
     if (!(k & 1) && !me.finished) { h.frame(); if (o.noSteer) { me.input.steer = 0; me.input.drift = false; me.input.brake = 0; } }
-    race.step(); if (race.time < 0) continue; if (me.grounded) edge = { s: me.s, x: me.x, V: me.V, why: me.stunTime > 0 ? 'hit' : me.empTime > 0 ? 'emp' : me.drift ? 'drift' : me.boostTime > 0 ? 'boost' : '-' }; if (!d4 && race.time >= 4) d4 = me.progress;
+    v0 = me.V; w0 = me.stat.wall; dr0 = me.drift; g0 = me.grind; ph0 = me.yaw - me.beta; race.step(); if (me.stat.wall > w0 && race.time > 0) wallLog.push({ a: Math.abs(ph0) * 57.3, dv: (v0 - me.V) * 3.6, drift: dr0 !== 0, g: g0 }); if (race.time < 0) continue; if (me.grounded) edge = { s: me.s, x: me.x, V: me.V, why: me.stunTime > 0 ? 'hit' : me.empTime > 0 ? 'emp' : me.drift ? 'drift' : me.boostTime > 0 ? 'boost' : '-' }; if (!d4 && race.time >= 4) d4 = me.progress;
     if (k % 120 === 0) prog.push(Math.round(me.progress));
     if (o.solo) continue;
     for (const c of rivals) { if (c.V > vAi) vAi = c.V; if (c.boostTime <= 0 && c.slipstream < 0.05 && c.grounded && c.topSpeed > vAiFree) vAiFree = c.topSpeed; } if (me.V > vMe) vMe = me.V;
     const L = race.cars[race.order[0]]; if (!L.finished) { if (race.order[0] !== lead) { if (lead >= 0 && race.time > 5) { leadChanges++; if (L.lap >= race.laps) { lastLead++; const o = race.cars[lead]; leadLog.push({ from: lead, to: race.order[0], p: L.progress / track.length - race.laps + 1, why: o.stunTime > 0 || o.empTime > 0 ? 'hit' : L.boostTime > 0 ? 'boost:' + L.boostKind : o.wallT < 1 ? 'wall' : '-' }); } } lead = race.order[0]; } }
     if (me.finished || race.time < 5) continue;
     n++; let near = 0; for (const c of rivals) if (Math.abs(c.progress - me.progress) < 40) near++; if (near >= 2) co2++; if (!near) alone++;
+    // leading after the first third: seconds to the next car
+    if (race.order[0] === 0 && me.progress > (race.laps * track.length) / 3) { let g = 1e9; for (const c of rivals) g = Math.min(g, me.progress - c.progress); led++; chaseSum += g / Math.max(40, me.V); if (g / Math.max(40, me.V) < 2) chased++; }
     const ahead = L.finished ? 1e9 : L.progress - me.progress; if (ahead < 150) lead150++; if (!L.finished) sumLead += ahead; if (race.time > 60) { nb++; if (ahead < 150) lead150b++; }
   }
   const f = race.cars.map((c) => c.finishTime), t = [...f].sort((a, b) => a - b);
   return { seed, rank: me.rank, time: me.finishTime, laps: me.lapTimes, win: t[0], margin: o.solo ? 0 : t[1] - t[0], toWin: me.finishTime - t[0], spread: t[t.length - 1] - t[0], near2: co2 / n, alone: alone / n, lead150: lead150 / n, lead150b: lead150b / Math.max(1, nb), meanLead: sumLead / n, lastLead, leadChanges, vMe, vAi, vAiFree, hits, dealt, d4,
-    walls: me.stat.wall, scrape: me.stat.scrape, falls: me.stat.fall, tiers: me.stat.tiers, drifts: h.log, ranks, prog, car: me.spec.id, hitLog, fallLog, leadLog, field: f };
+    walls: me.stat.wall, scrape: me.stat.scrape, falls: me.stat.fall, tiers: me.stat.tiers, drifts: h.log, ranks, prog, led: led / n, chaseGap: led ? chaseSum / led : NaN, chased: led ? chased / led : NaN, fieldLaps: race.cars.slice(1).map((c) => c.lapTimes), car: me.spec.id, wallLog, hitLog, fallLog, leadLog, field: f };
 }
 
 /** Launch: metres covered 4 s after GO on an empty road, throttle down `hold` seconds before GO (negative: late). */
@@ -145,6 +160,34 @@ export function hitCost(def: TrackDef, difficulty: Difficulty, spec: CarSpec, it
   };
   const a = run(false), b = run(true), k = 120 * 9, target = b.at[k]; let j = 0; while (j < a.at.length && a.at[j] < target) j++;
   return { lost: (k - j) * STEP, low: b.low };
+}
+
+/** What one touch of the wall costs, by angle in degrees: the same drive with and without it on a straight, seconds lost and share of the speed kept. */
+export function wallCost(def: TrackDef, difficulty: Difficulty, spec: CarSpec, deg: number, boost = 0) {
+  const T = getTrack(def), step = 10; let s0 = 0, best = 1e9; for (let s = 0; s < T.length; s += step) { let k = 0; for (let q = 0; q < 400; q += step) { const f = T.flagsAt(s + q); k += Math.abs(T.kappaAt(s + q)) * 1000 + (f ? 5 : 0); } if (k < best) { best = k; s0 = s; } }
+  const run = (hit: boolean) => {
+    const race = createRace({ track: T, bus: createBus(), mode: 'trial', difficulty, laps: 9, entries: entries([spec], 1), seed: 1 }), c = race.cars[0]; race.setAuto(0, true); const d = race.drivers[0]; d.cfg.items = false; d.cfg.drift = 0; d.cfg.wobble = 0; d.nextMistake = 1e9; d.who = { ...d.who, side: 0, precision: 1 };
+    while (race.phase !== 'racing') race.step(); race.place(0, s0, c.p.top, T.widthAt(s0) / 2 - 2.2); c.boostTime = boost; c.boostMul = boost ? 1.2 : 1; const p0 = c.progress, v0 = c.V, w0 = c.stat.wall; if (hit) { c.yaw = (deg / 180) * Math.PI; c.beta = 0; }
+    let low = 1e9; const at: number[] = []; for (let k = 0; k < 120 * 12; k++) { if (hit && !k) { race.setAuto(0, false); c.input.throttle = 1; c.input.steer = 0; } if (hit && c.stat.wall > w0 && !race.cars[0].autopilot) race.setAuto(0, true); if (hit && c.stat.wall === w0 && k < 60) { c.yaw = (deg / 180) * Math.PI; c.beta = 0; } race.step(); if (k < 120) low = Math.min(low, c.V); at.push(c.progress - p0); } return { at, low: low / v0 };
+  };
+  const a = run(false), b = run(true), k = 120 * 7, target = b.at[k]; let j = 0; while (j < a.at.length && a.at[j] < target) j++;
+  return { lost: (k - j) * STEP, low: b.low };
+}
+
+/** Race times of rivals held at one effort (-1..1) from start to finish while the others drive an ordinary race: what the director has to work with. Two of the eight at a time. */
+export function paceAt(def: TrackDef, difficulty: Difficulty, specs: CarSpec[], effort: number, seed: number) {
+  const race = createRace({ track: getTrack(def), bus: createBus(), mode: 'attract', difficulty, laps: def.laps, entries: entries(specs, 8, seed), seed }), q = DIRECTOR[difficulty], base = SKILL[difficulty].top, goal = def.laps * race.track.length, at = [0, 0], who = [1, 4]; race.cars.forEach((_, i) => race.setAuto(i, true));
+  while (at.some((v) => !v) && race.time < 600) { race.cars.forEach((c, i) => { const e = who.includes(i) ? effort : 0.2; race.drivers[i].effort = e; race.drivers[i].ease = q.ease; c.band = base + (e > 0 ? e * (1 - base) : e * q.motor); }); race.step(); who.forEach((i, k) => { if (!at[k] && race.cars[i].progress >= goal) at[k] = race.time; }); }
+  return at;
+}
+
+/** The two hunters of a race, every 15 seconds: seconds behind the person, effort, hits taken so far. */
+export function watch(def: TrackDef, difficulty: Difficulty, seed: number, specs: CarSpec[], style: HumanStyle | SloppyStyle) {
+  const track = getTrack(def), e = entries(specs, 8, seed); e[0] = { ...e[0], spec: specs[seed % specs.length] }; const race = createRace({ track, bus: createBus(), mode: 'single', difficulty, laps: def.laps, entries: e, seed }), me = race.cars[0]; race.cars.forEach((_, i) => race.setAuto(i, i > 0));
+  const blows: Record<string, number>[] = [{}, {}]; race.opts.bus.on('hit', (q) => { const j = two.indexOf(q.car); if (j >= 0 && !q.blocked && !me.finished) { const k = `${q.item}${q.by === 0 ? ' by the person' : q.by === q.car ? ' own' : ''}`; blows[j][k] = (blows[j][k] ?? 0) + 1; } });
+  const h = 'sloppy' in style ? createSloppy(race, 0, style, seed) : createHuman(race, 0, style, seed), two = [...race.talent].map((v, i) => ({ v, i })).filter((q) => q.i > 0).sort((a, b) => a.v - b.v).slice(0, 2).map((q) => q.i), log: { g: number; e: number; h: number }[][] = [[], []];
+  for (let k = 0; k < 120 * 60 * 9 && !race.cars.every((c) => c.finished); k++) { if (!(k & 1) && !me.finished) h.frame(); race.step(); if (!me.finished && race.time > 1 && k % 1800 === 0) two.forEach((i, j) => log[j].push({ g: (me.progress - race.cars[i].progress) / Math.max(40, me.V), e: race.drivers[i].effort, h: race.cars[i].stat.hits })); }
+  return { time: me.finishTime, best: Math.min(...race.cars.slice(1).map((c) => c.finishTime)), end: two.map((i) => race.cars[i].finishTime - me.finishTime), log, blows };
 }
 
 /** One car alone on autopilot, flawless: for looking at how the AI takes a corner. */

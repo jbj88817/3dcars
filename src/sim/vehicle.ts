@@ -391,10 +391,13 @@ function hitWall(w: World, c: Car, side: 1 | -1, limit: number, phi: number, dt:
   if (vn <= 0.05) return;
   const sinA = clamp01(vn / Math.max(8, Math.abs(c.V))), fresh = c.wallT > 0.25 || c.wallSide !== side;
   if (fresh) {
-    c.V *= 1 - Math.min(0.5, (0.006 + FEEL.wallLoss * sinA) * (1 + FEEL.grindHitLoss * c.grind)); c.grind = Math.min(1, c.grind + FEEL.grindHit + FEEL.grindAngle * sinA);
+    const hard = clamp01((sinA - FEEL.wallHard[0]) / (FEEL.wallHard[1] - FEEL.wallHard[0]));
+    c.V *= 1 - Math.min(FEEL.wallMax, (FEEL.wallTouch + FEEL.wallLoss * sinA ** FEEL.wallPow) * (1 + FEEL.grindHitLoss * c.grind));
+    if (hard > 0) { c.stall = Math.max(c.stall, FEEL.wallGasp * hard); if (c.boostTime > 0) c.boostTime = Math.max(0.05, c.boostTime - FEEL.wallBoost * hard); }
+    c.grind = Math.min(1, c.grind + FEEL.grindHit + FEEL.grindAngle * sinA);
     c.stat.wall++;
-    if (sinA > 0.3) { c.driftCharge = Math.max(0, Math.floor(c.driftCharge) - FEEL.wallTier); endDrift(w, c, true); }
-    else if (c.drift) c.driftCharge = Math.max(Math.floor(c.driftCharge), c.driftCharge - 0.35);
+    if (sinA > FEEL.wallWipe) { c.driftCharge = 0; endDrift(w, c, false); }
+    else if (c.drift) c.driftCharge = Math.max(Math.floor(c.driftCharge), c.driftCharge - 0.2);
   } else { c.V -= Math.sign(c.V) * Math.min(Math.abs(c.V), (FEEL.wallScrape + 0.06 * Math.abs(c.V)) * dt); c.stat.scrape += dt; c.grind = Math.min(1, c.grind + (FEEL.grindTime + 3 * sinA) * dt); }
   c.wallT = 0; c.wallSide = side;
   // velocity leaves the wall at a shallow angle, the nose follows over the next tenths of a second

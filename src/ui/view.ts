@@ -72,9 +72,9 @@ export function setRuler(el: HTMLElement, v: number, ghost?: number) {
   if (ghost != null) el.style.setProperty('--g', String(clamp(ghost, 0, 1)));
 }
 
-/** Medal times for a speed class: author, gold, silver, bronze. The app awards medals with the same factors. */
-export const MEDAL_SCALE: Record<Difficulty, number> = { cadet: 1.25, pro: 1, apex: 0.855 };
-export const medalTimes = (def: TrackDef, d: Difficulty) => def.medals.map((t) => t * MEDAL_SCALE[d]);
+/** Medal times for a speed class: author, gold, silver, bronze. The app awards medals with the same factors. A good driver gains more from a faster class than a beginner, so each medal has its own factor (measured with tools/sim.mjs). */
+export const MEDAL_SCALE: Record<Difficulty, readonly [number, number, number, number]> = { cadet: [1.28, 1.275, 1.245, 1.22], pro: [1, 1, 1, 1], apex: [0.832, 0.833, 0.863, 0.872] };
+export const medalTimes = (def: TrackDef, d: Difficulty) => def.medals.map((t, i) => t * MEDAL_SCALE[d][i]);
 
 /** Track names are set in mixed case everywhere, also when the data shouts. */
 export const trackName = (def: TrackDef | undefined) => (!def ? '' : /[a-z]/.test(def.name) ? def.name : def.name.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase()));

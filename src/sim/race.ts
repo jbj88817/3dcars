@@ -7,6 +7,7 @@ import {
 import { clamp, clamp01, createRng, damp, lerp, primeNumbers, smoothstep, type Rng } from '../core/math';
 import { autopilot, createDriver, drive, SKILL, type Driver } from './ai';
 import type { Ghost, GhostRecorder } from './ghost';
+import { EFFORTS, PACE, PAR } from './pace';
 import { ROSTER, type Racer } from './roster';
 import type { TrackRuntimeEx } from './track';
 import { CLASS_TOP, FEEL, GRAVITY, STEP } from './tuning';
@@ -31,6 +32,8 @@ export interface Race extends RaceState {
   interpolate(t: number): void;
   /** Hand a car over to the autopilot or take it back. */
   setAuto(i: number, on: boolean): void;
+  /** Place of each rival in the order of talent, 0 = best: the first two hunt a leader. */
+  talent: Int32Array;
   /** Hit a car with a weapon, whatever the odds (tests). `by` -1: nobody. */
   strike(i: number, by: number, item: ItemId): boolean;
   /** Put a car somewhere on the road at a speed. */
@@ -57,27 +60,21 @@ const ODDS: number[][] = [
 ];
 const LEN = 4.3;
 /**
- * How the rivals pace themselves, see `direct`. Rivals are sorted by talent before the start: the first four are the front group.
- * `late`: seconds each of them aims to finish after the par time of the circuit (`PAR`), at three laps. `par`: the effort (-1..1) they usually need for that.
+ * How the rivals pace themselves, see `direct`. Rivals are sorted by talent before the start: the first three are the front group.
+ * `late`: seconds each of them aims to finish after the par time of the circuit (`PAR`), at three laps.
  * `wait`: a rival ahead of the person eases off in the first part of the race: from how many metres on, over how many more, how much at most. `chase`: the same for one behind who tries harder.
- * Both fade out between the two shares of the race distance in `fade`. From then on the front group drives for its finishing time, with at most `aim` more or less effort, whatever the person does.
+ * Both fade out between the two shares of the race distance in `fade`. From then on the front group drives for its finishing time, whatever the person does.
  * Somebody more than 2 s faster or 3.5 s slower than the par time moves everybody's plan by the share `answer` (faster, slower) of the rest: a better drive always pays, but wins by three seconds and not by six. Cadet waits longer for beginners.
- * The other three rivals follow their plan too, unless the person is slower than that: then they finish `company` seconds after the time the person is heading for, so nobody is left alone.
+ * The other four rivals follow their plan too, unless the person is slower than that: then they finish `company` seconds after the time the person is heading for, so nobody is left alone.
+ * `hunt`: the two best rivals go after a person who is faster than their plan and mean to finish this many seconds behind, so a leader has company; a mistake lets them through, a clean end does not.
+ * `bank`: seconds a rival may fall behind the own plan by waiting (free, then fading). `surge`: nobody drives the rest of the race more than this share quicker than the own average, so no field suddenly finds seconds on the last lap.
  * `ease`: cornering speed given away at effort -1, `motor`: engine.
  */
-export interface Direction { par: number; late: number[]; wait: [number, number, number]; chase: [number, number, number]; fade: [number, number]; aim: number; answer: [number, number]; company: [number, number, number]; ease: number; motor: number }
+export interface Direction { late: number[]; hunt: [number, number]; bank: [number, number]; surge: number; wait: [number, number, number]; chase: [number, number, number]; fade: [number, number]; answer: [number, number]; company: [number, number, number, number]; ease: number; motor: number }
 export const DIRECTOR: Record<Difficulty, Direction> = {
-  cadet: { par: 0.3, late: [0, 1.8, 2.4, 3, 4.6, 6, 7.7], wait: [0, 40, 0.9], chase: [5, 30, 0.9], fade: [0.4, 0.55], aim: 0.9, answer: [0.45, 1], company: [-0.5, 1, 3], ease: 0.16, motor: 0.05 },
-  pro: { par: 0.2, late: [0, 1.7, 2.1, 2.5, 3.8, 5, 6.4], wait: [0, 40, 0.9], chase: [5, 30, 0.9], fade: [0.4, 0.55], aim: 0.9, answer: [0.45, 0.45], company: [-0.5, 1, 3], ease: 0.17, motor: 0.055 },
-  apex: { par: 0.4, late: [0, 1.3, 1.7, 2.1, 3.2, 4.3, 5.5], wait: [5, 45, 1.1], chase: [5, 30, 0.9], fade: [0.4, 0.55], aim: 0.9, answer: [0.45, 0.45], company: [-0.5, 1, 3], ease: 0.18, motor: 0.06 },
-};
-/** Finishing time of the best rival, seconds for three laps. Set by `npm run sim -- --par`, which puts it between a decent player and an expert. Circuits without an entry use their medals. */
-export const PAR: Record<string, Partial<Record<Difficulty, number>>> = {
-  meridian: { cadet: 253.3, pro: 202.5, apex: 171.2 },
-  shinkai: { cadet: 273.9, pro: 219.9, apex: 185 },
-  perihelion: { cadet: 294.8, pro: 233, apex: 193.2 },
-  boreal: { cadet: 286.8, pro: 224.7, apex: 182.1 },
-  proving: { cadet: 197.4, pro: 161.5, apex: 134.5 },
+  cadet: { late: [0, 1.8, 2.4, 3, 4.6, 6, 7.7], hunt: [1.1, 2.1], bank: [0.3, 1.2], surge: 0.014, wait: [0, 40, 0.9], chase: [5, 30, 0.9], fade: [0.4, 0.55], answer: [0.45, 1], company: [-1.4, -0.5, 1, 3], ease: 0.16, motor: 0.05 },
+  pro: { late: [0, 1.4, 1.9, 2.3, 3.4, 4.6, 6.1], hunt: [0.35, 1.2], bank: [0, 0.5], surge: 0.014, wait: [5, 45, 0.6], chase: [5, 30, 0.9], fade: [0.4, 0.55], answer: [0.45, 0.45], company: [-1.4, -0.8, 0, 2], ease: 0.17, motor: 0.055 },
+  apex: { late: [0, 1.3, 1.7, 2.1, 3.2, 4.3, 5.5], hunt: [0.3, 1.2], bank: [0, 0.4], surge: 0.014, wait: [15, 60, 0.4], chase: [5, 30, 0.9], fade: [0.4, 0.55], answer: [0.45, 0.45], company: [-1, -0.6, -0.3, 0.7], ease: 0.18, motor: 0.06 },
 };
 /** Seconds the rivals give back for every hit a person takes: luck should not decide what driving has earned. */
 export const LUCK = { value: 0.6 };
@@ -119,7 +116,7 @@ export function createRace(o: RaceOptions): Race {
   const race: Race = {
     track, mode: o.mode, difficulty: o.difficulty, laps, phase: intro > 0 ? 'intro' : 'countdown', time: -(intro + 3.2), cars, playerIndex, order, missiles, mines, emps, boxes, photons,
     ghost: null,
-    drivers, opts: o, rng, steps: 0,
+    drivers, opts: o, rng, steps: 0, talent: new Int32Array(n),
     get allDone() { return cars.every((c) => c.finished); },
     step, interpolate, setAuto(i, on) { cars[i].autopilot = on; }, place, timeOf, strike: (i, by, item) => strike(cars[i], by, item),
     attachGhost(g) { ghost = g; race.ghost = { pos: V(), quat: new THREE.Quaternion(), carId: g.carId, visible: false }; },
@@ -189,7 +186,7 @@ export function createRace(o: RaceOptions): Race {
   /** Where the people are: one car, or the middle between two. */
   function people() { let a = 0, m = 0; for (let i = 0; i < n; i++) if (cars[i].info.isPlayer) { a += cars[i].progress; m++; } return m ? a / m : cars[playerIndex].progress; }
   /** Place in the talent order, 0 = best. Mostly the driver's own pace, a little the day. */
-  const talent = new Int32Array(n);
+  const talent = race.talent;
   { const day = createRng((o.seed ?? 1) ^ 0x51ed270b), v = cars.map((c, i) => ({ i, p: drivers[i].who.pace + day.range(-0.025, 0.025), me: c.info.isPlayer })); let k = 0; for (const q of v.filter((q) => !q.me).sort((x, y) => y.p - x.p)) talent[q.i] = Math.min(6, k++); }
   // share of a lap's time spent up to each 1/`PARTS` of its length, for somebody driving the line in this class
   const PARTS = 200, clock = new Float64Array(PARTS + 1);
@@ -197,11 +194,17 @@ export function createRace(o: RaceOptions): Race {
   /** Laps of driving time done at this progress. */
   const done = (p: number) => { const l = Math.floor(p / L), u = (p / L - l) * PARTS, k = Math.min(PARTS - 1, Math.floor(u)); return l + (clock[k] + (clock[k + 1] - clock[k]) * (u - k)) / clock[PARTS]; };
   const goal = (PAR[track.def.id]?.[o.difficulty] ?? track.def.medals[2] * { cadet: 1.26, pro: 1, apex: 0.857 }[o.difficulty]) * (laps / track.def.laps); let luck = 0;
+  /** Race time at each effort of `EFFORTS`, for this number of laps. */
+  const pace = (PACE[track.def.id]?.[o.difficulty] ?? [1.13, 1.06, 1.015, 0.99, 0.98, 0.97].map((v) => (v * goal * track.def.laps) / laps)).map((v) => (v * laps) / track.def.laps);
+  const timeAt = (e: number) => { for (let k = 1; k < EFFORTS.length; k++) if (e <= EFFORTS[k] || k === EFFORTS.length - 1) return lerp(pace[k - 1], pace[k], clamp01((e - EFFORTS[k - 1]) / (EFFORTS[k] - EFFORTS[k - 1]))); return pace[0]; };
+  const effortFor = (t: number) => { if (t >= pace[0]) return -1; for (let k = 1; k < pace.length; k++) if (t >= pace[k]) return lerp(EFFORTS[k - 1], EFFORTS[k], (pace[k - 1] - t) / Math.max(0.01, pace[k - 1] - pace[k])); return 1; };
+  /** How each rival really does against the table: shares of the race covered and expected so far, with a little weight on "as expected". Car, driver, traffic and hits are all in it. */
+  const did = new Float64Array(n), hoped = new Float64Array(n), was = new Float64Array(n);
   /**
    * Race director. Every rival has a finishing time in mind, fixed at the start: somebody who drives better than that wins, somebody who drives worse is dropped.
    * In the first part of the race those near the person wait a little when ahead and try harder when behind, so there is a pack to race in; what they gained or lost by it they
-   * have to make up afterwards. It all goes through `effort`: how hard a driver tries in corners, how often they drift for a boost, how soon they fire a surge. Nobody gets more
-   * engine than the person's car has.
+   * have to make up afterwards. It all goes through `effort`: how hard a driver tries in corners, how often they drift for a boost, how soon they fire a surge. `PACE` says which effort
+   * gives which pace, so everybody drives an even race instead of sprinting at the end. Nobody gets more engine than the person's car has.
    */
   function direct() {
     if (o.mode === 'attract' || solo || race.time < 4) return;
@@ -210,11 +213,12 @@ export function createRace(o: RaceOptions): Race {
     const plan0 = goal + luck + q.answer[off < 0 ? 0 : 1] * (off - clamp(off, -2, 3.5));
     for (let i = 0; i < n; i++) {
       const c = cars[i], j = talent[i]; if (c.info.isPlayer || c.finished) continue;
-      const g = c.progress - at, plan = plan0 + (q.late[j] * laps) / 3, T = j < 4 ? plan : Math.max(plan, sure + q.company[j - 4]), d = drivers[i], left = laps - done(c.progress);
-      const near = g > 0 ? -clamp01((g - q.wait[0]) / q.wait[1]) * q.wait[2] : clamp01((-g - q.chase[0]) / q.chase[1]) * q.chase[2];
-      // seconds to find on the rest of the way, as a share of the time it should take: one step of effort is worth about 4%
-      const rest = (left * goal) / laps, aim = clamp((race.time + rest - T) / Math.max(12, rest) / 0.014, j < 4 ? -q.aim : -1.3, q.aim);
-      const want = clamp(q.par + near * (1 - own) + aim * own, -1, 1); d.effort += (want - d.effort) * 0.012; const e = d.effort;
+      const g = c.progress - at, plan = plan0 + (q.late[j] * laps) / 3, d = drivers[i], left = laps - done(c.progress);
+      let T = j < 2 && sure ? Math.min(plan, sure + q.hunt[j]) : j < 3 ? plan : Math.max(plan, sure + q.company[j - 3]); T = Math.max(T, c.maxLap === laps ? c.lapStart / (1 - (1 - q.surge) / laps) : race.time / (1 - ((1 - q.surge) * left) / laps)); // on the last lap the limit stands from its first metre
+      const now = 1 - left / laps; did[i] += was[i] ? now - was[i] : 0; was[i] = now; hoped[i] += STEP / timeAt(d.effort); const form = (did[i] + 0.12) / (hoped[i] + 0.12);
+      const need = effortFor(((T - race.time) / Math.max(0.05, left)) * laps * form);
+      const near = g > 0 ? -clamp01((g - q.wait[0]) / q.wait[1]) * q.wait[2] * (1 - clamp01((race.time + (left * goal) / laps - plan - q.bank[0]) / q.bank[1])) : clamp01((-g - q.chase[0]) / q.chase[1]) * q.chase[2];
+      const want = clamp(need + near * (1 - own), -1, 1); d.effort += (want - d.effort) * 0.012; const e = d.effort;
       c.band += (base + (e > 0 ? e * (1 - base) : e * q.motor) - c.band) * 0.008; d.ease = q.ease;
     }
   }
