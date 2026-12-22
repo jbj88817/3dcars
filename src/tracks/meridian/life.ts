@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { EnvContext, TrackRuntime } from '../../core/types';
 import { PREMULT } from '../../render';
 import { Batch, IVORY, WOOD, mix, type Kit, type Sweeper } from './kit';
-import { hairpin, rng, STANDS, tint, type Station, type World } from './place';
+import { hairpin, rng, STANDS, sunGap, tint, type Station, type World } from './place';
 import { QUAY } from './site';
 
 const V = THREE.Vector3;
@@ -81,7 +81,7 @@ export function buildLife(ctx: EnvContext, w: World, kit: Kit, parent: THREE.Gro
   const seats: [number, number, number, number, number][] = [], p = new V(), m4 = new THREE.Matrix4();
   for (const s of STANDS(start)) { m4.copy(w.side(s, -1, 5.2, 0)); T.frameAt(s, fr); const yaw = Math.atan2(-fr.r.x, -fr.r.z) + Math.PI; for (let i = 0; i < 9; i++) for (let j = 0; j < 27; j++) { if (R() > 0.78 * (0.4 + 0.6 * hi)) continue; p.set(0.9 - i * 1.0 - 0.45, 1.6 + i * 0.52, (j - 13) * 0.62 + (R() - 0.5) * 0.2).applyMatrix4(m4); seats.push([p.x, p.y, p.z, yaw, (s + j * 0.6) * 0.08]); } }
   const c1 = T.toWorld(start, -20, 5, new V()).clone(), crowdA = people(seats, c1, 150);
-  const hp = hairpin(T, S), ring: typeof seats = []; { let r = 78, z = 1.9; for (let i = 0; i < 16; i++) { const rr = (r + 0.6) * 1.06, y = hp.y - 0.6 + (z + 0.42) * 1.06, n = Math.round((rr * 3.34) / 1.15); for (let j = 0; j < n; j++) { if (R() > 0.62 * (0.35 + 0.65 * hi)) continue; const a = hp.a + ((j + R() * 0.4) / n - 0.5) * 3.30; ring.push([hp.x + Math.cos(a) * rr, y, hp.z + Math.sin(a) * rr, Math.atan2(Math.cos(a), Math.sin(a)) + Math.PI, a * 5]); } r += 1.25; z += 0.42 + 0.012 * i; if (i === 7) r += 1.6; } }
+  const hp = hairpin(T, S), ring: typeof seats = []; { let r = 78, z = 1.9; for (let i = 0; i < 16; i++) { const rr = (r + 0.6) * 1.06, y = hp.y - 0.6 + (z + 0.42) * 1.06, n = Math.round((rr * 3.34) / 1.15); for (let j = 0; j < n; j++) { if (R() > 0.62 * (0.35 + 0.65 * hi)) continue; const a = hp.a + ((j + R() * 0.4) / n - 0.5) * 3.30; if (sunGap(a - 0.1) || sunGap(a + 0.1)) continue; ring.push([hp.x + Math.cos(a) * rr, y, hp.z + Math.sin(a) * rr, Math.atan2(Math.cos(a), Math.sin(a)) + Math.PI, a * 5]); } r += 1.25; z += 0.42 + 0.012 * i; if (i === 7) r += 1.6; } }
   const c2 = new V(hp.x, hp.y + 6, hp.z), crowdB = people(ring, c2, 120);
 
   // ───── gulls ─────

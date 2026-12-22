@@ -59,7 +59,9 @@ void main() {
   // body colour: light scattered back from the depth, sand shining through the shallows
   float sh = agSunShadow(vW, vec3(0.0, 1.0, 0.0)); vec3 irr = agAmbient(vec3(0, 1, 0)) + AG_PI * agEnvIrradiance(vec3(0, 1, 0)) + agSunColor.rgb * (0.10 + 0.20 * L.y) * sh;
   float dv = dep * (1.0 + 0.35 * (texture(agNoiseTex, p * 0.004).g - 0.5));
-  vec3 T = exp(-dv * vec3(0.62, 0.105, 0.085) * 1.15), sand = vec3(0.62, 0.52, 0.36), scat = mix(vec3(0.012, 0.22, 0.225), vec3(0.003, 0.060, 0.085), smoothstep(4.0, 24.0, dv));
+  vec2 rp = p + s * min(dep, 12.0) * 1.6; vec4 b1 = texture(agNoiseTex, rp * 0.0062), b2 = texture(agNoiseTex, rp * 0.041); // the bottom wobbles behind the waves
+  float weed = smoothstep(0.50, 0.66, b1.r * 0.75 + b2.g * 0.28), net = pow(1.0 - abs(texture(agNoiseTex, rp * 0.055 + t * 0.006).r - texture(agNoiseTex, rp.yx * 0.061 - t * 0.005).g) * 2.2, 6.0) * smoothstep(260.0, 60.0, dist);
+  vec3 T = exp(-dv * vec3(0.42, 0.085, 0.060) * 1.1), sand = mix(vec3(0.66, 0.56, 0.41), vec3(0.09, 0.12, 0.07), weed) * (0.92 + 0.5 * max(net, 0.0)), scat = mix(vec3(0.014, 0.155, 0.190), vec3(0.003, 0.050, 0.085), smoothstep(4.0, 26.0, dv));
   vec3 body = (sand * T + scat * (1.0 - T)) * irr / AG_PI;
   float back = pow(max(dot(-V, normalize(vec3(L.x, 0.0, L.z))), 0.0), 3.0); body += vec3(0.02, 0.30, 0.24) * agSunColor.rgb * sh * (0.010 + 0.05 * max(vHi, 0.0)) * (0.4 + back) * (0.5 + 2.5 * max(dot(s, -normalize(L.xz)), 0.0));
   // foam: lapping bands at the shore, streaks offshore

@@ -114,7 +114,7 @@ export function buildSite(T: TrackRuntime, S: (mark: string, m?: number) => numb
     if (dr < 60) {
       const y = yRoad[k];
       if (s > tun[0] && s < tun[3]) H = Math.min(H, mix(y - 7.5 + n2 * 1.2, H, ss(5, 26, dr)));
-      else if (y < 22) H = Math.min(H, dr < 7.5 ? y - 0.95 : y - 0.95 + (dr - 7.5) * (can > 0 ? 4 : 0.9));
+      else if (y < 22) H = Math.min(H, dr < 7.5 ? y - 0.95 : y - 0.95 + (dr - 7.5) * (can > 0 ? 4 : 0.16));
     }
     h[k] = H; land[k] = Math.max(lc, lg, lb, li, H > 0 ? 0.5 : -1e3);
   }

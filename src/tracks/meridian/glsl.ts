@@ -5,7 +5,8 @@ uniform sampler2D tPano;
 vec4 panoAt(vec3 d, float lod) {
   float az = atan(d.x, -d.z) / 6.2831853, el = degrees(asin(clamp(d.y, -1.0, 1.0)));
   vec4 t = textureLod(tPano, vec2(az, sqrt(clamp(el, 0.02, 61.5) / 62.0)), lod);
-  return vec4(pow(t.rgb, vec3(2.2)) * 6.0, t.a);
+  float mu = dot(d, vec3(0.8317, 0.1962, -0.5198)); // hold the haze round the sun back, so clouds keep their edges against it
+  return vec4(pow(t.rgb, vec3(2.2)) * 6.0 * mix(vec3(1.0), vec3(0.62, 0.52, 0.46), smoothstep(0.55, 0.99, mu)), t.a);
 }
 `;
 

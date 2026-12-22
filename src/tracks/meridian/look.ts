@@ -7,7 +7,7 @@ export const SUN: [number, number, number] = [0.848, 0.2, -0.53];
 
 export const LOOK: Look = {
   ...DEFAULT_LOOK,
-  sunDir: SUN, sunColor: '#ffc186', sunIntensity: 6.4, hemiSky: '#93acdf', hemiGround: '#8f6f58', hemiIntensity: 0.54, envIntensity: 0.88, exposure: 0.86,
+  sunDir: SUN, sunColor: '#ffc186', sunIntensity: 6.4, hemiSky: '#9ab4e6', hemiGround: '#8f6f58', hemiIntensity: 0.74, envIntensity: 0.95, exposure: 0.86,
   fog: { color: '#b79a9e', density: 0.00021, heightFalloff: 0.0075, baseY: 0, sunScatter: '#ffa968', sunScatterPower: 18, sunScatterStrength: 0.26, maxOpacity: 0.95 },
   bloom: { threshold: 1.25, knee: 0.5, strength: 0.15, radius: 0.8 }, flare: 0.7, godrays: 0.42,
   grade: { lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1], saturation: 1.14, contrast: 1.13, shadowTint: '#2f6a80', highlightTint: '#ffdcb4', tintStrength: 0.16 },
