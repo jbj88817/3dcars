@@ -64,7 +64,7 @@ uniform vec4 uLayC[CR_LAYERS]; // mask dir.xyz, mask offset (kept where > 0)
 uniform vec4 uLayD[CR_LAYERS]; // colour 0 base 1 accent 2 ink 3 carbon, mode, min normal.y, max normal.y
 uniform sampler2D uDecals;
 uniform vec3 uDecDigit; uniform vec3 uDecPlate; uniform vec3 uDecText;
-uniform vec4 uDecalFit;        // half length, half width, height, on/off
+uniform vec4 uDecalFit;        // half length, half width, height, 0 off / 1 + how far from the centre line side graphics start
 float crEdge(float d) { float w = max(fwidth(d), 1e-5); return clamp(d / w + 0.5, 0.0, 1.0); }
 
 // returns colour in rgb and the bare-carbon weight in a
@@ -99,7 +99,7 @@ vec4 crLivery(vec3 p, vec3 n) {
     // side graphics: outer flanks, plus upright plates seen from inside; slopes that face the centre line
     // and the foot of a dorsal fin stay clean
     if (n.y > 0.52) uv = vec2(u, (p.x + uDecalFit.y) / (2.0 * uDecalFit.y) * 0.4);
-    else if (abs(n.x) > (n.x * p.x < 0.0 ? 0.985 : 0.45) && (abs(p.x) > 0.04 || p.y > 0.78)) uv = vec2(u, (n.x > 0.0 ? 0.7 : 1.0) - crSat(p.y / uDecalFit.z) * 0.3);
+    else if (abs(n.x) > (n.x * p.x < 0.0 ? 0.985 : 0.45) && (abs(p.x) > uDecalFit.w - 1.0 || p.y > 0.78)) uv = vec2(u, (n.x > 0.0 ? 0.7 : 1.0) - crSat(p.y / uDecalFit.z) * 0.3);
     vec2 dx = vec2(dFdx(p.z) / (2.0 * uDecalFit.x), 0.0), dy = vec2(dFdy(p.z) / (2.0 * uDecalFit.x), 0.0);
     if (n.y > 0.52) { dx.y = dFdx(p.x) / (2.0 * uDecalFit.y) * 0.4; dy.y = dFdy(p.x) / (2.0 * uDecalFit.y) * 0.4; }
     else { dx.y = -dFdx(p.y) / uDecalFit.z * 0.3; dy.y = -dFdy(p.y) / uDecalFit.z * 0.3; }

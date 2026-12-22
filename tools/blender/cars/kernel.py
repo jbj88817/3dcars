@@ -302,6 +302,7 @@ def from_blender_mesh(me):
 
 
 _B = 1 << 20
+FALLBACK = False      # retry with the exact solver when the fast one refuses its inputs (cars built since selkie)
 
 
 def boolean(a, b, op='DIFFERENCE', solver='MANIFOLD', mat=None, tag=None):
@@ -322,6 +323,9 @@ def boolean(a, b, op='DIFFERENCE', solver='MANIFOLD', mat=None, tag=None):
     e.to_mesh_clear()
     kill(oa); kill(ob)
     if len(r.fs) == 0 and solver == 'MANIFOLD':
+        return boolean(a, b, op, 'EXACT')
+    if FALLBACK and solver == 'MANIFOLD' and len(r.fs) == len(a.fs) and not (r.tag >= _B).any():
+        b.tag = b.tag - _B
         return boolean(a, b, op, 'EXACT')
     fb = r.tag >= _B
     r.tag[fb] -= _B
@@ -685,11 +689,17 @@ class Loft:
         body = join(half, half.mirrored())
         # end caps
         caps = []
+        g = half.fv.reshape(-1, 4)
+        g = np.concatenate([g[:nu - 1], g[-(nu - 1):]])
+        kv = [tuple(a) for a in np.round(half.v * 5e5).astype(np.int64)]
+        edges = {(kv[a], kv[b]) for f4 in g for a, b in zip(f4, np.roll(f4, -1))}
         for row, sgn in ((P[0], 1), (P[-1], -1)):
             r = np.vstack([row, (row * [-1, 1, 1])[-2:0:-1]])
             idx = np.arange(len(r))
             c = Mesh(r, idx, [len(r)], mat=mat, tag=tag)
-            if c.face_normals()[0, 1] * sgn < 0:
+            # a cap must run against the edge it closes; its own normal says little once the nose is swept in plan
+            q = lambda a: tuple(np.round(a * 5e5).astype(np.int64))
+            if (q(r[1]), q(r[2])) in edges:
                 c = Mesh(r, idx[::-1], [len(r)], mat=mat, tag=tag)
             c.n[:] = [0, sgn, 0]
             c.uv[:] = np.stack([np.interp(r[idx, 2], [row[:, 2].min(), row[:, 2].max()], [1, 0]), r[:, 1]], -1)

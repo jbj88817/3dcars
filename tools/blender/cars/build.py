@@ -15,7 +15,7 @@ from mats import TABLE, M
 ROOT = os.path.abspath(os.path.join(HERE, '../../..'))
 TMP = os.path.join(ROOT, 'node_modules/.cache/afterglow-cars')
 OUT = os.path.join(ROOT, 'public/assets/cars')
-CARS = ['aurelle', 'hadrian', 'lancet', 'basalto']
+CARS = ['aurelle', 'hadrian', 'lancet', 'basalto', 'selkie', 'shrike']
 LODQ = {0: 1.0, 1: .34, 2: .12}
 MOVING = ('hub', 'spin', 'blades', 'armA', 'armB', 'wing', 'flap', 'petal', 'head', 'brakeflap', 'cover')
 SEETHRU = {M['glass'], M['lens']}
@@ -99,7 +99,7 @@ def process(car, lod, fast, bones):
         print(f'  cull {n0} -> {sum(m.ntris for _, m, _ in allm)}  {time.time() - t:.1f}s')
     # occluders for AO: everything at rest, minus glass
     # (drift flaps left out: the pockets they cover get to be seen)
-    full = join([m.select(~np.isin(m.mat, list(SEETHRU))) for b, m, _ in allm if not b.startswith('flap')]).bvh()
+    full = join([m.select(~np.isin(m.mat, list(SEETHRU))) for b, m, _ in allm if not b.startswith(('flap', 'cover'))]).bvh()
     wheel_trees = {}
     rays = 14 if fast else (72 if lod == 0 else 48)
     P, N, U, C, A, BI, I = [], [], [], [], [], [], []
@@ -126,7 +126,7 @@ def process(car, lod, fast, bones):
             ao = bake_ao(p[f2], n[f2], wheel_trees[tag], rays, .25, 0) * .92
         else:
             ao = bake_ao(p[f2], n[f2], full, rays, 1.0 if not b.startswith('head') else .3, .35)
-            if b.startswith('flap'):
+            if b.startswith(('flap', 'cover')):
                 ao = np.maximum(ao, .55)
         ao = ao[i2.ravel()]
         if not b.startswith(('spin', 'blades')):
@@ -177,6 +177,7 @@ def main():
             t = time.time()
             bpy.ops.wm.read_factory_settings(use_empty=True)
             K.set_quality(LODQ[lod])
+            K.FALLBACK = False
             mod = importlib.import_module(id)
             car = mod.build()
             if lod == lods[0]:

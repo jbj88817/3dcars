@@ -136,16 +136,19 @@ def wheel(r=.36, w=.34, ri=None, style='slick', pitches=44, rim='blade', dish=.0
             bl.append(join(b, b2).rot('x', a))
         spin.append(bl)
         # spokes: short swept blades that stop before the centre, so the wheel still reads as hubless
-        nb = {'blade': 9, 'claw': 5, 'mono': 12, 'block': 6}.get(rim, 0)
-        rin = {'blade': .60, 'claw': .52, 'mono': .74, 'block': .62}.get(rim, 1) * rb
+        nb = {'blade': 9, 'claw': 5, 'mono': 12, 'block': 6, 'turbine': 15, 'fork': 10}.get(rim, 0)
+        rin = {'blade': .60, 'claw': .52, 'mono': .74, 'block': .62, 'turbine': .40, 'fork': .56}.get(rim, 1) * rb
         for i in range(nb):
             a = 360 / nb * i
             path = [(h - .030, 0, rb + .004), (h - .038, .016, (rb + rin) / 2 + .01), (h - .062, .055 if rim != 'block' else .0, rin)]
-            wd = {'blade': .017, 'claw': .030, 'mono': .010, 'block': .036}[rim]
-            s = sweep(catmull(path, 3), ellipse(wd, .008, 6, 3), up=(1, 0, 0), scale=np.linspace(1.15, .35, 7), mat=M['steel'] if rim in ('mono',) else M['dark'])
+            if rim == 'fork':          # pairs that lean towards each other
+                a = 72 * (i // 2) + (11 if i % 2 else -11)
+                path = [(h - .026, 0, rb + .004), (h - .040, -.004 if i % 2 else .004, (rb + rin) / 2), (h - .070, -.022 if i % 2 else .022, rin)]
+            wd = {'blade': .017, 'claw': .030, 'mono': .010, 'block': .036, 'turbine': .026, 'fork': .013}[rim]
+            s = sweep(catmull(path, 3), ellipse(wd, .008, 6, 3), up=(1, 0, 0), scale=np.linspace(1.15, .35, 7), mat=M['steel'] if rim in ('mono',) else M['gold'] if rim == 'fork' else M['dark'])
             spin.append(s.rot('x', a))
     elif mid():
-        nb = {'blade': 9, 'claw': 5, 'mono': 12, 'block': 6}.get(rim, 0)
+        nb = {'blade': 9, 'claw': 5, 'mono': 12, 'block': 6, 'turbine': 11, 'fork': 5}.get(rim, 0)
         for i in range(nb):
             p = Mesh([(h - .03, -.016, rb + .005), (h - .03, .016, rb + .005), (h - .06, .055, rb * .62)], [0, 1, 2], [3], mat=M['dark'])
             q = p.copy().flip()

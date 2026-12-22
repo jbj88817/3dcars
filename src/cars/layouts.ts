@@ -23,4 +23,16 @@ export const layouts: Record<string, DecalLayout> = {
     side: [{ z: 0.02, y: 0.735, size: 0.22 }],
     sideText: [{ z: -0.42, y: 0.51, size: 0.055, s: 0 }, { z: 0.32, y: 0.51, size: 0.055, s: 2 }, { z: 1.36, y: 1.045, size: 0.055, s: 1 }],
   },
+  selkie: {
+    top: [{ x: 0, z: -2.16, size: 0.17, dir: -1 }],
+    side: [{ z: 0.36, y: 0.43, size: 0.19 }],
+    sideText: [{ z: 1.86, y: 0.50, size: 0.050, s: 0 }, { z: -0.72, y: 0.335, size: 0.045, s: 2 }],
+    sideFrom: 0.5,
+  },
+  shrike: {
+    side: [{ z: 1.86, y: 1.36, size: 0.27 }, { z: -0.10, y: 0.63, size: 0.13 }],
+    topText: [{ x: 0, z: 1.80, size: 0.075, s: 0 }],
+    sideText: [{ z: 0.70, y: 0.56, size: 0.050, s: 1 }, { z: 1.94, y: 1.10, size: 0.055, s: 2 }],
+    sideFrom: 0.4,
+  },
 };

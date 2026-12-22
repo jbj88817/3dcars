@@ -1,7 +1,7 @@
 // raw buffers from build.py → GLB with EXT_meshopt_compression. Usage: node pack.mjs <tmp/base> <out.glb>
 import fs from 'node:fs';
-import { MeshoptEncoder } from 'meshoptimizer';
-await MeshoptEncoder.ready;
+import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
+await MeshoptEncoder.ready; await MeshoptSimplifier.ready;
 const [, , base, out] = process.argv;
 const man = JSON.parse(fs.readFileSync(base + '.json', 'utf8'));
 const raw = fs.readFileSync(base + '.bin');
@@ -21,10 +21,32 @@ function bv(enc, count, stride, mode, filter) {
 const acc = (a) => accessors.push(a) - 1;
 const permute = (src, n, map, count) => { const o = new src.constructor(count * n); for (let i = 0; i < map.length; i++) { const d = map[i]; if (d === 0xffffffff) continue; for (let k = 0; k < n; k++) o[d * n + k] = src[i * n + k]; } return o; };
 const bytes = (a) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+/** Triangle budgets per LOD. The modeller already builds coarser parts; this takes out what the eye will not miss. */
+const BUDGET = [108000, 25000, 5200];
+/** All classes are simplified as one mesh, so paint and trim keep meeting along their shared edges. Returns indices per class. */
+function simplify(L, li) {
+  const total = L.reduce((a, p) => a + p.ni, 0), want = BUDGET[li] * 3; const own = L.map((p) => new Uint32Array(view(Uint32Array, p.idx, p.ni)));
+  if (total <= want) return own;
+  const nv = L.reduce((a, p) => a + p.nv, 0), idx = new Uint32Array(total), pos = new Float32Array(nv * 3), at = new Float32Array(nv * 5), cls = new Uint8Array(nv), base = []; let v = 0, t = 0;
+  L.forEach((p, k) => {
+    base.push(v); own[k].forEach((q) => { idx[t++] = q + v; }); pos.set(view(Float32Array, p.pos, p.nv * 3), v * 3);
+    const n = view(Float32Array, p.nor, p.nv * 3), c = view(Uint8Array, p.col, p.nv * 4), m = view(Uint8Array, p.mat, p.nv * 4);
+    for (let i = 0; i < p.nv; i++) { const o = (v + i) * 5; at[o] = n[i * 3]; at[o + 1] = n[i * 3 + 1]; at[o + 2] = n[i * 3 + 2]; at[o + 3] = c[i * 4 + 3] / 255; at[o + 4] = m[i * 4 + 2] ? 1 : 0; cls[v + i] = k; }
+    v += p.nv;
+  });
+  let out = idx, err = 0;
+  for (const [e, flags] of [[li ? 0.004 : 0.0008, []], [li ? 0.02 : 0.003, []], [0.05, ['Prune']], [0.15, ['Prune', 'Permissive']]]) {
+    [out, err] = MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, at, 5, li ? [0.35, 0.35, 0.35, 0.25, 0] : [0.8, 0.8, 0.8, 0.5, 0], null, want, e, flags);
+    if (out.length <= want * 1.02) break;
+  }
+  const parts = L.map(() => []); for (let i = 0; i < out.length; i += 3) { const k = cls[out[i]]; parts[k].push(out[i] - base[k], out[i + 1] - base[k], out[i + 2] - base[k]); }
+  console.log(`  lod${li}: ${total / 3} -> ${out.length / 3} tris, error ${(err * 100).toFixed(2)}%`);
+  return parts.map((a) => new Uint32Array(a));
+}
 man.lods.forEach((L, li) => {
-  const prims = [];
-  for (const p of L) {
-    const idx = view(Uint32Array, p.idx, p.ni);
+  const prims = [], cut = simplify(L, li);
+  for (const [pi, p] of L.entries()) {
+    const idx = cut[pi]; if (!idx.length) continue;
     const [remap, nv] = MeshoptEncoder.reorderMesh(idx, true, false);
     const pos = permute(view(Float32Array, p.pos, p.nv * 3), 3, remap, nv);
     const nor3 = permute(view(Float32Array, p.nor, p.nv * 3), 3, remap, nv);

@@ -57,7 +57,7 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
   const armRest = rigs.map((r) => new THREE.Vector3(r.m.arm[0], r.m.arm[2], -r.m.arm[1]));
   const armDir = rigs.map((r, i) => new THREE.Vector3(r.rest.x - r.m.side * r.m.w * 0.5, r.rest.y, r.rest.z).sub(armRest[i]).normalize());
   const petals = meta.nozzles.map((n) => ({ b: bones[n.bone], z: n.p3[2] }));
-  const { wing, flapL, flapR, head } = bones;
+  const { wing, flapL, flapR, head, coverL, coverR } = bones;
   const wingRest = wing ? wing.position.y : 0;
 
   const anchors: CarVisual['anchors'] = { wheels: [V(), V(), V(), V()], exhausts: meta.nozzles.map(V), tail: [V(), V()] };
@@ -71,7 +71,7 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
 
   function paintDecals(res: number) {
     decals?.dispose(); decals = makeDecals(cur, layouts[spec.id] ?? {}, res);
-    u.uDecals.value = decals; u.uDecalFit.value.set(DECAL_FIT[0], DECAL_FIT[1], DECAL_FIT[2], 1);
+    u.uDecals.value = decals; u.uDecalFit.value.set(DECAL_FIT[0], DECAL_FIT[1], DECAL_FIT[2], 1 + (layouts[spec.id]?.sideFrom ?? 0.04));
   }
   function setLivery(l: Livery) { cur = l; applyLivery(u, l); paintDecals(decalRes); }
   setLivery(livery);
@@ -140,6 +140,8 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
       local.wheels[i].set(xo, 0, r.rest.z);
       pu.uRotor.value[i].set(xo, r.rest.z, w.r, lock * 0.9 * lamp);
     }
+    // spats over the rear wheels swing out of the way first and stay up as winglets
+    if (coverL && coverR && meta.cover) { const a = THREE.MathUtils.degToRad(meta.cover.open) * latch(span(g, 0, 0.42)) * (g > 0.001 ? 1 : 0) + g * lean * 0.05; coverR.rotation.z = a; coverL.rotation.z = -a; }
     root.updateMatrixWorld(true);
 
     // ── light ──

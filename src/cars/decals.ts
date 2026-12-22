@@ -24,6 +24,8 @@ export interface DecalLayout {
   /** Race numbers seen from above: size = digit height, dir 1 reads from behind, -1 from the front. */
   top?: { x: number; z: number; size: number; dir?: 1 | -1 }[];
   side?: { z: number; y: number; size: number }[];
+  /** Side graphics start this far from the centre line (metres), so an inner hull stays clean. */
+  sideFrom?: number;
   topText?: { x: number; z: number; size: number; dir?: 1 | -1 | 90 | -90; s: 0 | 1 | 2 }[];
   sideText?: { z: number; y: number; size: number; s: 0 | 1 | 2; slant?: number }[];
 }

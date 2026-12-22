@@ -9,6 +9,8 @@ export interface WheelMeta { tag: string; p: P3; r: number; w: number; arm: P3; 
 export interface CarMeta {
   size: P3; wheels: WheelMeta[]; nozzles: { p: P3; p3: P3; r: number; bone: string }[]; tail: [P3, P3]; head: [P3, P3];
   wing: { brake: number; boost: number; rise?: number }; flap: { drift: number }; gravLift: number;
+  /** Spats over the rear wheels (bones coverL / coverR): degrees they swing up in grav-lock. */
+  cover?: { open: number };
 }
 export interface CarModel { bones: { name: string; p: P3 }[]; meta: CarMeta; /** [lod][paint, tech, glass] */ lods: (THREE.BufferGeometry | null)[][] }
 

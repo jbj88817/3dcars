@@ -64,8 +64,6 @@ def sheet(mesh, path, views=('r34', 'side', 'chase', 'f34'), mode='paint', paint
     sc = bpy.context.scene
     ob = to_blender(mesh, 'car')
     me = ob.data
-    n = np.zeros((len(me.loops), 3), np.float32)
-    me.attributes['N0'].data.foreach_get('vector', n.ravel())
     n = mesh.n.astype(np.float32)
     me.polygons.foreach_set('use_smooth', np.ones(len(me.polygons), bool))
     me.normals_split_custom_set([tuple(x) for x in n])
@@ -115,7 +113,7 @@ def sheet(mesh, path, views=('r34', 'side', 'chase', 'f34'), mode='paint', paint
         cam.location = tgt + dirv * d
         cam.rotation_euler = (-dirv).to_track_quat('-Z', 'Y').to_euler()
         cam.data.angle = math.radians(fov)
-        fp = '/tmp/_tile.png'
+        fp = f'/tmp/_tile_{os.getpid()}_{len(tiles)}.png'
         sc.render.filepath = fp
         bpy.ops.render.render(write_still=True)
         im = bpy.data.images.load(fp, check_existing=False)
