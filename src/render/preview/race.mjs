@@ -4,6 +4,10 @@
  *   node src/render/preview/race.mjs [--tracks meridian,shinkai,perihelion,boreal] [--laps 1] [--q high] [--size 1920x1080] [--slow 25] [--params "mode=versus"]
  * Counts shader links and compiles after the start, and lists every frame longer than --slow ms with what the main thread did in it.
  * `js` = time inside the frame callback; a slow frame with a short `js` and no GL call waited for the GPU (often another program's work).
+ *
+ * `--repeat 4` answers the same question on a busy machine: the race runs frame by frame with fixed steps and fixed random numbers, each time in a fresh
+ * page, and every frame waits for the GPU. Other programs disturb other frames each time, a hitch of ours comes back at the same frame. So the time of a
+ * frame is the fastest of its repeats. `same` says whether the repeats really were the same race. `standsOut` = the largest step above its neighbours.
  */
 import { createServer as net } from 'node:net';
 import { resolve } from 'node:path';
@@ -14,7 +18,33 @@ const port = await new Promise((ok) => { const s = net(); s.listen(0, '127.0.0.1
 const server = await createServer({ root: ROOT, logLevel: 'error', server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null, open: false } }); await server.listen();
 const [W, H] = (A.size ?? '1920x1080').split('x').map(Number), slow = +(A.slow ?? 25), q = A.q ?? 'high'; let bad = 0;
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
+const stepped = async (track, n) => {
+  const runs = [], u = new URLSearchParams({ track, mode: 'single', skip: '1', demo: '1', mute: '1', q, seed: '3', auto: '1', freeze: '1', laps: A.laps ?? '1', ...Object.fromEntries(new URLSearchParams(A.params ?? '')) });
+  for (let i = 0; i < n; i++) {
+    const p = await b.newPage({ viewport: { width: W, height: H } }); p.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
+    await p.addInitScript(() => { let a = 12345; Math.random = () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; const G = WebGL2RenderingContext.prototype; window.__made = 0; for (const n of ['linkProgram', 'compileShader']) { const f = G[n]; G[n] = function (x) { window.__made++; return f.call(this, x); }; } });
+    await p.goto(`http://127.0.0.1:${port}/?${u}`); await p.waitForFunction('window.__ag?.ready', null, { timeout: 120000 });
+    runs.push(await p.evaluate(async (max) => {
+      const A = window.__ag, a = A.app, e = A.engine, race = a.race, gl = e.renderer.getContext(), px = new Uint8Array(4), tick = a.tick.bind(a), items = ['missile', 'mine', 'emp', 'aegis', 'comet', 'surge3', 'surge'], ms = [], js = [], used = {}; let k = 0, next = 0, after = 0, vis = 0;
+      a.tick = () => {}; e.dynamicScale = false; a.adapt = () => {}; await new Promise((ok) => setTimeout(ok, 500)); window.__made = 0;
+      for (const c of race.cars) { let v = false; Object.defineProperty(c.input, 'item', { configurable: true, get: () => v || !!c.__go, set: (x) => { v = x; if (!x) c.__go = false; } }); }
+      (race.bus ?? a.bus)?.on?.('itemUse', (x) => { used[x.item] = (used[x.item] ?? 0) + 1; }); const me = race.cars[race.playerIndex];
+      for (let i = 0; i < max * 60 && after < 240; i++) {
+        if (race.time > next) { next = race.time + 0.45; const near = race.cars.filter((c) => !c.finished).sort((x, y) => Math.abs(x.progress - me.progress) - Math.abs(y.progress - me.progress)), c = near[k % 4] ?? me; c.item = items[k % items.length]; c.itemCount = c.item === 'surge3' ? 3 : 1; c.itemRoll = 0; c.__go = true; k++; }
+        const t = performance.now(); tick(1 / 60, 1 / 60); const c = performance.now(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); ms.push(performance.now() - t); js.push(c - t);
+        if (me.finished) after++; vis = (vis * 31 + Math.round(me.s * 100)) % 1e9; if (i % 30 === 29) await new Promise((ok) => setTimeout(ok, 0));
+      }
+      return { ms, js, used, made: window.__made, end: vis, at: Math.round(race.time), finished: me.finished };
+    }, +(A.max ?? 240))); await p.close();
+  }
+  const m = Math.min(...runs.map((r) => r.ms.length)), best = (key) => Array.from({ length: m }, (_, i) => Math.min(...runs.map((r) => r[key][i]))).slice(3), f = (x) => +x.toFixed(1), stat = (v) => { const o = [...v].sort((x, y) => x - y); return { p50: f(o[o.length >> 1]), p99: f(o[Math.floor(o.length * 0.99)]), max: f(o[o.length - 1]) }; };
+  /** Largest step above the middle of the 60 frames around: a hitch sticks out, a steady load by other programs does not. */
+  const peak = (v) => { let k = 0, at = 0; for (let i = 0; i < v.length; i++) { const w = v.slice(Math.max(0, i - 30), i + 30).sort((x, y) => x - y), d = v[i] - w[w.length >> 1]; if (d > k) { k = d; at = i + 3; } } return { ms: f(k), frame: at }; };
+  const ms = best('ms'), over = ms.map((v, i) => [i + 3, f(v)]).filter((x) => x[1] > slow), links = Math.max(...runs.map((r) => r.made)); if (over.length || links) bad++;
+  console.log(track, JSON.stringify({ frames: m, repeats: n, same: new Set(runs.map((r) => r.end)).size === 1, finished: runs[0].finished, linksAndCompiles: links, frameMs: stat(ms), jsMs: stat(best('js')), standsOut: peak(ms), [`over${slow}ms`]: over.length, first: over.slice(0, 6), used: runs[0].used }));
+};
 for (const track of (A.tracks ?? 'meridian,shinkai,perihelion,boreal').split(',')) {
+  if (A.repeat) { await stepped(track, +A.repeat); continue; }
   const p = await b.newPage({ viewport: { width: W, height: H } }); p.on('pageerror', (e) => console.log('PAGE ERROR', e.message)); p.on('console', (m) => { if (m.type() === 'error') console.log('console.error', m.text().slice(0, 300)); });
   await p.addInitScript(() => {
     const G = WebGL2RenderingContext.prototype, ev = window.__ev = [], src = new Map();
