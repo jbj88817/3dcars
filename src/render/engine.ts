@@ -27,7 +27,7 @@ interface Tier {
   mb: number; bloomMips: number; probe: [size: number, samples: number, facesPerFrame: number]; lens: boolean; dofTaps: number;
 }
 const TIERS: Record<Quality, Tier> = {
-  low: { scale: 0.75, minScale: 0.5, maxPixels: 1.3e6, msaa: 0, taa: false, ao: null, ssr: null, shafts: false, mb: 0, bloomMips: 5, probe: [128, 24, 0.5], lens: false, dofTaps: 24 },
+  low: { scale: 0.75, minScale: 0.55, maxPixels: 1.3e6, msaa: 0, taa: true, ao: null, ssr: null, shafts: false, mb: 0, bloomMips: 5, probe: [128, 24, 0.5], lens: false, dofTaps: 24 },
   medium: { scale: 1, minScale: 0.6, maxPixels: 2.1e6, msaa: 0, taa: true, ao: [1, 3], ssr: [20, 5], shafts: true, mb: 5, bloomMips: 6, probe: [128, 32, 1], lens: true, dofTaps: 36 },
   high: { scale: 1, minScale: 0.66, maxPixels: 3.8e6, msaa: 4, taa: true, ao: [2, 3], ssr: [28, 7], shafts: true, mb: 7, bloomMips: 7, probe: [256, 40, 2], lens: true, dofTaps: 48 },
   ultra: { scale: 1, minScale: 0.75, maxPixels: 8.4e6, msaa: 4, taa: true, ao: [3, 4], ssr: [44, 9], shafts: true, mb: 9, bloomMips: 7, probe: [256, 64, 3], lens: true, dofTaps: 72 },
@@ -306,7 +306,7 @@ export class Engine implements RenderEngine {
       uLift: { value: new THREE.Vector3() }, uGamma: { value: new THREE.Vector3(1, 1, 1) }, uGain: { value: new THREE.Vector3(1, 1, 1) }, uShadowTint: { value: new THREE.Vector3() }, uHighTint: { value: new THREE.Vector3() }, uTone: v4(),
       uFlash: v4(), uFade: { value: 1 }, uFilter: { value: 0 },
     });
-    f('present', PRESENT, { tSrc: tex(), uG: v4() }, { USE_FXAA: t.taa ? 0 : 1 });
+    f('present', PRESENT, { tSrc: tex(), uG: v4() }, { USE_FXAA: t.msaa ? 0 : 1 });
     f('blit', 'varying vec2 vUv; uniform sampler2D tSrc; uniform vec4 uK; void main() { gl_FragColor = vec4(abs(textureLod(tSrc, vUv, 0.0).rgb) * uK.rgb + (uK.a > 0.0 ? textureLod(tSrc, vUv, 0.0).aaa * uK.a : vec3(0.0)), 1.0); }', { tSrc: tex(), uK: { value: new THREE.Vector4(1, 1, 1, 0) } });
     void FS_VERT;
   }
@@ -648,7 +648,7 @@ export class Engine implements RenderEngine {
     u.uFilter.value = fx.filter ? FILTERS.indexOf(fx.filter as never) + 1 : 0;
     P.draw(m.grade, this.rtLdr);
     if (this.debug) return this.drawDebug();
-    m.present.uniforms.tSrc.value = this.rtLdr.texture; (m.present.uniforms.uG.value as THREE.Vector4).set(v[LK.grain], t.taa ? 0.115 : 0.05, 0, 0);
+    m.present.uniforms.tSrc.value = this.rtLdr.texture; (m.present.uniforms.uG.value as THREE.Vector4).set(v[LK.grain], !t.taa ? 0.05 : this.rw < this.canvas.width * 0.9 ? 0.16 : 0.115, 0, 0);
     P.draw(m.present, null);
   }
 
