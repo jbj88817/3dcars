@@ -100,10 +100,10 @@ def big(h):
 
 def loose(i, h=.62):
     g = np.random.default_rng(40 + i); ax = np.array([[10, 7.4, 8.2], [10, 5.2, 6.4], [9, 8.4, 10]][i]); n = np.ceil(ax * 2.7 / h).astype(int); org = -n * h / 2; P = np.stack(np.meshgrid(*[np.arange(k) * h for k in n], indexing='ij'), -1).astype('f4') + org.astype('f4') + 1e-4
-    W = P + np.stack([noise(P + 50 * i, 1 / 8, j) for j in (21, 22, 23)], -1) * 2.0; D = (np.linalg.norm(W / ax, axis=-1) - 1) * ax.min() + noise(P + 9 * i, 1 / 3.4, 24) * .8 + np.abs(noise(P, 1 / 1.7, 25)) * .35
-    for j in range(5): d = g.normal(size=3); d /= np.linalg.norm(d); D = smax(D, d @ (0, 0, 0) + (P @ d) - ax.min() * g.uniform(.78, 1.05), .5)            # broken faces
+    W = P + np.stack([noise(P + 50 * i, 1 / 8, j) for j in (21, 22, 23)], -1) * 2.0; D = (np.linalg.norm(W / ax, axis=-1) - 1) * ax.min() + noise(P + 9 * i, 1 / 3.4, 24) * .9 + np.abs(noise(P, 1 / 1.7, 25)) * .5
+    for j in range(16): d = g.normal(size=3); d /= np.linalg.norm(d); D = smax(D, d @ (0, 0, 0) + (P @ d) - np.linalg.norm(d * ax) * g.uniform(.66, .98), .25)            # broken faces
     for j in range(7): d = g.normal(size=3); d /= np.linalg.norm(d); rr = g.uniform(1.2, 3.4); D = smax(D, rr - np.linalg.norm(P - d * ax * 1.02, axis=-1), .5)
-    V, N, T = nets(D.astype('f4'), org, h); return write(f'loose_{i}', V, N, T, occlusion(D, org, h, V, N, (.6, 1.5, 3)), np.full(len(V), .5), [[.35, .12], [.05, .6]])
+    V, N, T = nets(D.astype('f4'), org, h); return write(f'loose_{i}', V, N, T, occlusion(D, org, h, V, N, (.6, 1.5, 3)), np.full(len(V), .5), [[.35, .10], [.05, .6]])
 
 
 if __name__ == '__main__':

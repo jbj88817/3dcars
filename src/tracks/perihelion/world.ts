@@ -120,7 +120,7 @@ export function compose(track: TrackRuntime, yard: Yard, fleet: Yard, rocks: Yar
     if (k8 % 3 === 0 && a.wall > w + 2) road('lamp', a.s, a.side * (w + 1.6), -0.4, a.side > 0 ? 0 : 180);
   }
   under(S('rockA', 14), S('rockB', 30)); gates([S('rockA', 34), S('rockB', 24)]); board(S('rockA', 6), 1, 8, 9, 18);
-  { const c = V(-116, 118, -296), n = Math.floor(150 * density); for (let i = 0; i < n; i++) { const d = V(R() - 0.5, (R() - 0.5) * 0.5, R() - 0.5).normalize().multiplyScalar(rr(230, 520)).add(c), k = Math.pow(R(), 4) * 3.5 + 0.12, m = free(d.x, d.y, d.z, R() * 360, R() * 360, 0, k); if (clear(rocks, 'loose_0', m, 8)) rocks.put(`loose_${i % 3}`, m, { seed: R() * 0.4, lod: 40 + k * 60, shadow: k > 0.4 }); } }
+  { const c = V(-116, 118, -296), n = Math.floor(150 * density); for (let i = 0; i < n; i++) { const d = V(R() - 0.5, (R() - 0.5) * 0.5, R() - 0.5).normalize().multiplyScalar(rr(230, 520)).add(c), k = d.y > 200 ? 0.1 + 0.35 * R() : Math.pow(R(), 4) * 2.6 + 0.12, m = free(d.x, d.y, d.z, R() * 360, R() * 360, 0, k); if (clear(rocks, 'loose_0', m, 8)) rocks.put(`loose_${i % 3}`, m, { seed: R() * 0.4, lod: 40 + k * 60, shadow: k > 0.4 }); } }
 
   // ───────────── 9. between the sails ─────────────
   const lip = pos(S('sail.lip')), sh = 88, sx = lip.x + 60, sails = { left: free(sx + 40, lip.y + 62, lip.z - 208, sh - 16), right: free(sx + 40, lip.y + 62, lip.z + 208, sh + 16) };
