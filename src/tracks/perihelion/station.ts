@@ -101,11 +101,11 @@ float sRough = 0.92, sMetal = 0.0, sAO = vCol4.r; vec3 sEm = vec3(0.0);
   vec3 n = normalize(N + vec3(0.0, a.y, a.x) * w.x + vec3(b.x, 0.0, b.y) * w.y + vec3(c.x, c.y, 0.0) * w.z);
   { float cut = vCol4.b * step(0.55, vCol4.b) / (1.0 + dist * 0.03), g = P.y * 5.2 + 0.6 * tone; n = normalize(n + vec3(0.0, cos(g) * 0.42 * cut * (1.0 - abs(N.y)), 0.0)); } // drill rows on the quarry faces
   periN = normalize(mat3(viewMatrix) * (vObjM * n));
-  vec3 base = mix(vec3(0.165, 0.140, 0.125), vec3(0.36, 0.31, 0.265), clamp(tone * 1.3 - 0.15, 0.0, 1.0)) * (0.62 + 0.76 * fine);
-  float strata = sin(P.y * 0.55 + tone * 9.0 + P.x * 0.03) * 0.5 + 0.5; base *= 0.82 + 0.3 * strata; base = mix(base, vec3(0.30, 0.115, 0.055), smoothstep(0.62, 0.92, strata) * 0.35);
-  float vein = smoothstep(0.035, 0.0, abs(tone - 0.50 + 0.02 * sin(P.y * 0.2))) * smoothstep(0.52, 0.60, fine) * vCol4.b; // native metal, only where people dig
+  vec3 base = mix(vec3(0.120, 0.108, 0.102), vec3(0.315, 0.285, 0.258), clamp(tone * 1.3 - 0.15, 0.0, 1.0)) * (0.62 + 0.76 * fine);
+  float strata = sin(P.y * 0.55 + tone * 9.0 + P.x * 0.03) * 0.5 + 0.5; base *= 0.82 + 0.3 * strata; base = mix(base, vec3(0.30, 0.115, 0.055), smoothstep(0.66, 0.94, strata) * 0.22);
+  float vein = smoothstep(0.045, 0.0, abs(tone - 0.50 + 0.03 * sin(P.y * 0.2 + P.x * 0.07))) * smoothstep(0.50, 0.58, fine) * vCol4.b; // native metal, only where people dig
   diffuseColor.rgb = mix(base, vec3(1.0, 0.66, 0.28), vein) * mix(0.55, 1.0, sAO); sMetal = vein; sRough = mix(0.94, 0.34, vein);
-  float lamp = vCol4.a * vCol4.a * 6.0; sEm = (mix(base, vec3(1.0, 0.66, 0.28) * 0.6, vein)) * mix(vec3(1.0, 0.36, 0.10), vec3(1.0, 0.80, 0.52), clamp(lamp * 0.7, 0.0, 1.0)) * lamp * (0.45 + 0.55 * clamp(dot(n, N) * 3.0 - 2.0, 0.0, 1.0)) * sAO;
+  float lamp = vCol4.a * vCol4.a * 4.2; sEm = (mix(base, vec3(1.0, 0.66, 0.28) * 0.6, vein)) * mix(vec3(1.0, 0.36, 0.10), vec3(1.0, 0.80, 0.52), clamp(lamp * 0.7, 0.0, 1.0)) * lamp * (0.45 + 0.55 * clamp(dot(n, N) * 3.0 - 2.0, 0.0, 1.0)) * sAO;
 }
 `;
 

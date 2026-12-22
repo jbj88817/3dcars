@@ -36,7 +36,7 @@ async function build(ctx: EnvContext): Promise<TrackEnvironment> {
   const glass = makeGlazing(kit.get('ring_glass')!.near, ctx.shared), roofs = [world.ringA, world.ringB].map((k, i) => { const o = new THREE.Mesh(glass.geo, glass.mat); o.matrixAutoUpdate = false; o.matrix.copy(k); o.layers.set(1); o.renderOrder = 2 + i; group.add(o); return o; });
   const ships = world.lanes.reduce((a, l) => a + l.ids.length, 0), plumes = makePlumes(ships), sparks = makeSparks(world.sparks, low ? 18 : 46), glitter = makeGlitter(low ? 260 : 900); group.add(plumes.mesh, sparks, glitter.mesh);
   { let k = 0; const d = new THREE.Vector3(); for (const l of world.lanes) { d.subVectors(l.a, l.b).normalize(); for (let i = 0; i < l.ids.length; i++) plumes.dir.setXYZW(k++, d.x, d.y, d.z, 26 * l.plume); } }
-  const S = (n: string) => ctx.track.nodeToS(marks[n]), belt = [S('hardBx') - 60, S('rockA') + 40];
+  const S = (n: string) => ctx.track.nodeToS(marks[n]), belt = [S('hardBx') - 60, S('rockA') + 40], cut = { rockA: S('rockA') + 30, rockB: S('rockB') - 10, tubeA: S('tubeB') - 30, tubeB: S('tubeC') + 20 };
   const all = [st.main, st.light, fl.main, fl.light, ro.main, ro.light], eye = new THREE.Vector3(), m = new THREE.Matrix4(), rot = new THREE.Matrix4(), p = new THREE.Vector3();
   const animate = (t: number) => {
     let k4 = 0;
@@ -47,6 +47,9 @@ async function build(ctx: EnvContext): Promise<TrackEnvironment> {
   animate(0);
   return {
     group, sky: sky.mesh, look, road,
+    lookAt(s, out) { // eyes open up a little inside the rock and the spindle
+      const k = (a: number, b: number) => Math.max(0, Math.min(1, (s - a) / 60, (b - s) / 60)), cave = k(cut.rockA, cut.rockB), tube = k(cut.tubeA, cut.tubeB); out.exposure = look.exposure * (1 + 0.22 * cave + 0.14 * tube); out.hemiIntensity = look.hemiIntensity * (1 + 0.25 * cave); return out;
+    },
     update(_dt, t, camera, race) {
       time.value = t; const s = race.cars[race.playerIndex]?.s ?? 0, w = s > belt[0] && s < belt[1] ? 1 : 0.22; glitter.amount.value += (w - glitter.amount.value) * 0.03;
       eye.setFromMatrixPosition(camera.matrixWorld); animate(t); for (const b of all) b.update(eye); },

@@ -34,7 +34,7 @@ export function compose(track: TrackRuntime, yard: Yard, fleet: Yard, rocks: Yar
 
   // ───────────── reusable phrases ─────────────
   /** Skeleton under a stretch of solid road. */
-  const under = (a: number, b: number) => span(a, b, 24, (s, i) => { road('truss_bay', s, 0, -7.6, 0, 1, { shadow: true }); if (i % 9 === 4) tryPut('tanks', onRoad(track, s, 0, -30, 90, 0.8), 6); });
+  const under = (a: number, b: number) => span(a, b, 24, (s, i) => { road('truss_bay', s, 0, -9.4, 0, 1, { shadow: true }); if (i % 9 === 4) tryPut('tanks', onRoad(track, s, 0, -30, 90, 0.8), 6); });
   const lamps = (a: number, b: number, step: number, side = 0) => span(a, b, step, (s, i) => { const w = hw(s) + 1.5; if (side >= 0) road('lamp', s, w, -0.4); if (side <= 0) road('lamp', s + (side ? 0 : step / 2 * (i % 2)), -w, -0.4, 180); });
   const gates = (list: number[], n = 'frame_gate') => list.forEach((s) => road(n, s, 0, 0));
   const board = (s: number, side: number, pic: number, out = 9, yaw = 16, h = 0, k = 1) => road('board', s, side * (hw(s) + out * k), h, side * yaw, k, { pic }, true);
@@ -54,7 +54,7 @@ export function compose(track: TrackRuntime, yard: Yard, fleet: Yard, rocks: Yar
   /** Buildings along the road: their feet are far below, so the road runs between facades like a street in the air. */
   const town = (a: number, b: number, side: number, gap: number, seed: number, tall = 0.35, rise = 0) => { const r = mulberry(seed); let s = a; const end = b < a ? b + L : b; while (s < end) { const t = r(), n = t < tall ? 'tower' : t < 0.7 ? 'block_a' : 'block_b', len = n === 'tower' ? 44 : n === 'block_a' ? 50 : 64, p = track.wrap(s + len / 2), out = hw(p) + gap + r() * 16 + (n === 'tower' ? 26 : 19); tryPut(n, onRoad(track, p, side * out, (n === 'tower' ? -52 - r() * 36 : -24 - r() * 18) + rise, side * (90 + (r() - 0.5) * 8), 1, true), 7, { seed: r() }); s += len + r() * 26; } };
   /** Markers on the outside of every real corner. */
-  span(0, L - 1, 22, (s) => { track.frameAt(s, f); const k = f.kappa, w = f.width / 2; if (Math.abs(k) < 1 / 175 || Math.abs(f.curl) > 0.004 || f.u.y < 0.8) return; const si = k > 0 ? -1 : 1; const m = onRoad(track, s, si * (w + 2.6), 1.7, si * 20); if (k < 0) m.multiply(new THREE.Matrix4().makeRotationZ(Math.PI)); yard.put('chevron', m, { shadow: false }); });
+  span(0, L - 1, 22, (s) => { track.frameAt(s, f); const k = f.kappa, w = f.width / 2; if (Math.abs(k) < 1 / 175 || Math.abs(f.curl) > 0.004 || f.u.y < 0.8) return; const si = k > 0 ? -1 : 1; const m = onRoad(track, s, si * (w + 3.4), 1.7, si * 20); if (k < 0) m.multiply(new THREE.Matrix4().makeRotationZ(Math.PI)); yard.put('chevron', m, { shadow: false }); });
 
   // ───────────── 1. launch deck ─────────────
   const st = S('start'); road('start_gate', st, 0, 0, 0, 1, { lod: 1e5 });
@@ -97,7 +97,7 @@ export function compose(track: TrackRuntime, yard: Yard, fleet: Yard, rocks: Yar
     for (let i = 0; i < 6; i++) { const m = along(start.clone().addScaledVector(ax, -4), start.clone()); m.multiply(new THREE.Matrix4().makeRotationZ((i * Math.PI) / 3)); if (i % 2 === 0) ids.push(fleet.put('freighter', m.clone().multiply(free(0, 118, 40, 0, 0, 0, 0.62)), { lod: 300 })); else ids.push(fleet.put('shuttle', m.clone().multiply(free(0, 111, 0, 0, 90, 0, 1.5)), { lod: 200 })); }
     spin(ids, along(start, pb), 0.055);
   }
-  span(S('tubeA', 20), S('tubeB', -30), 36, (s) => road('frame_ring', s, 0, 0.3)); span(S('tubeC', 40), S('tubeD', -10), 38, (s) => road('frame_ring', s, 0, 0.3));
+  span(S('tubeA', 20), S('tubeB', -30), 36, (s) => road('frame_ring', s, 0, -1.6, 0, 1.28)); span(S('tubeC', 40), S('tubeD', -10), 38, (s) => road('frame_ring', s, 0, -1.6, 0, 1.28));
   spine(V(-900, 40, -640), V(-1500, 60, -260), 51); spine(V(-1180, 210, -900), V(-1560, 230, -420), 52, 0.8);
 
   // ───────────── 6. hairpin yard and corkscrew ─────────────
@@ -151,7 +151,7 @@ export function compose(track: TrackRuntime, yard: Yard, fleet: Yard, rocks: Yar
 
   // ───────────── 12. the avenue ─────────────
   town(S('avenue', 20), S('lastA', 40), -1, 14, 81, 0.25, 8); town(S('avenue', 30), S('lastA', 0), 1, 18, 82, 0.2, 4); town(S('avenue', 0), S('lastA', 60), -1, 74, 86, 0.35, 30); town(S('avenue', 0), S('lastA', 20), 1, 80, 87, 0.3, 22); town(S('lastA', 20), L - 40, 1, 22, 83, 0.4, 6); town(S('lastA', 0), L - 40, 1, 84, 88, 0.4, 26); lamps(S('avenue'), S('lastB', -10), 40);
-  span(S('avenue', 90), S('lastA', -60), 118, (s, i) => { road('frame_gate', s, 0, 0); board(s + 44, i % 2 ? 1 : -1, (i * 3 + 1) % 11, 7, 14); }); aprons(S('avenue', 200), S('avenue', 440), 1); aprons(S('lastA', -230), S('lastA', -40), -1);
+  span(S('avenue', 90), S('lastA', -60), 118, (s, i) => { road('frame_gate', s, 0, 0); board(s + 44, i % 2 ? 1 : -1, (i * 3 + 1) % 11, 10, 14); }); aprons(S('avenue', 200), S('avenue', 440), 1); aprons(S('lastA', -230), S('lastA', -40), -1);
   for (const d of [230, 290]) road('stand', S('avenue', d), hw(S('avenue', d)) + 8, 0, 0, 1, { lod: 240 }); road('stand', S('lastA', -150), -(hw(S('lastA')) + 8), 0, 180);
   spine(V(1020, 170, 40), V(60, 236, 330), 84); spine(V(1100, 330, -340), V(260, 390, 60), 85, 0.8);
 
