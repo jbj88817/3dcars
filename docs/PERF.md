@@ -45,7 +45,7 @@ Calls and triangles at one place vary with the cascade and the cubemap faces dra
 | Split screen, Shinkai 0 | 6.4 ms | 1.7 | **507** | **2.82M** | 8.2 ms |
 
 Split screen draws the scene twice and runs one tier down: someone who picks `high` gets `medium` for both halves, at up to 3.15 million pixels, which is
-92 % of the full resolution at 1440p. Its calls and triangles are the sum of both halves.
+92 % of the full width and height at 1440p. Its calls and triangles are the sum of both halves.
 
 ## Other tiers, 1920x1080, heaviest place
 
@@ -65,7 +65,7 @@ A whole race in real time in which all cars use every item all the time (`race.m
 | Meridian | 0 | 4,411 frames, none over 16.8 ms | 4,275 frames, none over 16.8 ms |
 | Boreal | 0 | 5,143 frames, none over 16.8 ms | 5,101 frames, none over 16.8 ms |
 
-These are the undisturbed runs. Out of 25 or so, the others had 1 to 35 single frames of 33 ms (rarely 50 to 100), at other places every time and without a
+These are the clean runs. Out of 25 or so, the others had 1 to 35 single frames of 33 ms (rarely 50 to 100), at other places every time and without a
 shader compiled, while other work ran on the same machine: browser tests on the graphics card or simulations on all ten processor cores. The script marks slow
 frames with `others: true` in that case; since it also watches the processor, no slow frame was left unmarked. A player with a busy machine will see such frames too.
 
