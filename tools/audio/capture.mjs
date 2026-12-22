@@ -1,5 +1,5 @@
 // Drives the preview page in headless Chrome and saves what comes out of the master bus.
-// node tools/audio/capture.mjs <scenario> [...]   scenarios: race:<cue>, cue:<id>[:intensity[:sec]], car:<id>, fx, pause, lift:<cue>
+// node tools/audio/capture.mjs <scenario> [...]   scenarios: race:<cue>, cue:<id>[:intensity[:sec]], car:<id>, fx, pause, lift:<cue>, versus
 import { chromium } from 'playwright';
 import { writeFileSync, mkdirSync } from 'node:fs';
 const OUT = 'shots/audio/cap'; mkdirSync(OUT, { recursive: true });
@@ -25,6 +25,8 @@ for (const sc of process.argv.slice(2)) {
     const n = await page.evaluate(() => { const d = window.__desk; const ns = Object.keys(d.SPRITE).filter((x) => !d.SPRITE[x].loop); ns.forEach((x, i) => setTimeout(() => d.audio.debug.shots.play(x), i * 700)); return ns.length; }); await page.waitForTimeout(n * 700 + 2500);
   } else if (k === 'pause') {
     await page.evaluate(() => window.__desk.start('meridian', undefined, 2)); await page.waitForTimeout(5000); await page.evaluate(() => window.__desk.audio.setPaused(true)); await page.waitForTimeout(3000); await page.evaluate(() => window.__desk.audio.setPaused(false)); await page.waitForTimeout(3000);
+  } else if (k === 'versus') {
+    await page.evaluate(() => { const d = window.__desk; d.start('meridian', d.DUO, -3.2, 'aurelle', true); }); await page.waitForTimeout(50000);
   } else if (k === 'lift') {
     await page.evaluate((m) => { const d = window.__desk; d.audio.setIntensity(0.8); d.audio.music(m); }, a); await page.waitForTimeout(6000); await page.evaluate(() => window.__desk.audio.debug.music.finalLap(1)); await page.waitForTimeout(6000);
   }

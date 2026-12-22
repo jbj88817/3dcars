@@ -6,14 +6,13 @@ import { assetUrl, clamp01, ease, Knob, smoothstep } from './util';
 /** Final lap: one semitone up, which is also 6 % faster. */
 export const LIFT = 2 ** (1 / 12);
 
-/** `rate`: song seconds per real second. */
-interface Take { id: string; meta: CueMeta; src: AudioBufferSourceNode[]; stems: GainNode[]; out: GainNode; knobs: Knob[]; t0: number; offset: number; rate: number; bufs: AudioBuffer[] }
+/** `rate`: song seconds per real second. The song runs to `to`, then goes on from `from`. */
+interface Take { id: string; meta: CueMeta; from: number; to: number; src: AudioBufferSourceNode[]; stems: GainNode[]; out: GainNode; knobs: Knob[]; t0: number; offset: number; rate: number; bufs: AudioBuffer[] }
 
 export class Music {
   private raw = new Map<string, Promise<ArrayBuffer>>();
   private bufs = new Map<string, Promise<AudioBuffer[]>>();
-  private order: string[] = [];
-  private high: { id: string; ratio: number; bufs: Promise<AudioBuffer[] | null> } | null = null;
+  private high: { id: string; ratio: number; buf: Promise<AudioBuffer | null> } | null = null;
   private want: string | null = null;
   private take: Take | null = null;
   private level = 0.5; private target = 0.5; private boost = 0; private floor = 0; private token = 0; private drift = 0;
@@ -40,36 +39,40 @@ export class Music {
   /** Download every cue in the background, one after the other. Decoding waits until a cue is needed. */
   async prefetch(ids: string[]) { for (const id of ids) for (const f of CUES[id].stems) { try { await this.fetchRaw(f); } catch { return; } } }
 
+  /** Decoded audio is big (a race cue is 140 MB), so only the cue in use stays decoded. */
   private load(id: string) {
+    for (const k of this.bufs.keys()) if (k !== id) this.bufs.delete(k);
     let p = this.bufs.get(id);
-    this.order = this.order.filter((x) => x !== id); this.order.push(id);
-    if (!p) {
-      p = Promise.all(CUES[id].stems.map(async (f) => this.ctx.decodeAudioData((await this.fetchRaw(f)).slice(0))));
-      p.catch(() => this.bufs.delete(id)); this.bufs.set(id, p);
-      // decoded audio is big: keep the current cue and one more
-      while (this.order.length > 2) this.bufs.delete(this.order.shift()!);
-    }
+    if (!p) { p = Promise.all(CUES[id].stems.map(async (f) => this.ctx.decodeAudioData((await this.fetchRaw(f)).slice(0)))); p.catch(() => this.bufs.delete(id)); this.bufs.set(id, p); }
     return p;
   }
 
   /**
-   * Get the final-lap version ready. Raising `playbackRate` would run Chrome's and Safari's linear interpolation over the
-   * whole mix, so the decoder resamples instead: decode at rate / LIFT, then label the samples with the context's rate.
+   * Get the final-lap version ready: the cue from its biggest section to the end, a semitone up, looping within itself so the energy never drops back to the verse.
+   * All stems are fully open by then, so they are mixed into one stereo buffer (about 20 MB instead of another 140).
+   * Raising `playbackRate` would run Chrome's and Safari's linear interpolation over the whole mix, so the decoder resamples instead:
+   * decode at rate / LIFT, then label the samples with the context's rate.
    */
   prepareLift() {
     const id = this.want; if (!id || this.high?.id === id || !CUES[id].climax) return;
-    const sr = this.ctx.sampleRate, low = Math.round(sr / LIFT);
-    const bufs = (async () => {
-      const oc = new OfflineAudioContext(2, 1, low);
-      return Promise.all(CUES[id].stems.map(async (f) => {
+    const m = CUES[id], sr = this.ctx.sampleRate, low = Math.round(sr / LIFT), a = Math.round((m.climax + this.latency) * low), n = Math.round((m.bars * m.bar - m.climax) * low), xf = Math.round(0.05 * sr);
+    const build = async () => {
+      const oc = new OfflineAudioContext(2, 1, low), out = this.ctx.createBuffer(2, n, sr), O = [out.getChannelData(0), out.getChannelData(1)];
+      for (const f of m.stems) {      // one after the other: at most one full-length stem exists on top of what is playing
         const d = await oc.decodeAudioData((await this.fetchRaw(f)).slice(0));
         if (Math.abs(d.sampleRate - low) > 1) throw new Error(`decoded at ${d.sampleRate}`);
-        const b = this.ctx.createBuffer(d.numberOfChannels, d.length, sr);
-        for (let c = 0; c < d.numberOfChannels; c++) b.copyToChannel(d.getChannelData(c), c);
-        return b;
-      }));
-    })().catch((e) => { console.info('final lap falls back to playbackRate', e); return null; });
-    this.high = { id, ratio: sr / low, bufs };
+        for (let c = 0; c < 2; c++) {
+          const x = d.getChannelData(Math.min(c, d.numberOfChannels - 1)), y = O[c];
+          for (let k = 0; k < n; k += 1 << 17) {      // in slices, so no frame notices
+            const e = Math.min(n, k + (1 << 17));
+            for (let i = k; i < e; i++) { const w = i < n - xf ? 0 : (i - (n - xf)) / xf; y[i] += w ? x[a + i] * (1 - w) + x[a + i - n] * w : x[a + i]; }   // the end melts into the breath before the drop
+            await new Promise((ok) => setTimeout(ok));
+          }
+        }
+      }
+      return out;
+    };
+    this.high = { id, ratio: sr / low, buf: build().catch((e) => { console.info('final lap falls back to playbackRate', e); return null; }) };
   }
 
   async play(cue: string | null) {
@@ -105,30 +108,34 @@ export class Music {
   async finalLap(delay: number) {
     const id = this.want; if (!id || !this.take || !CUES[id].climax) return;
     this.prepareLift();
-    const token = this.token, t = this.ctx.currentTime, hi = this.high; let b = (await hi?.bufs) ?? null; const clean = !!b;
-    if (!b) b = await this.load(id).catch(() => null);
+    const token = this.token, t = this.ctx.currentTime, hi = this.high, one = (await hi?.buf) ?? null, m = CUES[id];
+    const b = one ? [one] : await this.load(id).catch(() => null);
     if (!b || token !== this.token) return;
     const at = Math.max(this.ctx.currentTime + 0.01, t + delay), old = this.take;
     this.floor = 0.93; this.level = Math.max(this.level, 0.95);
-    this.start(id, b, CUES[id].climax, clean ? hi!.ratio : LIFT, 0.004, at, clean); this.stop(old, 0.03, at);
-    // the source nodes hold on to what they play; a decoded cue is over 100 MB
-    if (clean) { this.high = null; this.bufs.delete(id); this.order = this.order.filter((x) => x !== id); }
+    if (one) this.start(id, b, m.climax, hi!.ratio, 0.004, at, true); else this.start(id, b, m.climax, LIFT, 0.004, at);
+    this.stop(old, 0.03, at);
+    // the source node holds on to what it plays, the full-length stems can go
+    if (one) { this.high = null; this.bufs.delete(id); }
   }
 
-  /** `baked`: the buffers already contain the rate change. Times are kept on whole samples so nothing gets interpolated. */
+  /** `baked`: one buffer that starts at the climax and already contains the rate change. Times are kept on whole samples so nothing gets interpolated. */
   private start(id: string, b: AudioBuffer[], offset: number, rate: number, fade: number, at = this.ctx.currentTime + 0.02, baked = false) {
-    const c = this.ctx, m = CUES[id], out = c.createGain(), sr = c.sampleRate, k = baked ? rate : 1, q = (v: number) => Math.round(v * sr) / sr;
+    const c = this.ctx, m = CUES[id], out = c.createGain(), sr = c.sampleRate, q = (v: number) => Math.round(v * sr) / sr;
     if (offset < 0) { at -= offset; offset = 0; }
-    at = q(at); offset = q(Math.max(0, offset / k + this.latency)) * k - this.latency * k;
-    const from = q(m.loopStart / k + this.latency), to = from + q((m.loopEnd - m.loopStart) / k);
-    out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(1, at + fade); out.connect(this.mix.music);
-    const tk: Take = { id, meta: m, src: [], stems: [], out, knobs: [], t0: at, offset, rate, bufs: b };
+    // song position → position in the buffer
+    const base = baked ? m.climax : 0, k = baked ? rate : 1, lat = baked ? 0 : this.latency, pos = (x: number) => q((x - base) / k + lat);
+    const from = baked ? m.climax : m.loopStart, to = baked ? m.bars * m.bar : m.loopEnd, p0 = Math.max(0, pos(offset)), l0 = pos(from), l1 = baked ? b[0].duration : l0 + q((to - from) / k);
+    at = q(at);
+    // closed from the outset: `at` can round one sample past the start of the sources, and that sample would get through at full level
+    out.gain.value = 0; out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(1, at + fade); out.connect(this.mix.music);
+    const tk: Take = { id, meta: m, from, to, src: [], stems: [], out, knobs: [], t0: at, offset, rate, bufs: b };
     this.take = tk;
     b.forEach((buf, i) => {
       const s = c.createBufferSource(), g = c.createGain();
-      s.buffer = buf; s.loop = true; s.loopStart = from; s.loopEnd = to; s.playbackRate.value = rate / k;
+      s.buffer = buf; s.loop = true; s.loopStart = l0; s.loopEnd = l1; s.playbackRate.value = rate / k;
       const kn = new Knob(g.gain, c, 0.06); g.gain.value = 0; kn.jump(this.stemGain(i, b.length));
-      s.connect(g).connect(out); s.start(at, q(Math.max(0, offset / k + this.latency))); tk.src.push(s); tk.stems.push(g); tk.knobs.push(kn);
+      s.connect(g).connect(out); s.start(at, p0); tk.src.push(s); tk.stems.push(g); tk.knobs.push(kn);
     });
   }
   private stop(t: Take | null, fade: number, at = this.ctx.currentTime) {
@@ -138,11 +145,16 @@ export class Music {
     const last = t.src[t.src.length - 1]; last.onended = () => { t.out.disconnect(); };
   }
 
+  /** Decoded audio held right now, MB (for the measuring tools). */
+  async held() {
+    const s = new Set<AudioBuffer>(this.take?.bufs ?? []); for (const p of this.bufs.values()) for (const b of await p.catch(() => [])) s.add(b);
+    const h = await this.high?.buf; if (h) s.add(h); let n = 0; for (const b of s) n += b.length * b.numberOfChannels * 4; return n / 1e6;
+  }
   /** Song position in seconds. */
   time() {
     const k = this.take; if (!k) return 0;
-    const x = k.offset + (this.ctx.currentTime - k.t0) * k.rate, m = k.meta;
-    return x < m.loopEnd ? x : m.loopStart + ((x - m.loopStart) % (m.loopEnd - m.loopStart));
+    const x = k.offset + (this.ctx.currentTime - k.t0) * k.rate;
+    return x < k.to ? x : k.from + ((x - k.from) % (k.to - k.from));
   }
   /** Pitch-class bitmask of the chord sounding now. */
   chordMask() {

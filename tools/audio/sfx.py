@@ -680,6 +680,27 @@ def _(k=0):
     return b
 
 
+@sfx('nearmiss', -14, tonal=True)
+def _():
+    """A whip of air right past the ear. The air itself is tuned (root, fifth, octave), so a streak can climb the scale; a glass ping pays out."""
+    b = buf(1.1)
+    n = secs(.62)
+    t = np.arange(n) / SR
+    fall = 2 ** (7 / 12 * np.exp(-t / .055) - 2.5 / 12 * np.clip((t - .16) / .3, 0, 1))     # dives onto the note, sags as it leaves
+    e = env_t(n, [(0, 0), (.012, .5), (.075, 1), (.16, .62), (.34, .18), (.62, 0)])
+    x = np.zeros(n)
+    for f, q, g in ((mtof(C5), 16, 1.0), (mtof(C5) * 1.49831, 18, .62), (mtof(C6), 16, .7), (mtof(C6) * 1.49831, 14, .3)):
+        w = noise(n, ('nm', int(f)))
+        x += svf(svf(w, f * fall, q, 'bp'), f * fall, 5, 'bp') * g * 9
+    add(b, (x * e).astype(np.float32), 0, .62)
+    add(b, whoosh(.36, 7200, 900, .2, 1.0, 231), 0, .95)
+    add(b, whoosh(.5, 900, 260, .22, .9, 232), .01, .8)
+    add(b, thump(74, .2, 2.2, 1.6, .02), .03, .38)
+    add(b, bell(C6, .6, .8, 2.0, 1.0), .085, .30)
+    add(b, bell(C6 + 7, .5, .7, 2.0, .8), .125, .20)
+    return verb(b, IR_S, -13)
+
+
 @sfx('sub', -13)
 def _():
     return st(thump(43, .9, 2.0, 1.8, .05))

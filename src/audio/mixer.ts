@@ -16,7 +16,7 @@ export class Mixer {
   private kDuck: Knob; private kMusicLp: Knob; private kWorldLp: Knob; private kWorldGate: Knob; private kTunnel: Knob; private kMusicPause: Knob; private musicPause: GainNode;
   private duckNow = 1; private duckHold = 0; private duckTo = 1; private duckRel = 0.5;
   private muffle = 0;
-  readonly limit: AudioNode;
+  readonly limit: AudioNode; readonly enginesOut: BiquadFilterNode;
   paused = false;
 
   constructor(readonly ctx: AudioContext, host: DspHost) {
@@ -28,13 +28,15 @@ export class Mixer {
     this.master = g(); this.out = g();
     this.music.connect(this.duckG).connect(this.musicLp).connect(this.musicPause).connect(this.musicVol).connect(this.master);
     const world = g();
-    for (const b of [this.engines, this.foley, this.shots, this.ambience]) b.connect(world);
+    // room for the tune: the engines give way between about 900 Hz and 4 kHz, their growl below stays whole
+    const dip = this.enginesOut = ctx.createBiquadFilter(); dip.type = 'peaking'; dip.frequency.value = 1900; dip.Q.value = 0.6; dip.gain.value = -4.5; this.engines.connect(dip);
+    for (const b of [dip, this.foley, this.shots, this.ambience]) b.connect(world);
     world.connect(this.worldLp).connect(this.worldGate).connect(this.worldVol).connect(this.master);
     this.ui.connect(this.uiVol).connect(this.master);
     // tunnel: short, bright concrete tube on engines, foley and effects
     this.tunnelSend = g(0);
     const conv = ctx.createConvolver(); conv.buffer = tunnelIr(ctx);
-    for (const b of [this.engines, this.foley, this.shots]) b.connect(this.tunnelSend);
+    for (const b of [dip, this.foley, this.shots]) b.connect(this.tunnelSend);
     this.tunnelSend.connect(conv).connect(this.worldLp);
     // held on purpose: WebKit can collect a worklet node that nothing refers to
     this.limit = host.limiter(db(-1.5)); this.master.connect(this.limit).connect(this.out).connect(ctx.destination);
@@ -46,7 +48,7 @@ export class Mixer {
     // slider position to gain: gentle taper, real zero at zero
     const t = this.ctx.currentTime, c = (v: number) => clamp01(v) ** 1.2;
     this.master.gain.setTargetAtTime(c(master), t, 0.04);
-    this.musicVol.gain.setTargetAtTime(c(music) * 1.22, t, 0.04);
+    this.musicVol.gain.setTargetAtTime(c(music) * 1.45, t, 0.04);
     this.worldVol.gain.setTargetAtTime(c(sfx) * 1.25, t, 0.04);
     this.uiVol.gain.setTargetAtTime(c(sfx) * 1.25, t, 0.04);
   }

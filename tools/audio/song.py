@@ -128,6 +128,8 @@ class Song:
         self.master_eq = [('hp', 24, 2)]
         self.melodies = []
         self.sections = []
+        self.tune = {}
+        self.solo = ()         # tracks that carry the tune: written out as they sit in the master, for the in-game masking check
         self.dyn = {}          # section → dB, the macro dynamics of the arrangement
         self.dips = []         # (from bar, to bar, dB): the held breath before a drop
         self.t0 = time.time()
@@ -297,6 +299,8 @@ class Song:
                 x = x * ducks[t.duck][:, None]
             stems.setdefault(t.stem, np.zeros((self.T, 2), np.float32))
             stems[t.stem] += x
+            if t.name in self.solo:
+                self.tune[t.stem] = self.tune.get(t.stem, 0) + x
             for s, g in t.sends.items():
                 d = rs if s in self.revs else ds
                 assert s in self.revs or s in self.dels, s
@@ -394,6 +398,10 @@ class Song:
                 break
             pre *= db(self.target - lv)
         out = {k: self.seam(v * G[:, None]) for k, v in stems.items()}
+        if self.solo:
+            v = self.dyn_curve()[:, None] if self.dyn else 1
+            y = [eq(eq(self.tune[k] * v, *self.master_eq, ('lp', 17500, 2)), *m).mean(1) * G if k in self.tune else np.zeros(self.T) for k in ('base', 'drive', 'peak')]
+            np.save(WORK / f'{self.name}_tune.npy', np.array(y, np.float32))
         self.gr = {'glue_db': float(20 * np.log10(np.percentile(g, 5))), 'clip_db': float(20 * np.log10(np.percentile(c, .1))), 'limit_db': float(20 * np.log10(np.percentile(l, 1)))}
         self.report(out, rep)
         return out

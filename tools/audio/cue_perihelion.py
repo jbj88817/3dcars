@@ -226,6 +226,7 @@ S.put('fx', BR, 0, downer(3.4, 2), gain=.7)
 S.put('fx', D3, 0, boom(39, 2.2), gain=.9)
 S.put('fx', E, 0, boom(49, 1.6), gain=.7)
 S.master_eq = [('hp', 27, 2), ('peak', 49, -3, 1.6)]
+S.solo = ('lead', 'bell', 'riff', 'piano')
 
 if __name__ == '__main__':
     S.mix()

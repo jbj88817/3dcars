@@ -1,13 +1,14 @@
 /** One-shots and small loops from the sprite: pooled channels, voice limiting, key-aware pitch. */
 import type * as THREE from 'three';
 import { SPRITE, SPRITE_FILE, SPRITE_SYNC } from './manifest.gen';
+import type { Ear } from './cars';
 import { assetUrl, clamp, Knob, semis } from './util';
 
 export interface Shot { gain?: number; pan?: number; rate?: number; delay?: number; ui?: boolean; prio?: number; /** semitones on top of the key */ st?: number; lp?: number }
 interface Voice { g: GainNode; p: StereoPannerNode; f: BiquadFilterNode; src: AudioBufferSourceNode | null; name: string; prio: number; end: number; t: number; bus: AudioNode | null }
 
 /** Shortest time between two starts of the same sound, seconds. */
-const GAP: Record<string, number> = { wall: 0.1, bump: 0.11, land: 0.08, hop: 0.06, photon: 0.025, photonlo: 0.025, tick: 0.03, uimove: 0.03, rankup: 0.35, rankdown: 0.35, explode: 0.05, pass: 0.3 };
+const GAP: Record<string, number> = { wall: 0.1, bump: 0.11, land: 0.08, hop: 0.06, photon: 0.025, photonlo: 0.025, tick: 0.03, uimove: 0.03, rankup: 0.35, rankdown: 0.35, explode: 0.05, pass: 0.3, nearmiss: 0.2 };
 const VARIANTS: Record<string, number> = { hop: 2, land: 2, wall: 3, bump: 2, driftstart: 2, pass: 2 };
 const MAX = 26, SAME = 4;
 
@@ -18,7 +19,10 @@ export class Shots {
   private v: Voice[] = [];
   private last: Record<string, number> = {}; private rr: Record<string, number> = {};
   private loops: Loop[] = [];
-  readonly listener = { x: 0, y: 0, z: 0, rx: 1, ry: 0, rz: 0, fx: 0, fy: 0, fz: -1 };
+  /** One per person at the screen; positioned sounds are heard from the nearest. */
+  ears: Ear[] = [{ x: 0, y: 0, z: 0, rx: 1, ry: 0, rz: 0, fx: 0, fy: 0, fz: -1 }];
+  /** Stereo place of each ear. */
+  seatPan = [0, 0];
 
   constructor(private ctx: AudioContext, private world: AudioNode, private ui: AudioNode) {
     for (let i = 0; i < MAX + 6; i++) {
@@ -74,11 +78,21 @@ export class Shots {
   private kill(v: Voice, now: number) { v.prio = -1; v.g.gain.cancelScheduledValues(0); v.g.gain.setTargetAtTime(0, now, 0.006); try { v.src?.stop(now + 0.04); } catch { /* already ended */ } }
   cut(name: string) { const now = this.ctx.currentTime; for (const v of this.v) if (v.src && v.name === name) this.kill(v, now); }
 
-  /** World-positioned one-shot, relative to the camera. */
+  /** Distance from the nearest ear; `who` says which one. */
+  who = 0;
+  range(p: { x: number; y: number; z: number }) {
+    let best = 1e9; this.who = 0;
+    for (let k = 0; k < this.ears.length; k++) { const l = this.ears[k], x = p.x - l.x, y = p.y - l.y, z = p.z - l.z, d = Math.sqrt(x * x + y * y + z * z); if (d < best) { best = d; this.who = k; } }
+    return best;
+  }
+  /** -1..1, where a point sits for the nearest ear. */
+  bearing(p: { x: number; y: number; z: number }, d: number) { const l = this.ears[this.who]; return ((p.x - l.x) * l.rx + (p.y - l.y) * l.ry + (p.z - l.z) * l.rz) / Math.max(d, 1); }
+
+  /** World-positioned one-shot, relative to the nearest listener. */
   at(name: string, p: THREE.Vector3, gain = 1, o: Shot = {}) {
-    const l = this.listener, x = p.x - l.x, y = p.y - l.y, z = p.z - l.z, d = Math.sqrt(x * x + y * y + z * z);
+    const d = this.range(p), side = this.bearing(p, d), two = this.ears.length > 1;
     if (d > 190) return;
-    o.gain = gain / (1 + (d / 16) ** 1.35); o.pan = clamp(((x * l.rx + y * l.ry + z * l.rz) / Math.max(d, 1)) * Math.min(1, d / 5), -1, 1) * 0.85;
+    o.gain = gain / (1 + (d / 16) ** 1.35); o.pan = clamp(side * Math.min(1, d / 5), -1, 1) * (two ? 0.4 : 0.85) + this.seatPan[this.who];
     o.lp = 20000 / (1 + (d / 38) ** 1.3); this.play(name, o);
   }
 

@@ -71,12 +71,24 @@ const FULL: [number, (m: Mock) => void][] = [
   [41, (m) => { m.p.shieldTime = 4; bus.emit('itemUse', { car: 0, item: 'aegis' }); }], [43, (m) => { m.p.shieldTime = 0; bus.emit('hit', { car: 0, by: 1, item: 'missile', blocked: true, pos: m.p.pos.clone() }); }],
   [45, ev('itemUse', { car: 0, item: 'emp' })], [47.5, (m) => { m.p.empTime = 1.6; bus.emit('hit', { car: 0, by: 1, item: 'emp', blocked: false, pos: m.p.pos.clone() }); }],
   [20, (m) => { m.p.lap = 2; }], [51, (m) => { m.p.lap = 3; bus.emit('lap', { car: 0, lap: 2, time: 80, best: true }); bus.emit('finalLap', { car: 0 }); audio.setIntensity(0.9); }],
+  ...Array.from({ length: 6 }, (_, i): [number, (m: Mock) => void] => [22.4 + i * 0.7, ev('nearMiss', { car: 0, other: 1 + (i % 3), gap: 0.7 - i * 0.1 })]),
   [55, (m) => m.boost('pad', 1)], [57, (m) => m.boost('surge', 1.6)], [60, (m) => { m.p.cometTime = 2.5; bus.emit('itemUse', { car: 0, item: 'comet' }); }],
   [66, (m) => { m.race.phase = 'finished'; m.p.finished = true; bus.emit('finish', { car: 0, rank: 1, time: 240 }); }],
 ];
 
+/** Two people: the same things happen left and right, first apart, then together. */
+const DUO: [number, (m: Mock) => void][] = [
+  [-2, (m) => { m.p.input.throttle = 0.6; }], [-1.6, (m) => { m.race.cars[1].input.throttle = 0.5; }], [0.02, (m) => { m.p.input.throttle = 1; m.race.cars[1].input.throttle = 1; }],
+  [3, ev('nearMiss', { car: 0, other: 3, gap: 0.4 })], [4, ev('nearMiss', { car: 1, other: 3, gap: 0.4 })], [5, (m) => { m.p.drift = 1; bus.emit('driftStart', { car: 0, dir: 1 }); }], [6, (m) => { m.race.cars[1].drift = 1; bus.emit('driftStart', { car: 1, dir: -1 }); }], [7.6, (m) => m.endDrift()],
+  [8.4, (m) => { const c = m.race.cars[1]; c.drift = 0; c.driftCharge = 0; bus.emit('driftEnd', { car: 1, tier: 3 }); c.boostTime = 1.2; bus.emit('boost', { car: 1, kind: 'drift3' }); }],
+  [11, (m) => { m.race.cars[1].itemRoll = 1.35; bus.emit('itemBox', { car: 1, index: 0 }); }], [12.4, ev('itemReady', { car: 1, item: 'missile' })], [13, ev('itemUse', { car: 1, item: 'missile' })], [13, (m) => { m.p.threat = 2; }],
+  [15, (m) => { m.p.threat = 0; m.p.stunTime = 1; const pos = m.p.pos.clone(); bus.emit('hit', { car: 0, by: 1, item: 'missile', blocked: false, pos }); bus.emit('explode', { pos, up: new THREE.Vector3(0, 1, 0), item: 'missile' }); }],
+  [18, (m) => { m.p.lap = 2; }], [30, (m) => { m.p.lap = 3; bus.emit('finalLap', { car: 0 }); }], [33, (m) => { m.race.cars[1].lap = 3; bus.emit('finalLap', { car: 1 }); }],
+  [42, (m) => { m.p.finished = true; bus.emit('finish', { car: 0, rank: 1, time: 100 }); }], [45, (m) => { m.race.cars[1].finished = true; bus.emit('finish', { car: 1, rank: 2, time: 103 }); }],
+];
+
 let mock: Mock | null = null;
-const start = (music: string, script = FULL, at?: number, carId?: string) => { mock = new Mock(music, script, at, carId); audio.setRace(mock.race); audio.setIntensity(0.62); audio.music(music); return mock; };
+const start = (music: string, script = FULL, at?: number, carId?: string, two = false) => { mock = new Mock(music, script, at, carId); if (two) (mock.race as { mode: string }).mode = 'versus'; audio.setRace(mock.race); audio.setIntensity(0.62); audio.music(music); return mock; };
 const stop = () => { mock = null; audio.setRace(null); audio.music(null); };
 
 // ── capture for the measuring scripts ──
@@ -89,7 +101,7 @@ async function recorder() {
 function pack(b: AudioBuffer) { const l = b.getChannelData(0), r = b.getChannelData(1), a = new Float32Array(l.length * 2); for (let i = 0; i < l.length; i++) { a[i * 2] = l[i]; a[i * 2 + 1] = r[i]; } const u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); }
 async function sync(c: BaseAudioContext) { const b = await c.decodeAudioData(await (await fetch('/assets/audio/sfx.webm')).arrayBuffer()), d = b.getChannelData(0); let pk = 0; for (let i = 0; i < 6700; i++) pk = Math.max(pk, Math.abs(d[i])); let i = 0; while (Math.abs(d[i]) < pk * 0.5) i++; return i / b.sampleRate - 0.05; }
 const desk = {
-  audio, bus, CUES, SPRITE, start, stop, get mock() { return mock; }, Mock,
+  audio, bus, CUES, SPRITE, DUO, start, stop, get mock() { return mock; }, Mock,
   /** Decode a cue, loop it across its seam offline, return 4 s (seam in the middle) and the timing. */
   async seam(id: string) {
     const m = CUES[id], c = new OfflineAudioContext(2, 48000 * 4, 48000), t0 = performance.now();
@@ -98,6 +110,14 @@ const desk = {
     const at = (await sync(c));
     for (const x of b) { const s = c.createBufferSource(); s.buffer = x; s.loop = true; s.loopStart = m.loopStart + at; s.loopEnd = m.loopEnd + at; s.connect(c.destination); s.start(0, m.loopEnd - 2 + at); }
     return { pcm: pack(await c.startRendering()), fetchMs: Math.round(t1 - t0), decodeMs: Math.round(t2 - t1), mb: Math.round(b.reduce((a, x) => a + x.length * 8, 0) / 1e6), sync: at, len: b[0].length, tail: b[0].duration - m.loopEnd };
+  },
+  /** The final-lap buffer: 2 s before its wrap and 2 s after, plus how much decoded audio is held along the way. */
+  async lift(id: string) {
+    const M = audio.debug.music!, mb: Record<string, number> = {}; await M.play(id); mb.race = await M.held(); let slow = 0, l = performance.now(), go = true;
+    const watch = () => { const t = performance.now(); slow = Math.max(slow, t - l); l = t; if (go) requestAnimationFrame(watch); }; watch(); const t0 = performance.now();
+    M.prepareLift(); const b = (await (M as unknown as { high: { buf: Promise<AudioBuffer | null> } }).high.buf)!, ms = performance.now() - t0; go = false; mb.ready = await M.held(); await M.finalLap(0.1); mb.lifted = await M.held();
+    const c = new OfflineAudioContext(2, 48000 * 4, 48000), s = c.createBufferSource(); s.buffer = b; s.loop = true; s.loopEnd = b.duration; s.connect(c.destination); s.start(0, b.duration - 2);
+    const o = { pcm: pack(await c.startRendering()), mb, ms: Math.round(ms), slowestFrame: Math.round(slow), length: b.duration }; await M.play(null); return o;
   },
   async recStart() { await recorder(); rec.l = []; rec.r = []; rec.on = true; },
   recStop() { rec.on = false; const n = rec.l.length * 4096, a = new Float32Array(n * 2); rec.l.forEach((x, i) => { const y = rec.r[i]; for (let k = 0; k < 4096; k++) { a[(i * 4096 + k) * 2] = x[k]; a[(i * 4096 + k) * 2 + 1] = y[k]; } }); const b = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); },
@@ -113,6 +133,7 @@ for (const c of Object.keys(CUES)) btn('cues', c, () => { mock = null; audio.set
 btn('cues', 'silence', () => audio.music(null)); btn('cues', 'final lap lift', () => void audio.debug.music!.finalLap(1));
 for (const t of ['meridian', 'shinkai', 'perihelion', 'boreal']) btn('race', `race: ${t}`, () => { start(t); });
 for (const c of ['aurelle', 'hadrian', 'lancet', 'basalto']) btn('race', `drive ${c}`, () => { start('meridian', [[0.02, (m) => { m.p.input.throttle = 1; }], [9, (m) => { m.p.input.throttle = 0; m.p.input.brake = 0.6; }], [12, (m) => { m.p.input.throttle = 1; m.p.input.brake = 0; }]], -1, c); audio.music(null); });
+btn('race', 'versus', () => { start('meridian', DUO, -3.2, 'aurelle', true); });
 let paused = false; btn('race', 'pause', () => { paused = !paused; audio.setPaused(paused); }); btn('race', 'stop', stop);
 for (const n of Object.keys(SPRITE).filter((k) => !SPRITE[k].loop)) btn('fx', n, () => audio.debug.shots!.play(n));
 

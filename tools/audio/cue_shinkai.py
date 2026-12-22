@@ -249,6 +249,7 @@ at = eq(np.stack([rn, np.roll(rn, 9973)], 1), ('hp', 900, 2), ('lp', 9000, 1)) *
 at[S.I + S.L:] = at[S.I:S.I + S.D + S.guard]
 S.tracks['atmos'].buf += at * S.curve([(0, 1), (7, .8), (9, .25), (39, .25), (41, .9), (47, .7), (48, .15), (72, .15), (79.9, .25)])[:, None]
 S.master_eq = [('hp', 26, 2)]
+S.solo = ('koto', 'koto2', 'lead')
 
 if __name__ == '__main__':
     S.mix()
