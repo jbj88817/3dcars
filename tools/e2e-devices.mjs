@@ -115,7 +115,7 @@ await step('time trial ghost', async () => {
   const g = await p.evaluate(() => { const r = window.__ag.race; return { cars: r.cars.length, ghost: !!(r.ghost ?? window.__ag.app.stage.ghost ?? window.__ag.app.stage.ghostCar) }; }); ok(g.ghost, `ghost on the road (${JSON.stringify(g)})`); clean(s.errors, 'trial'); await s.ctx.close();
 });
 
-if (val('url')) console.log('two-round grand prix: skipped, it swaps in test circuits from the source, which a finished build does not have'); else await step('two-round grand prix', async () => {
+if (process.argv.includes('--url')) console.log('two-round grand prix: skipped, it swaps in test circuits from the source, which a finished build does not have'); else await step('two-round grand prix', async () => {
   // two temporary circuits registered in the page only: one with an environment module, one whose module crashes while building
   const s = await open('&seed=5'); await s.ready(); const p = s.page;
   await p.evaluate(async () => {
