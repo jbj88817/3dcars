@@ -13,6 +13,6 @@ export const look: Look = {
 };
 /** Hard light with solid deck sections (custom zones tagged 'deck'). */
 export const road: RoadStyle = {
-  kind: 'hardlight', base: '#a39c90', line: '#f4efe4', edge: '#3a9dff', edgeEmissive: 2.6, kerbA: '#e2401f', kerbB: '#efe8da',
-  roughness: 0.27, wetness: 0, rail: 'light', railColor: '#d9b26a',
+  kind: 'hardlight', base: '#78746f', line: '#f4efe4', edge: '#3a9dff', edgeEmissive: 2.6, kerbA: '#e2401f', kerbB: '#efe8da',
+  roughness: 0.24, wetness: 0, rail: 'light', railColor: '#d9b26a',
 };

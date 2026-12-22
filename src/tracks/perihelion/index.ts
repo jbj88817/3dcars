@@ -30,13 +30,14 @@ async function build(ctx: EnvContext): Promise<TrackEnvironment> {
   const signs = makeSigns(aniso), mats = createMaterials({ hull, foil, rock, signs }, time), kit = readKit(root), rockKit = readKit(stones);
   const yard = new Yard(kit, ctx.track), fleet = new Yard(kit, ctx.track), rocks = new Yard(rockKit, ctx.track), world = compose(ctx.track, yard, fleet, rocks, low ? 0.45 : 1); ctx.progress(0.7);
   bakeLamps(rockKit, yard);
-  const lod = low ? 0.5 : ctx.quality === 'medium' ? 0.75 : 1, st = yard.build(mats.station, lod, 'station'), fl = fleet.build(mats.station, lod, 'fleet'), ro = rocks.build(mats.rock, lod, 'rocks');
+  const lod = low ? 0.35 : ctx.quality === 'medium' ? 0.75 : 1, st = yard.build(mats.station, lod, 'station'), fl = fleet.build(mats.station, lod, 'fleet'), ro = rocks.build(mats.rock, lod, 'rocks');
   group.add(st.main, st.light, fl.main, fl.light, ro.main, ro.light); ctx.progress(0.9);
   const sail = makeSail(ctx.shared, foil, low); for (const k of [world.sails.left, world.sails.right]) { const o = new THREE.Mesh(sail.geo, sail.mat); o.matrixAutoUpdate = false; o.matrix.copy(k); o.castShadow = false; group.add(o); }
   const glass = makeGlazing(kit.get('ring_glass')!.near, ctx.shared), roofs = [world.ringA, world.ringB].map((k, i) => { const o = new THREE.Mesh(glass.geo, glass.mat); o.matrixAutoUpdate = false; o.matrix.copy(k); o.layers.set(1); o.renderOrder = 2 + i; group.add(o); return o; });
   const ships = world.lanes.reduce((a, l) => a + l.ids.length, 0), plumes = makePlumes(ships), sparks = makeSparks(world.sparks, low ? 18 : 46), glitter = makeGlitter(low ? 260 : 900); group.add(plumes.mesh, sparks, glitter.mesh);
   { let k = 0; const d = new THREE.Vector3(); for (const l of world.lanes) { d.subVectors(l.a, l.b).normalize(); for (let i = 0; i < l.ids.length; i++) plumes.dir.setXYZW(k++, d.x, d.y, d.z, 26 * l.plume); } }
   const S = (n: string) => ctx.track.nodeToS(marks[n]), belt = [S('hardBx') - 60, S('rockA') + 40], cut = { rockA: S('rockA') + 30, rockB: S('rockB') - 10, tubeA: S('tubeB') - 30, tubeB: S('tubeC') + 20 };
+  if (low) for (const b of [st.main, fl.main, ro.main]) b.tiny = 0.0042;
   const all = [st.main, st.light, fl.main, fl.light, ro.main, ro.light], eye = new THREE.Vector3(), m = new THREE.Matrix4(), rot = new THREE.Matrix4(), p = new THREE.Vector3();
   const animate = (t: number) => {
     let k4 = 0;

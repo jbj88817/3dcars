@@ -17,6 +17,8 @@ export interface Wheel { ids: number[]; local: THREE.Matrix4[]; frame: THREE.Mat
 export interface World { wheels: Wheel[]; lanes: Lane[]; ringA: THREE.Matrix4; ringB: THREE.Matrix4; sparks: V3[]; sails: { left: THREE.Matrix4; right: THREE.Matrix4 } }
 
 export function compose(track: TrackRuntime, yard: Yard, fleet: Yard, rocks: Yard, density: number): World {
+  // density < 1 (low quality) leaves out part of the dressing of the far trusses and some rocks; everything at the road stays
+
   const L = track.length, f = track.makeFrame(), S = (n: string, m = 0) => track.wrap(track.nodeToS(marks[n]) + m), R = mulberry(9), rr = (a: number, b: number) => a + (b - a) * R();
   const span = (a: number, b: number, step: number, fn: (s: number, i: number) => void) => { if (b < a) b += L; let i = 0; for (let s = a; s < b; s += step) fn(track.wrap(s), i++); };
   const hw = (s: number) => track.frameAt(s, f).width / 2, pos = (s: number, x = 0, h = 0) => track.toWorld(s, x, h, V(0, 0, 0));
@@ -30,7 +32,7 @@ export function compose(track: TrackRuntime, yard: Yard, fleet: Yard, rocks: Yar
     return true;
   };
   const road = (n: string, s: number, x: number, h: number, yaw = 0, k = 1, o?: PutOptions, level = false) => yard.put(n, onRoad(track, track.wrap(s), x, h, yaw, k, level), o);
-  const tryPut = (n: string, m: THREE.Matrix4, margin = 9, o?: PutOptions, y = yard) => (clear(y, n, m, margin) ? y.put(n, m, o) : -1);
+  const thin = mulberry(77), tryPut = (n: string, m: THREE.Matrix4, margin = 9, o?: PutOptions, y = yard) => (density < 1 && margin >= 8 && thin() < 0.4 ? -1 : clear(y, n, m, margin) ? y.put(n, m, o) : -1);
 
   // ───────────── reusable phrases ─────────────
   /** Skeleton under a stretch of solid road. */
@@ -165,7 +167,7 @@ export function compose(track: TrackRuntime, yard: Yard, fleet: Yard, rocks: Yar
   // ───────────── wheels and traffic ─────────────
   for (const [m, sp, seed] of [[ringA, 0.03, 0], [ringB, -0.024, 0.5]] as const) { const ids: number[] = []; for (let i = 0; i < 36; i++) ids.push(fleet.put('ring_seg', m.clone().multiply(new THREE.Matrix4().makeRotationZ((i * Math.PI) / 18)), { seed: (i * 0.618 + seed) % 1, lod: 270 })); spin(ids, m, sp); }
   const lanes: Lane[] = [], flow = (n: string, a: V3, b: V3, count: number, speed: number, k: number, plume: number) => { const m = along(a, b, V(0, 1, 0), k), ids: number[] = [], ph: number[] = []; for (let i = 0; i < count; i++) { ids.push(fleet.put(n, m, { lod: n === 'freighter' ? 380 : 200, seed: (i * 0.37) % 1 })); ph.push((i + 0.4 * R()) / count); } lanes.push({ ids, a, b, speed: speed / a.distanceTo(b), m, phase: ph, plume, tail: n === 'freighter' ? 96 : n === 'shuttle' ? 13 : 5 }); };
-  flow('shuttle', V(-1500, 330, -520), V(900, 380, -640), 5, 46, 1.4, 1); flow('shuttle', V(1700, 180, -160), V(-1500, 40, -560), 5, 60, 1.4, 1); flow('tug', V(-420, 190, 260), V(-330, 240, -560), 4, 16, 1.6, 0.6); flow('freighter', V(-2100, 60, -1700), V(2100, 210, -1360), 3, 24, 1.5, 3); flow('freighter', V(1900, 40, 260), V(-1700, -10, 420), 3, 26, 1.3, 3);
-  flow('shuttle', V(640, 330, 760), V(330, 200, -1400), 4, 52, 1.4, 1); flow('tug', V(240, 190, -470), V(1250, 170, -470), 4, 18, 1.6, 0.6); flow('freighter', V(900, 480, -2100), V(-1500, 560, -1100), 2, 22, 1.6, 3); flow('tug', V(-1290, 190, -760), V(-900, 150, 120), 3, 14, 1.6, 0.6);
+  flow('shuttle', V(-1500, 330, -520), V(900, 380, -640), 5, 46, 1.4, 1); flow('shuttle', V(1700, 270, -190), V(-1500, 60, -660), 5, 60, 1.4, 1); flow('tug', V(-420, 190, 260), V(-330, 240, -560), 4, 16, 1.6, 0.6); flow('freighter', V(-2100, 60, -1700), V(2100, 210, -1360), 3, 24, 1.5, 3); flow('freighter', V(1900, 40, 260), V(-1700, -10, 420), 3, 26, 1.3, 3);
+  flow('shuttle', V(640, 390, 760), V(330, 290, -1400), 4, 52, 1.4, 1); flow('tug', V(240, 190, -470), V(1250, 170, -470), 4, 18, 1.6, 0.6); flow('freighter', V(900, 480, -2100), V(-1500, 560, -1100), 2, 22, 1.6, 3); flow('tug', V(-1290, 190, -760), V(-900, 150, 120), 3, 14, 1.6, 0.6);
   return { wheels, lanes, ringA, ringB, sparks, sails };
 }

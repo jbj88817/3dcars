@@ -171,7 +171,7 @@ void main() {
   // rings
   float dn = dot(d, uN), t = -dot(-uC, uN) / dn; float ringA = 0.0; vec3 ringC = vec3(0.0);
   if (t > 0.0) {
-    vec3 hp = d * t - uC; float r = length(hp), fr = min(fwidth(r), 0.2);
+    vec3 hp = d * t - uC; float r = length(hp), fr = min(fwidth(r) * 2.2 + 0.00012, 0.2);
     if (r > 1.17 && r < 2.82 && t < (body > 0.5 ? tp : 1e8)) {
       vec2 ta = ringTau(r, fr); float tau = ta.x, mu = max(abs(dn), 0.02), mu0 = abs(dot(uS, uN));
       vec2 ang = vec2(atan(dot(hp, Z), dot(hp, uAxisX.xyz)), r); float g1 = agNoise(vec2(ang.x * 26.0 + r * 40.0, r * 9.0)), g2 = agNoise(vec2(ang.x * 2600.0, r * 2600.0));

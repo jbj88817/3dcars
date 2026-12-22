@@ -25,7 +25,7 @@ pen.straight(90, { w: 25 }).mark('ribbonA').turn(36, 190, { bank: 9, climb: -10 
 pen.straight(40).turn(44, 88, { bank: 11, ease: 0.7 }).turn(-62, 72, { bank: 12, climb: 6, ease: 0.75 }).mark('rockM').turn(30, 130, { bank: 5, climb: 6 }).mark('rockB');
 // ── out from under the deck, between the sails, star ahead ──
 pen.straight(190, { climb: 16, w: 24 }).mark('sailUp').straight(60, { climb: 3 });
-pen.gap('sail', 92, 16).straight(80, { climb: -20, slope: -0.1 }).straight(110, { climb: -4, w: 24 }).mark('pipeA');
+pen.gap('sail', 84, 6).straight(60, { climb: -13, slope: -0.3 }).straight(84, { climb: -18, slope: -0.12 }).straight(54, { climb: -3, w: 24 }).mark('pipeA');
 // ── outside of the coolant main ──
 pen.straight(90, { w: 32, curl: -1 / 11.5 }).mark('pipeB').turn(-24, 300, { bank: 0, climb: 4 }).turn(30, 280, { bank: 0, climb: 6 }).mark('pipeC').straight(90, { w: 22, curl: 0 }).mark('pipeD');
 // ── long banked climb inside the second ring, the avenue, one last drift back on to the deck ──
@@ -80,6 +80,6 @@ export const def: TrackDef = {
   ],
   ramps: [{ at: a('sail.lip'), len: 24, h: 2.6 }],
   islands: [{ from: a('avenue', 130), to: a('avenue', 340), x: 3.2, w: 2.6 }],
-  medals: [240, 252, 268, 295],
+  medals: [224, 229, 238, 250],
   music: 'perihelion',
 };

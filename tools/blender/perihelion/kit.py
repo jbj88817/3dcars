@@ -344,7 +344,7 @@ def ring_seg():
         k = i % 4; s = 1 if g.random() < .5 else -1; a = g.uniform(-4.8, 4.8); y, h = [(s * g.uniform(21.0, 32), 12), (s * g.uniform(10.8, 19.4), 6), (s * g.uniform(4.6, 9.4), 1), (s * g.uniform(21.0, 32), 12)][k]; q.append(put(tree(g.uniform(2.2, 5.6)), y, h, a))
     for i in range(60): s = 1 if g.random() < .5 else -1; y, h = [(20.9, 12), (10.9, 6)][i % 2]; q.append(put(sphere(g.uniform(.4, .8), 5, GREEN, g.uniform(.2, 1), sq=.8), s * (y - .5 + g.uniform(0, .6)), h + .2, g.uniform(-4.9, 4.9)))     # hedges on the terrace edges
     for i, (y, h, a, w, d, ht) in enumerate(((26, 12, -3.1, 13, 8, 9), (-26, 12, 1.2, 16, 8, 12), (26, 12, 2.4, 10, 7, 14), (-15, 6, -2.6, 9, 6, 7), (15, 6, .4, 11, 6, 6))):
-        b = [box(w, d, ht, .4, HULL), box(w + 1, d + 1, .5, .12, GRAPH if i % 2 else EMBER).at(0, 0, ht)] + [windows(w - 1.6, 1.9, .3, .15, GRAPH, .85, 4).rot('z', r).at(0, -d / 2 - .05 if r == 0 else d / 2 + .05, z) for r in (0, 180) for z in np.arange(.8, ht - 2.4, 3.3)]; q.append(put(merge(b), y, h, a))
+        b = [box(w, d, ht, .4, HULL), box(w + 1, d + 1, .5, .12, GRAPH if i != 1 else GOLD).at(0, 0, ht)] + [windows(w - 1.6, 1.9, .3, .15, GRAPH, .85, 4).rot('z', r).at(0, -d / 2 - .05 if r == 0 else d / 2 + .05, z) for r in (0, 180) for z in np.arange(.8, ht - 2.4, 3.3)]; q.append(put(merge(b), y, h, a))
     q += [put(merge([rod((0, 0, 0), (0, 0, 3.6), .07, 5), sphere(.34, 6, WARM).at(0, 0, 3.8)]), s * 9.4, 1, a) for s in (-1, 1) for a in (-4, -2, 0, 2, 4)]
     q += [put(greeble(34, 34, 16, 2.6, 131, smax=7, pipes=6).rot('y', 180), 0, -3, a) for a in (-2.6,)]
     q += [put(box(9, 14, 4, .6, GRAPH).at(0, 0, -4), 0, -3, 2.6), strip(-W + 8, -3.05, -W + 9, -3.05, BLUE)]
