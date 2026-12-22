@@ -17,6 +17,7 @@ import { STEP } from '../../sim/tuning';
 import { def as proving } from '../../tracks/proving/layout';
 import { carLibrary as lib } from '../../cars';
 import { createRoad, createVfx, Engine } from '../index';
+import { curtain, facade } from './doc';
 import { makeEnvironment, makeSky, PRESETS, StandInCar } from './world';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
@@ -51,6 +52,11 @@ engine.setSky(sky); engine.setLook(preset.look);
 const road = createRoad(track, preset.road, engine); engine.scene.add(road.group);
 const vfx = createVfx(engine); engine.scene.add(vfx.group); vfx.bind(race, cars, bus);
 
+if (q.has('doc')) { // the examples of docs/RENDERING.md, next to the road
+  const f = track.frameAt(num('s', 640) + 26, track.makeFrame()), P = new THREE.Vector3(), im = new THREE.InstancedMesh(new THREE.BoxGeometry(7, 22, 7), facade(engine.shared), 6), d = new THREE.Object3D(); im.castShadow = true;
+  for (let i = 0; i < 6; i++) { track.toWorld(num('s', 640) + 20 + i * 14, (i % 2 ? 1 : -1) * (f.width * 0.5 + 8), 0, P); d.position.copy(P); d.position.y += 8; d.updateMatrix(); im.setMatrixAt(i, d.matrix); } im.computeBoundingSphere(); engine.scene.add(im);
+  track.toWorld(num('s', 640) + 24, 0, 2.5, P); const c = new THREE.Mesh(new THREE.PlaneGeometry(16, 5), curtain(engine.shared)); c.position.copy(P); c.lookAt(P.clone().add(f.t)); engine.scene.add(c);
+}
 const rig = new CameraRig(track), fx: FrameFx = { speedFx: 0, boost: 0, flash: 0, flashColor: '#ffffff', fade: 0, glitch: 0, focus: null, dof: { enabled: q.has('dof'), focusDistance: num('focus', 8), aperture: num('dof', 0.5) }, motionBlur: num('mb', 1), exposureBias: num('ev', 0), filter: q.get('filter') };
 const cam2 = new THREE.PerspectiveCamera(num('fov', 50), 1, 0.1, 9000);
 let time = 0, acc = 0, tick = 0;
