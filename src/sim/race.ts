@@ -16,7 +16,7 @@ export interface Entry { spec: CarSpec; livery: Livery; racer: Racer | null; isP
 export interface RaceOptions {
   track: TrackRuntimeEx; mode: GameMode; difficulty: Difficulty; laps: number; entries: Entry[]; seed: number; bus: EventBus;
   /** AI drives the player's car too. */
-  demo?: boolean; introTime?: number; playerIndex?: number; ghost?: Ghost | null; recorder?: GhostRecorder | null; steerAssist?: boolean;
+  demo?: boolean; introTime?: number; playerIndex?: number; recorder?: GhostRecorder | null; steerAssist?: boolean;
   /** Grid slot per car index; default puts car 0 (the player) last. */
   grid?: number[];
 }
@@ -33,6 +33,8 @@ export interface Race extends RaceState {
   setAuto(i: number, on: boolean): void;
   /** Put a car somewhere on the road at a speed. */
   place(i: number, s: number, speed: number, x?: number): void;
+  /** Show a recorded run beside the race. */
+  attachGhost(g: Ghost): void;
   readonly allDone: boolean;
   /** Finish time, or a fair estimate for cars still running. */
   timeOf(i: number): number;
@@ -85,14 +87,15 @@ export function createRace(o: RaceOptions): Race {
   order.sort((a, b) => cars[b].progress - cars[a].progress);
 
   const co: [number, number] = [0, 0], tmpV = V();
-  let lastCount = 4, bestLap = Infinity;
+  let lastCount = 4, bestLap = Infinity, ghost: Ghost | null = null;
 
   const race: Race = {
     track, mode: o.mode, difficulty: o.difficulty, laps, phase: intro > 0 ? 'intro' : 'countdown', time: -(intro + 3.2), cars, playerIndex, order, missiles, mines, emps, boxes, photons,
-    ghost: o.ghost ? { pos: V(), quat: new THREE.Quaternion(), carId: o.ghost.carId, visible: false } : null,
+    ghost: null,
     drivers, opts: o, rng, steps: 0,
     get allDone() { return cars.every((c) => c.finished); },
     step, interpolate, setAuto(i, on) { cars[i].autopilot = on; }, place, timeOf,
+    attachGhost(g) { ghost = g; race.ghost = { pos: V(), quat: new THREE.Quaternion(), carId: g.carId, visible: false }; },
   };
 
   function place(i: number, s: number, speed: number, x?: number) {
@@ -390,7 +393,7 @@ export function createRace(o: RaceOptions): Race {
   function interpolate(t: number) {
     for (let i = 0; i < n; i++) interpolateCar(track, cars[i], t);
     for (let k = 0; k < missiles.length; k++) { const m = missiles[k]; if (!m.alive) continue; const q = mPrev[k]; const s = q[0] + track.delta(q[0], m.s) * t; let dx = m.x - q[1]; if (Math.abs(dx) > 8) dx = 0; poseAt(track, s, q[1] + dx * t, q[2] + (m.h - q[2]) * t, m.back ? Math.PI : 0, 0, m.pos, m.quat); }
-    if (race.ghost && o.ghost) o.ghost.pose(track, Math.max(0, race.time - (1 - t) * STEP), race.ghost);
+    if (race.ghost && ghost) ghost.pose(track, Math.max(0, race.time - (1 - t) * STEP), race.ghost);
   }
   void GRAVITY; void tmpV; void startRespawn;
   return race;

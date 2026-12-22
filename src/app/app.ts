@@ -4,6 +4,7 @@ import type { AppApi, AudioEngine, CarLibrary, Difficulty, DriverInput, FrameFx,
 import { createBus, type Bus } from '../core/bus';
 import { clamp, clamp01, createRng, damp } from '../core/math';
 import { trackDefs, trackModules } from '../tracks/index';
+import { medalTimes } from '../ui/view';
 import { createRecorder, loadGhost, type GhostRecorder } from '../sim/ghost';
 import type { Entry, Race } from '../sim/race';
 import { ROSTER, type Racer } from '../sim/roster';
@@ -11,6 +12,7 @@ import { STEP } from '../sim/tuning';
 import type { CamMode } from './camera';
 import { fallbackEngine, safeCars } from './fallback';
 import { GarageStage } from './garage';
+import { GhostCar } from './ghostcar';
 import { Input, type NavAction } from './input';
 import type { Modules } from './modules';
 import type { Params } from './params';
@@ -41,7 +43,7 @@ export class App implements AppApi {
   ready = false; frozen = false;
   /** Main-thread time per frame, smoothed. */
   cpuMs = 0;
-  private garage: GarageStage | null = null; private inGarage = false;
+  private garage: GarageStage | null = null; private ghostCar: GhostCar | null = null; private inGarage = false;
   private audio: AudioEngine; private ui: GameUI | null = null;
   private quiet: Bus = createBus();
   private quality: Quality; private fps = 60; private slow = 0; private frameMs = 16;
@@ -63,7 +65,7 @@ export class App implements AppApi {
     catch (e) {
       // road and effects are written against the real engine, so they fall back together with it
       console.warn('render engine:', (e as Error).message, '- using the plain renderer'); engine = fallbackEngine(canvas, this.quality);
-      const no = () => { throw new Error('plain renderer'); }; this.mod = mod = { ...mod, render: { createRenderEngine: no, createRoad: no, createVfx: no } };
+      const no = () => { throw new Error('plain renderer'); }; this.mod = mod = { ...mod, render: { createRenderEngine: no, createRoad: no, createVfx: no, makeHologram: no } };
     }
     this.engine = engine; if (params.auto) (engine as unknown as { dynamicScale?: boolean }).dynamicScale = false;
     this.audio = mod.createAudio(); this.audio.bind(this.bus); this.applyVolumes();
@@ -91,9 +93,10 @@ export class App implements AppApi {
     requestAnimationFrame((t) => { this.last = t; this.loop(t); });
     await this.lib.load((v) => { this.loading = v * 0.35; });
     const p = this.params;
+    if (this.cars.some((c) => c.id === p.car)) this.setup.carId = p.car!; if (this.liveries.some((l) => l.id === p.livery)) this.setup.liveryId = p.livery!;
     if (p.track || p.skip) {
       const def = trackDefs.find((t) => t.id === p.track) ?? this.tracks[0];
-      this.setup = { mode: p.mode ?? 'single', trackId: def.id, difficulty: p.diff ?? 'pro', carId: this.cars.some((c) => c.id === p.car) ? p.car! : this.setup.carId, liveryId: this.liveries.some((l) => l.id === p.livery) ? p.livery! : this.setup.liveryId, laps: p.laps };
+      this.setup = { mode: p.mode ?? 'single', trackId: def.id, difficulty: p.diff ?? 'pro', carId: this.setup.carId, liveryId: this.setup.liveryId, laps: p.laps };
       if (p.mode === 'attract') { await this.attract(def.id); this.setScreen(p.screen ?? 'title'); this.ready = true; return; }
       if (p.mode === 'gp') this.beginGp(this.setup);
       await this.launch(this.setup, p.skip);
@@ -172,6 +175,7 @@ export class App implements AppApi {
 
   // ── loading ──
   private async loadTrack(id: string, from: number, to: number): Promise<TrackStage> {
+    this.ghostCar?.dispose(); this.ghostCar = null;
     if (this.stage?.def.id === id) return this.stage;
     const def = trackDefs.find((t) => t.id === id) ?? trackDefs[0];
     if (this.stage) { this.engine.scene.remove(this.stage.group); this.stage.dispose(); this.stage = null; }
@@ -235,7 +239,8 @@ export class App implements AppApi {
     this.recorder = trial ? createRecorder(setup.carId, setup.liveryId) : null;
     let grid: number[] | undefined;
     if (this.gp && this.gp.lastRanks.length) { const by = this.gp.lastRanks.map((r, i) => ({ r, i })).sort((a, b) => b.r - a.r); grid = Array(8); by.forEach((q, slot) => { grid![q.i] = slot; }); } // reversed grid keeps rounds lively
-    const race = stage.startRace({ mode: setup.mode, difficulty: setup.difficulty, laps: setup.laps ?? stage.def.laps, entries, seed, introTime: skipIntro ? 0 : 6.4, ghost, recorder: this.recorder, steerAssist: this.save.settings.steerAssist, grid }, this.bus, gd?.livery);
+    const race = stage.startRace({ mode: setup.mode, difficulty: setup.difficulty, laps: setup.laps ?? stage.def.laps, entries, seed, introTime: skipIntro ? 0 : 6.4, recorder: this.recorder, steerAssist: this.save.settings.steerAssist, grid }, this.bus);
+    if (ghost) { race.attachGhost(ghost); try { this.ghostCar = new GhostCar(race, stage.visuals[race.playerIndex], stage.group, this.engine, this.lib, this.liveries.find((l) => l.id === gd!.livery) ?? this.liveries[0], this.quality, this.mod.render); } catch (e) { console.warn('ghost:', e); } }
     race.setAuto(race.playerIndex, !!this.params.demo); this.playerInput = race.cars[race.playerIndex].input;
     this.focusCar = race.playerIndex; this.acc = 0; this.endT = 0; this.lastSetup = { ...setup }; this.fx.glitch = 0; this.fx.flash = 0; this.wasRace = true;
     stage.rig.introDur = 6.4; stage.rig.setMode(skipIntro ? this.camMode : 'intro'); this.applyCamParam();
@@ -277,7 +282,7 @@ export class App implements AppApi {
     if (newBestLap) sv.bestLap[key] = lap; if (newBestTotal) sv.bestTotal[key] = pc.finishTime;
     let medal: 0 | 1 | 2 | 3 | 4 = 0; const before = this.countStars();
     if (s.mode === 'trial' && full) {
-      const k = race.track.def.medals, f = MEDAL_SCALE[s.difficulty], t = pc.finishTime; medal = t <= k[0] * f ? 4 : t <= k[1] * f ? 3 : t <= k[2] * f ? 2 : t <= k[3] * f ? 1 : 0;
+      const k = medalTimes(race.track.def, s.difficulty), t = pc.finishTime; medal = t <= k[0] ? 4 : t <= k[1] ? 3 : t <= k[2] ? 2 : t <= k[3] ? 1 : 0;
       if (medal > (sv.medals[key] ?? 0)) sv.medals[key] = medal;
       if (newBestTotal && this.recorder) saveGhostData(s.trackId, s.difficulty, this.recorder.finish(pc.finishTime, pc.lapTimes));
     } else if (full && rank < (sv.bestRank[key] ?? 99)) sv.bestRank[key] = rank;
@@ -392,7 +397,7 @@ export class App implements AppApi {
     // attract: follow the action, change car now and then
     if (race.mode === 'attract' || (this.results && !this.params.cam)) { this.focusT -= dt; if (this.focusT <= 0) { this.focusT = 11 + (race.steps % 7); const near = race.order[(race.steps >> 3) % Math.min(5, race.cars.length)]; if (near !== this.focusCar) { this.focusCar = near; rig.snap(); stage.trackCars(near); } } }
     if (race.mode === 'attract' && race.cars[race.order[0]].progress > race.laps * race.track.length && !this.relaunching) { this.relaunching = true; this.fx.fade = 1; void this.attract(stage.def.id).finally(() => { this.relaunching = false; }); }
-    stage.updateVisuals(dt, this.time, this.focusCar, rig.state.camera, this.fx);
+    stage.updateVisuals(dt, this.time, this.focusCar, rig.state.camera, this.fx); this.ghostCar?.update(dt, this.time, rig.state.camera);
     // frame effects
     const fx = this.fx, st = this.save.settings; fx.speedFx = rig.state.speedFx; fx.boost += ((race.mode === 'attract' ? 0 : me.boostVis) - fx.boost) * damp(10, dt);
     fx.flash *= Math.exp(-dt * 7); fx.glitch = Math.max(me.empTime > 0 && race.mode !== 'attract' ? 0.35 * (st.reduceFlash ? 0.3 : 1) : 0, fx.glitch * Math.exp(-dt * 3.5)); fx.focus = rig.state.focus;
@@ -427,7 +432,6 @@ export class App implements AppApi {
     for (let i = 0; i < 180 && T.delta(race.cars[me].s, want) > 1.5 && T.delta(race.cars[me].s, want) < 200; i++) this.advance(1 / 60);
   }
 }
-const MEDAL_SCALE: Record<Difficulty, number> = { cadet: 1.26, pro: 1, apex: 0.83 };
 const idle: DriverInput = { throttle: 0, brake: 0, steer: 0, drift: false, item: false, lookBack: false, respawn: false };
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
