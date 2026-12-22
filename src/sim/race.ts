@@ -57,7 +57,7 @@ const LEN = 4.3;
 /** See `direct`. `push` and `ease` are shares of cornering commitment, `motor` of top speed; distances in metres. */
 const DIRECTOR: Record<Difficulty, { near: number; step: number; lead: number; reach: number; push: number; ease: number; motor: number }> = {
   cadet: { near: 14, step: 26, lead: 90, reach: 110, push: 0.18, ease: 0.15, motor: 0.05 },
-  pro: { near: 16, step: 28, lead: 150, reach: 140, push: 0.11, ease: 0.075, motor: 0.035 },
+  pro: { near: 16, step: 28, lead: 130, reach: 140, push: 0.11, ease: 0.09, motor: 0.035 },
   apex: { near: 22, step: 34, lead: 260, reach: 200, push: 0.05, ease: 0.03, motor: 0.018 },
 };
 

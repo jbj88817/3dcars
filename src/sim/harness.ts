@@ -32,7 +32,10 @@ export function runRace(def: TrackDef, difficulty: Difficulty, seed: number, spe
   const you = { lapRank: [] as number[], company: 0, aloneMax: 0, toLead: 0, margin: 0, lastLap: 0, hits: 0, winBy: 0 }; let near60 = 0, seen = 0, alone = 0, rank0 = 8;
   bus.on('hit', (e) => { if (e.car === 0 && !e.blocked) you.hits++; }); bus.on('lap', (e) => { if (e.car === 0) you.lapRank.push(race.cars[0].rank); });
   /** Where things happened: kind, place on the lap, race time, strength. */
-  const spots: { k: string; s: number; x: number; t: number; f: number }[] = [], spot = (k: string, i: number, f = 1) => { const c = race.cars[i]; spots.push({ k, s: c.s, x: c.x, t: race.time, f }); };
+  /** `why`: what the driver was busy with (m mistake, d drift, p passing or avoiding, l other side of an island, b boosting, a just landed, - nothing). */
+  const spots: { k: string; s: number; x: number; t: number; f: number; why: string }[] = [], spot = (k: string, i: number, f = 1) => {
+    const c = race.cars[i], d = race.drivers[i]; spots.push({ k, s: c.s, x: c.x, t: race.time, f, why: `${d.mistake > 0 ? 'm' : ''}${c.drift || d.drifting ? 'd' : ''}${Math.abs(d.dodge) > 1 ? 'p' : ''}${d.lane < 900 ? 'l' : ''}${c.boostTime > 0 ? 'b' : ''}` || '-' });
+  };
   bus.on('wall', (e) => { if (e.force > 1.5) spot('wall', e.car, e.force); }); bus.on('respawn', (e) => spot('fall', e.car)); bus.on('bump', (e) => { const a = race.cars[e.a], b = race.cars[e.b]; spot(Math.abs(a.x - b.x) > 1.4 ? 'side' : 'tail', e.a, e.force); });
   bus.on('rank', (e) => { if (e.to < e.from) spot('pass', e.car); }); bus.on('hit', (e) => { if (!e.blocked) spot('hit', e.car); });
   const limit = 120 * 60 * 12; let k = 0;

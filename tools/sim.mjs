@@ -67,7 +67,7 @@ for (const def of defs) {
   const gain = grip.lap - exp.lap; console.log(`  drifting is worth ${gain.toFixed(2)} s per lap (goal 3-6)`);
   check(gain > 2, `${def.id}: drifting gains only ${gain.toFixed(2)} s per lap`);
   const [au, go, si, br] = def.medals, medal = (t) => (t <= au ? 'author' : t <= go ? 'gold' : t <= si ? 'silver' : t <= br ? 'bronze' : 'none');
-  console.log(`  medals ${def.medals.join('/')}: novice ${medal(nov.time)}, average ${medal(avg.time)}, clean ${medal(grip.time)}, expert ${medal(exp.time)}   suggested ${[exp.time * 1.002, exp.time * 1.03, (exp.time + avg.time) / 2 * 1.015, avg.time * 1.05].map((v) => Math.round(v)).join('/')}`);
+  console.log(`  medals ${def.medals.join('/')}: novice ${medal(nov.time)}, average ${medal(avg.time)}, clean ${medal(grip.time)}, expert ${medal(exp.time)}   suggested ${[exp.time * 1.002, exp.time + (avg.time - exp.time) * 0.55, avg.time * 1.02, nov.time * 1.01].map((v) => Math.round(v)).join('/')}`);
   check(Math.abs(exp.r[0].ghostEnd - exp.r[0].length * def.laps) < 40, `${def.id}: ghost does not end at the line`);
 }
 console.log(fails.length ? `\nFAILED\n - ${fails.join('\n - ')}` : '\nALL CHECKS PASSED'); process.exitCode = fails.length ? 1 : 0;

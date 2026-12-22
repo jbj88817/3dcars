@@ -59,6 +59,8 @@ export function createDriver(seed: number, who: Personality, difficulty: Difficu
 /** Line speeds are asked for "as fast as grip allows" and scaled to the car. */
 const LINE = 1 / Math.sqrt(latScale(999)), K_OFF = damp(0.9, 2 * STEP), K_DODGE = damp(2.6, 2 * STEP);
 
+/** Seconds ahead for the wall guard. */
+const GUARD = 0.32;
 const co: [number, number] = [0, 0];
 
 /** Called every second step with dt = 2 steps; the controls hold in between. */
@@ -93,7 +95,9 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
   let ex = tx - (c.x + lead * Math.sin(phi));
   if (track.isTube(c.s) && track.isTube(sL)) { const w = track.widthAt(c.s); if (ex > w / 2) ex -= w; else if (ex < -w / 2) ex += w; }
   if (airborne) { ex *= 0.3; slope *= 0.3; }
-  const wantPhi = clamp(Math.atan(slope) + Math.atan(ex / Math.max(12, V * 0.55)), -0.55, 0.55);
+  let wantPhi = clamp(Math.atan(slope) + Math.atan(ex / Math.max(12, V * 0.55)), -0.55, 0.55);
+  // the closer the wall, the flatter the approach: the velocity needs about a quarter of a second to turn
+  if (!airborne && !track.isTube(c.s)) { const q = 1 / Math.max(6, V * GUARD), e = c.drift ? 1.9 : 1.5; wantPhi = clamp(wantPhi, Math.min(0.06, (lo + e - c.x) * q), Math.max(-0.06, (hi - e - c.x) * q)); }
   // turn rate: curvature of the path ahead, plus steering the velocity onto the wanted direction
   const omega = track.lineCurvature(sL) * V + (wantPhi - phi) * 4.6;
   const lat = lateralLimit(track, c), demand = (omega * V) / lat;
@@ -102,10 +106,15 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
   const pace = Math.min(1.02, d.cfg.pace + d.push + d.who.late * 0.03 * (race.laps > 1 ? 1.6 * Math.min(1, c.progress / (track.length * race.laps)) - 0.6 : 0));
   const sq = scale * pace * (1 + (c.drift ? 0.12 : 0));
   let vt = 999;
-  const bd = c.p.brake * 0.8;
-  for (let q = 0; q < 7; q++) {
-    const a = q * q * 3.2 + V * 0.04, lim = track.line(c.s + a, 999).speed * LINE * sq;
-    vt = Math.min(vt, Math.sqrt(lim * lim + 2 * bd * a));
+  const bd = c.p.brake * 0.8, reach = Math.max(1, (V * V) / 7000);
+  // no brakes in the air: metres flown over a gap do not count as braking distance
+  let lip = 1e9, fly = 0; const zs = track.features.zones;
+  for (let i = 0; i < zs.length; i++) if (zs[i].kind === 'gap') { const g = track.delta(c.s, zs[i].s0); if (g > -4 && g < V * 3) { lip = Math.max(0, g); fly = V * 1.45; } }
+  if (!c.grounded && c.airTime > 0.2) { lip = 0; fly = Math.max(0, V * (1.3 - c.airTime)); }
+  for (let q = 0; q < 8; q++) {
+    const a = q * q * 3.2 * reach + V * 0.04, lim = track.line(c.s + a, 999).speed * LINE * sq, use = a <= lip ? a : a <= lip + fly ? lip : a - fly;
+    if (a > lip && a < lip + fly) continue;
+    vt = Math.min(vt, Math.sqrt(lim * lim + 2 * bd * use));
   }
   // running wide: the bend at the real position needs less speed than the line did
   const kHere = track.kappaAt(c.s + V * 0.1), kx = Math.abs(kHere) / Math.max(0.5, 1 - kHere * c.x);
