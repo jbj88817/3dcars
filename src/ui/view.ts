@@ -73,7 +73,7 @@ export function setRuler(el: HTMLElement, v: number, ghost?: number) {
 }
 
 /** Medal times for a speed class: author, gold, silver, bronze. The app awards medals with the same factors. */
-export const MEDAL_SCALE: Record<Difficulty, number> = { cadet: 1.26, pro: 1, apex: 0.83 };
+export const MEDAL_SCALE: Record<Difficulty, number> = { cadet: 1.26, pro: 1, apex: 0.857 };
 export const medalTimes = (def: TrackDef, d: Difficulty) => def.medals.map((t) => t * MEDAL_SCALE[d]);
 
 /** Track names are set in mixed case everywhere, also when the data shouts. */
