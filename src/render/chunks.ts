@@ -100,7 +100,11 @@ float getShadowMask() { return 1.0; }
     #pragma unroll_loop_start
     for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {
       #if UNROLLED_LOOP_INDEX == 0 || UNROLLED_LOOP_INDEX >= NUM_DIR_LIGHT_SHADOWS
-        directionalLight = directionalLights[ i ];
+        #if UNROLLED_LOOP_INDEX == 0
+          directionalLight = DirectionalLight( ( viewMatrix * vec4( agSunDir.xyz, 0.0 ) ).xyz, agSunColor.rgb );
+        #else
+          directionalLight = directionalLights[ i ];
+        #endif
         getDirectionalLightInfo( directionalLight, directLight );
         #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && UNROLLED_LOOP_INDEX == 0
           if ( receiveShadow ) directLight.color *= agBuiltinShadow( agWorldPos, agWorldN );
@@ -128,8 +132,17 @@ float getShadowMask() { return 1.0; }
 
 ` + L.slice(b);
   L = L.replace(/&& defined\( USE_SHADOWMAP \) && \( UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS \)/, '');
-  C.lights_fragment_begin = L;
-  C.lights_pars_begin = AG_COMMON + C.lights_pars_begin;
+  // Sun and hemisphere light come out of the frame block. As uniforms they are vectors in view space, so every lit program would
+  // upload all of them again for every camera of every frame (300 calls and 18 KB of boxed numbers per frame).
+  const hemi = (x: string) => replaceOnce(x, 'hemisphereLights[ i ]', 'agHemi( UNROLLED_LOOP_INDEX )', 'hemisphere light');
+  C.lights_fragment_begin = hemi(L);
+  C.lights_pars_begin = AG_COMMON + replaceOnce(hemi(C.lights_pars_begin), 'uniform HemisphereLight hemisphereLights[ NUM_HEMI_LIGHTS ];', `uniform HemisphereLight hemisphereLights[ NUM_HEMI_LIGHTS ];
+	HemisphereLight agHemi( int i ) {
+	#if NUM_HEMI_LIGHTS > 1
+		if ( i > 0 ) return hemisphereLights[ i ];
+	#endif
+		return HemisphereLight( viewMatrix[ 1 ].xyz, agSky.rgb, agGround.rgb );
+	}`, 'hemisphere uniforms');
 
   // additive built-ins must fade out in fog instead of picking up its colour
   const proto = THREE.Material.prototype as unknown as { onBeforeCompile: (this: THREE.Material, s: { fragmentShader: string }) => void; customProgramCacheKey: (this: THREE.Material) => string };

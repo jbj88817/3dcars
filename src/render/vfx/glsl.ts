@@ -86,7 +86,7 @@ void main() {
   float r2 = dot(vQ.xy, vQ.xy); if (r2 > 1.0) discard;
   float a = vQ.w; vec2 s = vec2(vQ.z * 7.3, vQ.z * 3.1); vec4 n = texture(agNoiseTex, vQ.xy * 0.19 + s + a * 0.05), m = texture(agNoiseTex, vQ.xy * 0.47 - s - a * 0.08);
   float nz = n.r * 0.62 + m.g * 0.38, d = 1.0 - r2 - (0.30 + 0.95 * a) * (1.0 - nz), al = smoothstep(0.0, 0.55, d) * vC.a;
-  al *= agSoft(0.5) * smoothstep(0.8, 5.0, vNear); if (al < 0.003) discard; // never let a puff wash over the lens
+  al *= agSoft(0.5) * smoothstep(1.4, 6.5, vNear); if (al < 0.003) discard; // never let a puff wash over the lens
   float z = sqrt(1.0 - r2); vec3 V = normalize(cross(vR, vU)), N = normalize(vR * (vQ.x + (n.g - 0.5) * 0.9) + vU * (vQ.y + (m.r - 0.5) * 0.9) + V * z);
   float mu = 0.5 + 0.5 * dot(N, agSunDir.xyz), back = pow(max(dot(-V, agSunDir.xyz), 0.0), 3.0) * (1.0 - al) * 0.8;
   vec3 light = agAmbient(N) * 1.25 + vSun * (mu * mu * 0.42 + back) / 1.6 + vLit; vec3 c = vC.rgb * light * 0.62 * (0.72 + 0.5 * nz);
@@ -107,7 +107,8 @@ void main() {
   else if (k == 5) { X = normalize(cross(up, V)); Y = up; }
   else { X = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); Y = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); p += V * min(0.4, s * 0.3); }
   vec2 q = position.xy; vec3 P = p + (X * q.x + Y * (k == 5 ? (q.y * 0.5 + 0.5) * 0.7 : q.y)) * s;
-  vQ = q; vK = float(k); vA = a; vC = vec4(a2.rgb * pow(1.0 - a, a3.y) * agFog(p).a * (k == 1 || k == 0 ? smoothstep(0.6, 4.5, dist) : k == 2 ? smoothstep(1.0, 9.0, length(cameraPosition - P)) : 1.0), fract(float(gl_InstanceID) * 0.618));
+  vQ = q; vK = float(k); vA = a; vC = vec4(a2.rgb * pow(1.0 - a, a3.y) * agFog(p).a * (k == 0 || k == 1 || k == 4 ? smoothstep(0.6, 4.5, dist) * min(1.0, agSq(dist / (s * 1.7))) : // a light that would fill the picture gives way to it
+     k == 2 ? smoothstep(1.0, 9.0, length(cameraPosition - P)) : 1.0), fract(float(gl_InstanceID) * 0.618));
   gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.0);
 }
 `;

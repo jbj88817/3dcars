@@ -16,6 +16,7 @@ import { DEFAULT_LOOK, LK, LookState } from './look';
 import { FS_VERT, fsMaterial, fsTri, GpuTimer, makeRT, Passes } from './pass';
 import { ReflectionProbe } from './reflections';
 import { SunShadows } from './shadows';
+import { leanUniforms } from './uniforms';
 import { createDetailTextures, type DetailTextures } from './textures';
 
 installChunks();
@@ -51,6 +52,12 @@ class View {
   probe: ReflectionProbe | null = null; probeAcc = 0;
   cut() { this.valid = false; this.wasOk.fill(0); }
 }
+
+// three's own orders, but answering with whole numbers: a fractional result is boxed on every comparison (6 KB per frame).
+interface Item { id: number; groupOrder: number; renderOrder: number; material: THREE.Material; materialVariant: number; z: number }
+const sortOpaque = (a: Item, b: Item) => a.groupOrder !== b.groupOrder ? (a.groupOrder < b.groupOrder ? -1 : 1) : a.renderOrder !== b.renderOrder ? (a.renderOrder < b.renderOrder ? -1 : 1) : a.material.id !== b.material.id ? a.material.id - b.material.id
+  : a.materialVariant !== b.materialVariant ? a.materialVariant - b.materialVariant : a.z !== b.z ? (a.z < b.z ? -1 : 1) : a.id - b.id;
+const sortBlended = (a: Item, b: Item) => a.groupOrder !== b.groupOrder ? (a.groupOrder < b.groupOrder ? -1 : 1) : a.renderOrder !== b.renderOrder ? (a.renderOrder < b.renderOrder ? -1 : 1) : a.z !== b.z ? (a.z > b.z ? -1 : 1) : a.id - b.id;
 
 const HALTON: [number, number][] = [];
 for (let i = 1; i <= 8; i++) { const h = (b: number) => { let f = 1, r = 0, n = i; while (n > 0) { f /= b; r += f * (n % b); n = Math.floor(n / b); } return r; }; HALTON.push([h(2) - 0.5, h(3) - 0.5]); }
@@ -139,7 +146,7 @@ export class Engine implements RenderEngine {
     r.outputColorSpace = THREE.LinearSRGBColorSpace; // the grade pass encodes
     r.autoClear = false; r.info.autoReset = false; r.setClearColor(0x000000, 0);
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
-    r.sortObjects = true;
+    r.sortObjects = true; r.setOpaqueSort(sortOpaque as never); r.setTransparentSort(sortBlended as never);
     this.gl = r.getContext() as WebGL2RenderingContext;
     this.reversed = r.capabilities.reversedDepthBuffer;
     this.block = new FrameBlock(this.gl);
@@ -400,7 +407,7 @@ export class Engine implements RenderEngine {
     this.splitDepth(this.scene); reveal(true); this.distortActive = true;
     for (let i = 0; i < 2; i++) { this.snapLook(); this.updateReflections(cam.position); this.render(cam, fx, 1 / 60, 0.1 * i); }
     // programs nothing drew in these two frames (fade variants, rare effects) are resolved here, or their first use blocks a frame mid-race
-    for (const p of (r.info.programs ?? []) as unknown as { getUniforms(): unknown }[]) p.getUniforms();
+    leanUniforms(r);
     this.gl.finish();
     reveal(false); this.distortActive = false; this.dynamicScale = hist;
     this.gpuAvg = 0; for (const v of this.views) { v.cut(); v.probe?.invalidate(); }
@@ -495,12 +502,12 @@ export class Engine implements RenderEngine {
     b.set(F.rigHero, _v.x, _v.y, _v.z, e);
     const back = Math.max(0, _v.set(0, 0, -1).applyQuaternion(this.camera.quaternion).dot(_sun.set(v[0], v[1], v[2]))) * (1 - this.darkness);
     // the darker the place, the less light it takes to stand out: fog and sky colour as they reach the screen
-    const lum = (o: number) => 0.25 * v[o] + 0.6 * v[o + 1] + 0.15 * v[o + 2], place = (0.6 * lum(LK.fogC) + 0.4 * lum(LK.hemiS)) * exposure;
+    const l = Math.max(1e-4, lum(v, LK.hemiS)), s = Math.max(1e-4, lum(v, LK.sunTint)), place = (0.6 * lum(v, LK.fogC) + 0.4 * l) * exposure;
     const q = Math.min(1, Math.max(0, (Math.log2(place + 1e-5) + 6) / 5)), key = (R.night + (R.day - R.night) * q) * k * e, rim = R.rim * key;
-    const l = Math.max(1e-4, lum(LK.hemiS)), s = Math.max(1e-4, lum(LK.sunTint));
-    const tint = (i: number, t: number) => 1 - t + t * Math.min(2.5, (v[LK.hemiS + i] / l) * (1 - back) + (v[LK.sunTint + i] / s) * back);
-    b.set(F.rigKey, key * tint(0, R.tint), key * tint(1, R.tint), key * tint(2, R.tint), R.rival);
-    b.set(F.rigRim, rim * tint(0, 0.8), rim * tint(1, 0.8), rim * tint(2, 0.8), R.box);
+    const b0 = (1 - back) / l, b1 = back / s, t0 = R.tint, t1 = 0.8;
+    const cr = Math.min(2.5, v[LK.hemiS] * b0 + v[LK.sunTint] * b1), cg = Math.min(2.5, v[LK.hemiS + 1] * b0 + v[LK.sunTint + 1] * b1), cb = Math.min(2.5, v[LK.hemiS + 2] * b0 + v[LK.sunTint + 2] * b1);
+    b.set(F.rigKey, key * (1 - t0 + t0 * cr), key * (1 - t0 + t0 * cg), key * (1 - t0 + t0 * cb), R.rival);
+    b.set(F.rigRim, rim * (1 - t1 + t1 * cr), rim * (1 - t1 + t1 * cg), rim * (1 - t1 + t1 * cb), R.box);
   }
 
   private updateMovers() {
@@ -603,7 +610,7 @@ export class Engine implements RenderEngine {
     const streakOn = (flareAmt > 0.01 || fx.boost > 0.01) && !this.skip.has('streak');
     if (streakOn) {
       let s = this.rtDown[0].texture;
-      for (let i = 0; i < 3; i++) { m.streak.uniforms.tSrc.value = s; (m.streak.uniforms.uS.value as THREE.Vector2).set([1.6, 3, 10][i], i === 0 ? 1 : 0); P.draw(m.streak, this.rtStreak[i & 1]); s = this.rtStreak[i & 1].texture; }
+      for (let i = 0; i < 3; i++) { m.streak.uniforms.tSrc.value = s; (m.streak.uniforms.uS.value as THREE.Vector2).set(i === 0 ? 1.6 : i === 1 ? 3 : 10, i === 0 ? 1 : 0); P.draw(m.streak, this.rtStreak[i & 1]); s = this.rtStreak[i & 1].texture; }
     }
     // sun
     this.timer.section('final');
@@ -677,5 +684,6 @@ export class Engine implements RenderEngine {
 
   dispose() { this.disposeTargets(); for (const v of this.views) v.probe?.dispose(); for (const k in this.m) this.m[k].dispose(); for (const k in this.depthMats) this.depthMats[k].dispose(); this.block.dispose(); this.renderer.dispose(); }
 }
+const lum = (v: Float64Array, o: number) => 0.25 * v[o] + 0.6 * v[o + 1] + 0.15 * v[o + 2];
 const kill = (r?: THREE.WebGLRenderTarget) => { if (r) { r.depthTexture?.dispose(); r.dispose(); } };
 const _v = new THREE.Vector3(), _pc = new THREE.Vector3(), _sun = new THREE.Vector3(), _c = new THREE.Color(), _v4 = new THREE.Vector4();
