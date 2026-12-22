@@ -440,6 +440,18 @@ void main() {
   gl_FragColor = vec4(max(o, vec3(0.0)), 1.0);
 }
 `;
+/**
+ * The wide part of the glow follows with a delay: a lamp post in front of the sun hides it for a single frame, and without this the
+ * whole picture blinks with it. Looked up where the same direction was last frame, so the glow does not trail when the car turns.
+ */
+export const BLOOM_KEEP = DEPTH + /* glsl */`
+uniform sampler2D tSrc; uniform sampler2D tPrev; uniform mat4 uPrevVP; uniform float uK;
+void main() {
+  vec3 c = textureLod(tSrc, vUv, 0.0).rgb; vec4 q = uPrevVP * vec4(mat3(uCamW) * viewPos(vUv, 1.0), 0.0); vec2 p = q.xy / max(q.w, 1e-4) * 0.5 + 0.5;
+  vec3 h = textureLod(tPrev, clamp(p, 0.0, 1.0), 0.0).rgb; if (q.w <= 0.0 || !(h.r + h.g + h.b < 1e5)) h = c;
+  gl_FragColor = vec4(mix(h, c, uK), 1.0);
+}
+`;
 export const BLOOM_UP = /* glsl */`
 varying vec2 vUv; uniform sampler2D tSrc; uniform sampler2D tBase; uniform float uW;
 void main() {

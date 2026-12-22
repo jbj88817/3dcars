@@ -47,8 +47,8 @@ class View {
   readonly prevVP = new THREE.Matrix4(); readonly prevCam = new THREE.Vector3(1e9, 0, 0); readonly prevFwd = new THREE.Vector3();
   /** Where the movers were in this view's last frame, by slot. */
   readonly was = Array.from({ length: AG_CARS }, () => new THREE.Matrix4()); readonly wasOk = new Uint8Array(AG_CARS);
-  hist: THREE.WebGLRenderTarget[] = []; ssr: THREE.WebGLRenderTarget[] = []; sun: THREE.WebGLRenderTarget[] = [];
-  histI = 0; ssrI = 0; sunI = 0;
+  hist: THREE.WebGLRenderTarget[] = []; ssr: THREE.WebGLRenderTarget[] = []; sun: THREE.WebGLRenderTarget[] = []; glow: THREE.WebGLRenderTarget[] = [];
+  histI = 0; ssrI = 0; sunI = 0; glowI = 0;
   probe: ReflectionProbe | null = null; probeAcc = 0;
   cut() { this.valid = false; this.wasOk.fill(0); }
 }
@@ -61,6 +61,9 @@ const sortBlended = (a: Item, b: Item) => a.groupOrder !== b.groupOrder ? (a.gro
 
 const HALTON: [number, number][] = [];
 for (let i = 1; i <= 8; i++) { const h = (b: number) => { let f = 1, r = 0, n = i; while (n > 0) { f /= b; r += f * (n % b); n = Math.floor(n / b); } return r; }; HALTON.push([h(2) - 0.5, h(3) - 0.5]); }
+
+/** Bloom level that carries the glow from frame to frame. */
+const KEEP = 3;
 
 const hookMat = new THREE.ShaderMaterial({ name: 'agHook', vertexShader: 'void main() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }', fragmentShader: 'void main() { discard; }', depthTest: false, depthWrite: false, colorWrite: false });
 const hookMatT = hookMat.clone(); hookMatT.transparent = true;
@@ -250,7 +253,7 @@ export class Engine implements RenderEngine {
     this.rtVel = makeRT(w, h, { minFilter: N, magFilter: N });
     for (const v of this.views) {
       v.cut(); if (t.taa) v.hist = [0, 1].map(() => makeRT(w, h)); if (t.taa && t.ssr) v.ssr = [0, 1].map(() => makeRT(hw, hh));
-      v.sun = [0, 1].map(() => makeRT(1, 1, { minFilter: N, magFilter: N }));
+      v.sun = [0, 1].map(() => makeRT(1, 1, { minFilter: N, magFilter: N })); v.glow = [0, 1].map(() => makeRT(hw >> KEEP, hh >> KEEP, small));
     }
     this.rtTile = [0, 1].map(() => makeRT(Math.ceil(w / 16), Math.ceil(h / 16)));
     this.rtMB = [0, 1].map(() => makeRT(w, h));
@@ -263,7 +266,7 @@ export class Engine implements RenderEngine {
     this.shared.agSceneColor.value = this.rtMain.texture; this.shared.agSceneDepth.value = this.rtMain.depthTexture;
     this.shared.uResolution.value.set(w, h);
   }
-  private killView(v: View) { for (const a of [v.hist, v.ssr, v.sun]) { a.forEach(kill); a.length = 0; } }
+  private killView(v: View) { for (const a of [v.hist, v.ssr, v.sun, v.glow]) { a.forEach(kill); a.length = 0; } }
   private disposeTargets() {
     [this.rtMain, this.rtHdr, this.rtG, this.rtVel, this.rtLens, this.rtDistort, this.rtLdr].forEach(kill);
     [this.rtAO, this.rtSSR, this.rtMB, this.rtTile, this.rtDown, this.rtUp, this.rtStreak, this.rtDof].forEach((a) => a.forEach(kill)); this.views.forEach((v) => this.killView(v));
@@ -289,6 +292,7 @@ export class Engine implements RenderEngine {
     f('motion', G.MOTION, { tColor: tex(), tVel: tex(), tTile: tex(), uRad: { value: new THREE.Vector3() }, uSpan: { value: 1 } }, { MB_TAPS: Math.max(1, t.mb) });
     f('bloomFirst', G.BLOOM_DOWN, { tSrc: tex(), uT: v4() }, { FIRST: 1 });
     f('bloomDown', G.BLOOM_DOWN, { tSrc: tex(), uT: v4() }, { FIRST: 0 });
+    f('bloomKeep', G.BLOOM_KEEP, { ...D, tSrc: tex(), tPrev: tex(), uPrevVP: { value: this.view.prevVP }, uK: { value: 1 } });
     f('bloomUp', G.BLOOM_UP, { tSrc: tex(), tBase: tex(), uW: { value: 1 } });
     f('streak', G.STREAK, { tSrc: tex(), uS: { value: new THREE.Vector2() } });
     f('sunVis', G.SUN_VIS, { tDepth: tex(), tPrev: tex(), uSun: v4(), uK: { value: 1 } });
@@ -603,9 +607,13 @@ export class Engine implements RenderEngine {
     this.timer.section('bloom');
     const n = this.rtDown.length;
     m.bloomFirst.uniforms.tSrc.value = color; (m.bloomFirst.uniforms.uT.value as THREE.Vector4).set(v[LK.blT], Math.max(1e-3, v[LK.blK]), 90, 0); P.draw(m.bloomFirst, this.rtDown[0]);
-    for (let i = 1; i < n; i++) { m.bloomDown.uniforms.tSrc.value = this.rtDown[i - 1].texture; P.draw(m.bloomDown, this.rtDown[i]); }
+    const keep = w.glow[w.glowI ^= 1], ku = m.bloomKeep.uniforms; // from level KEEP on (1/16 of the picture) the glow has a memory
+    for (let i = 1; i < n; i++) {
+      m.bloomDown.uniforms.tSrc.value = i === KEEP + 1 ? keep.texture : this.rtDown[i - 1].texture; P.draw(m.bloomDown, this.rtDown[i]);
+      if (i === KEEP) { ku.tSrc.value = this.rtDown[i].texture; ku.tPrev.value = w.glow[w.glowI ^ 1].texture; ku.uPrevVP.value = w.prevVP; ku.uK.value = w.valid ? 1 - Math.exp(-this.dt / 0.09) : 1; P.draw(m.bloomKeep, keep); }
+    }
     const spread = 0.55 + 0.6 * v[LK.blR]; let up = this.rtDown[n - 1].texture, norm = 1;
-    for (let i = n - 2; i >= 0; i--) { const u = m.bloomUp.uniforms; u.tSrc.value = up; u.tBase.value = this.rtDown[i].texture; u.uW.value = spread; P.draw(m.bloomUp, this.rtUp[i]); up = this.rtUp[i].texture; norm = norm * spread + 1; }
+    for (let i = n - 2; i >= 0; i--) { const u = m.bloomUp.uniforms; u.tSrc.value = up; u.tBase.value = i === KEEP ? keep.texture : this.rtDown[i].texture; u.uW.value = spread; P.draw(m.bloomUp, this.rtUp[i]); up = this.rtUp[i].texture; norm = norm * spread + 1; }
     const flareAmt = v[LK.flare];
     const streakOn = (flareAmt > 0.01 || fx.boost > 0.01) && !this.skip.has('streak');
     if (streakOn) {
@@ -617,7 +625,7 @@ export class Engine implements RenderEngine {
     _v4.set(this.cameraPos.x + v[0] * 1e4, this.cameraPos.y + v[1] * 1e4, this.cameraPos.z + v[2] * 1e4, 1).applyMatrix4(this.vp);
     const su = _v4.x / _v4.w * 0.5 + 0.5, sv = _v4.y / _v4.w * 0.5 + 0.5, front = _v4.w > 0 && Math.abs(su - 0.5) < 0.62 && Math.abs(sv - 0.5) < 0.62 && v[LK.sun] > 0.01 ? 1 : 0;
     const sd = w.sun[w.sunI], sp = w.sun[w.sunI ^ 1]; w.sunI ^= 1;
-    m.sunVis.uniforms.tDepth.value = this.rtHdr.depthTexture; m.sunVis.uniforms.tPrev.value = sp.texture; m.sunVis.uniforms.uK.value = w.valid ? 1 - Math.exp(-this.dt / 0.05) : 1;
+    m.sunVis.uniforms.tDepth.value = this.rtHdr.depthTexture; m.sunVis.uniforms.tPrev.value = sp.texture; m.sunVis.uniforms.uK.value = w.valid ? 1 - Math.exp(-this.dt / 0.09) : 1;
     (m.sunVis.uniforms.uSun.value as THREE.Vector4).set(su, sv, front, this.rh / this.rw); P.draw(m.sunVis, sd);
     const rain = t.lens ? v[LK.rain] : 0;
     const lensOn = t.lens && (rain > 0.01 || flareAmt > 0.01);

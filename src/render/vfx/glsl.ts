@@ -67,6 +67,9 @@ void main() {
   vec3 rel = v - uCamVel * 0.8; float rl = length(rel); vec2 sd = vec2(dot(rel, R), dot(rel, U)) / max(rl, 1.0); float st = min(rl * 0.012 / max(size, 0.2), 1.2) * length(sd); if (st > 0.01) { sd = normalize(sd); o += sd * dot(o, sd) * st; }
   vec3 P = p + (R * o.x + U * o.y) * size; float lift = dot(P - p, a4.xyz); P += a4.xyz * max(0.0, -lift - size * 0.35) * 0.6; // do not dive into the road
   vQ = vec4(q, seed, a);
+  // puffs between the camera and the car it follows turn thin, whoever left them
+  vec3 hv = agRigHero.xyz - cameraPosition, pv = p - cameraPosition; float along = dot(pv, hv) / max(dot(hv, hv), 1e-3), off = length(pv - hv * along);
+  near *= 1.0 - 0.75 * exp(-agSq(off / (0.9 + 1.4 * along + 0.5 * size))) * smoothstep(0.0, 0.2, along) * smoothstep(1.05, 0.7, along);
   float op = a4.w * near * smoothstep(0.0, 0.06, a) * pow(1.0 - a, 1.4); vC = vec4(a2.rgb, op); vHot = a3.y * (1.0 - a * 1.25);
   vec3 h = (agShadowMat[1] * vec4(p, 1.0)).xyz; float sh = agMisc.z > 1.5 && agInside(h) > 0.5 ? texture(agShadow1, h) : 1.0; vSun = agSunColor.rgb * sh;
   vec3 L = agFxDiffuse(p, normalize(V + a4.xyz), 0.8) * 1.2;

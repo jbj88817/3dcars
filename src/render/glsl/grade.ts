@@ -108,7 +108,8 @@ void main() {
   c = lift3(c);
   if (uFilter > 0) c = applyFilter(clamp(c, 0.0, 1.0), uFilter, vUv);
   c = mix(c, uFlash.rgb, uFlash.a) * uFade;
-  gl_FragColor = vec4(toSrgb(clamp(c, 0.0, 1.0)), 1.0);
+  // the target is 8 bit: half a step of noise here, or slow gradients in dark skies keep their steps under the grain
+  gl_FragColor = vec4(toSrgb(clamp(c, 0.0, 1.0)) + (agHash21(gl_FragCoord.xy + fract(agTime.z * 0.5698403) * 751.0) - 0.5) / 255.0, 1.0);
 }
 `;
 
