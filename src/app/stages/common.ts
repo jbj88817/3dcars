@@ -31,8 +31,10 @@ export const isRealEngine = (engine: RenderEngine) => 'agEnv' in engine.shared;
 
 /** Lens shift in fractions of the picture: verticals stay vertical while the subject moves off centre. Keeps the horizontal field on narrow windows. */
 export function setLens(cam: THREE.PerspectiveCamera, fov: number, sx: number, sy: number, minAspect = 1.7) {
-  const k = Math.max(1, minAspect / cam.aspect); cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * k)); cam.setViewOffset(1, 1, sx, sy, 1, 1);
+  const k = Math.max(1, minAspect / cam.aspect); cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * k)); shiftLens(cam, sx, sy);
 }
+/** Moves the picture by fractions of its size: positive sx = subject further left, positive sy = subject further up. Keeps the aspect ratio, which `setViewOffset` overwrites with fullWidth / fullHeight. */
+export function shiftLens(cam: THREE.PerspectiveCamera, sx: number, sy: number) { const w = cam.aspect; cam.setViewOffset(w, 1, sx * w, sy, w, 1); }
 /** Critically damped spring step. */
 export function spring(x: number, v: number, target: number, smooth: number, dt: number): [number, number] {
   const w = 2 / smooth, k = w * dt, e = 1 / (1 + k + 0.48 * k * k + 0.235 * k * k * k), c = x - target, t = (v + w * c) * dt; return [target + (c + t) * e, (v - w * t) * e];

@@ -13,6 +13,7 @@ import type { CamMode } from './camera';
 import { ClearView } from './clearview';
 import { fallbackEngine, safeCars } from './fallback';
 import { GarageStage } from './garage';
+import { Director } from './stages/director';
 import { GhostCar } from './ghostcar';
 import { Input, type NavAction } from './input';
 import type { Modules } from './modules';
@@ -53,7 +54,7 @@ export class App implements AppApi {
   ready = false; frozen = false;
   /** Main-thread time per frame, smoothed. */
   cpuMs = 0;
-  private garage: GarageStage | null = null; private ghostCar: GhostCar | null = null; private view = new ClearView(); private inGarage = false;
+  private garage: GarageStage | null = null; private ghostCar: GhostCar | null = null; private view = new ClearView(); private inGarage = false; private director: Director | null = null;
   private audio: AudioEngine; private ui: GameUI | null = null;
   private quiet: Bus = createBus();
   private quality: Quality; private fps = 60; private slow = 0; private frameMs = 16;
@@ -188,7 +189,7 @@ export class App implements AppApi {
   }
   private leaveGarage() {
     if (!this.inGarage) return;
-    this.inGarage = false; this.engine.scene.remove(this.garage!.group); this.fx.fade = 1; if (this.stage) this.mountStage(this.stage);
+    this.inGarage = false; this.fx.dof.enabled = false; this.engine.scene.remove(this.garage!.group); this.fx.fade = 1; if (this.stage) this.mountStage(this.stage);
   }
   private mountStage(s: TrackStage) { this.engine.scene.add(s.group); s.trackCars(this.focusCar); this.engine.setSky(s.env.sky); this.engine.setLook(s.env.look); }
   preview(carId: string, liveryId: string) {
@@ -223,7 +224,7 @@ export class App implements AppApi {
     race.cars.forEach((_, i) => race.setAuto(i, true));
     // already in full swing when the title appears
     for (let i = 0; i < 120 * 16; i++) race.step();
-    race.interpolate(1); this.focusCar = race.order[2]; this.focusT = 14; stage.rig.setMode('cine'); this.acc = 0; this.wasRace = false;
+    race.interpolate(1); this.director = null; this.focusCar = race.order[2]; this.focusT = 14; stage.rig.setMode('cine'); this.acc = 0; this.wasRace = false;
     this.audio.setRace(null); await this.warm(stage);
   }
 
@@ -425,10 +426,12 @@ export class App implements AppApi {
     else if (dt > 0 || visible) {
       if (race.phase !== 'intro' && rig.mode === 'intro' && race.time > -3.15) { rig.setMode(this.camMode); }
       if (race.phase === 'intro' && rig.introT > rig.introDur - 0.28) this.fx.fade = Math.max(this.fx.fade, 0.0);
-      rig.update(dt, race, this.focusCar, this.rigSet());
+      if (race.mode === 'attract' && !this.params.cam) { // the show behind the title: src/app/stages/director.ts picks car, shot and cut
+        const i = (this.director ??= new Director(stage.track, this.engine, this.quality, race.steps)).update(dt, race, rig.state, this.fx); if (i !== this.focusCar) { this.focusCar = i; stage.trackCars(i); }
+      } else { if (this.director) { this.director = null; this.fx.dof.enabled = false; } rig.update(dt, race, this.focusCar, this.rigSet()); }
     }
     // attract: follow the action, change car now and then
-    if (race.mode === 'attract' || (this.results && !this.params.cam)) { this.focusT -= dt; if (this.focusT <= 0) { this.focusT = 11 + (race.steps % 7); const near = race.order[(race.steps >> 3) % Math.min(5, race.cars.length)]; if (near !== this.focusCar) { this.focusCar = near; rig.snap(); stage.trackCars(near); } } }
+    if (!this.params.cam && race.mode !== 'attract' && this.results) { this.focusT -= dt; if (this.focusT <= 0) { this.focusT = 11 + (race.steps % 7); const near = race.order[(race.steps >> 3) % Math.min(5, race.cars.length)]; if (near !== this.focusCar) { this.focusCar = near; rig.snap(); stage.trackCars(near); } } }
     if (race.mode === 'attract' && race.cars[race.order[0]].progress > race.laps * race.track.length && !this.relaunching) { this.relaunching = true; this.fx.fade = 1; void this.attract(stage.def.id).finally(() => { this.relaunching = false; }); }
     this.view.update(dt, race.cars, stage.visuals, this.focusCar, rig.state.camera, rig.mode);
     stage.updateVisuals(dt, this.time, this.focusCar, rig.state.camera, this.fx, false); this.view.hide(stage.visuals); this.ghostCar?.update(dt, this.time, rig.state.camera);
