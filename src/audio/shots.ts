@@ -2,7 +2,8 @@
 import type * as THREE from 'three';
 import { SPRITE, SPRITE_FILE, SPRITE_SYNC } from './manifest.gen';
 import type { Ear } from './cars';
-import { assetUrl, clamp, Knob, semis } from './util';
+import { assetBytes } from '../core/assets';
+import { clamp, Knob, semis } from './util';
 
 export interface Shot { gain?: number; pan?: number; rate?: number; delay?: number; ui?: boolean; prio?: number; /** semitones on top of the key */ st?: number; lp?: number }
 interface Voice { g: GainNode; p: StereoPannerNode; f: BiquadFilterNode; src: AudioBufferSourceNode | null; name: string; prio: number; end: number; t: number; bus: AudioNode | null }
@@ -32,8 +33,7 @@ export class Shots {
   }
 
   async load() {
-    const r = await fetch(assetUrl(SPRITE_FILE)); if (!r.ok) throw new Error(`sprite ${r.status}`);
-    const b = await this.ctx.decodeAudioData(await r.arrayBuffer());
+    const b = await this.ctx.decodeAudioData(await assetBytes(`audio/${SPRITE_FILE}`));
     // find the sync click: decoders differ in how much codec delay they leave in
     const d = b.getChannelData(0), n = Math.floor(0.14 * b.sampleRate); let pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(d[i]));
     let i = 0; while (i < n && Math.abs(d[i]) < pk * 0.5) i++;

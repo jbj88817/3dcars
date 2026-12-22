@@ -1,5 +1,6 @@
 /** Kit loading, batching with distance LOD, and swept geometry that shares the kit's vertex format. */
 import * as THREE from 'three';
+import { assetBlob } from '../../core/assets';
 import type { EnvContext, Quality, TrackFrame, TrackRuntime } from '../../core/types';
 import { PREMULT } from '../../render';
 import { KIT_FRAG, KIT_VERT, LEAF_FRAG, PARAPET_FRAG } from './glsl';
@@ -163,8 +164,7 @@ export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** Texture from /assets/meridian, decoded off the main thread. */
 export async function texture(file: string, o: { srgb?: boolean; repeat?: 's' | 'both' | 'none'; aniso?: number; scale?: number } = {}): Promise<THREE.Texture> {
-  const r = await fetch(`${import.meta.env.BASE_URL}assets/meridian/${file}`); if (!r.ok) throw new Error(`meridian: ${file} ${r.status}`);
-  const blob = await r.blob(), opt: ImageBitmapOptions = { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+  const blob = await assetBlob(`meridian/${file}`), opt: ImageBitmapOptions = { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
   let bmp = await createImageBitmap(blob, opt); if (o.scale && o.scale < 1) { const small = await createImageBitmap(blob, { ...opt, resizeWidth: Math.round(bmp.width * o.scale), resizeHeight: Math.round(bmp.height * o.scale), resizeQuality: 'high' }); bmp.close(); bmp = small; }
   const t = new THREE.Texture(bmp); t.flipY = false; t.colorSpace = o.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = o.repeat === 'none' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.wrapT = o.repeat === 'both' ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = o.aniso ?? 4; t.needsUpdate = true; return t;

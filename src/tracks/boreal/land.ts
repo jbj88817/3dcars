@@ -1,6 +1,6 @@
 /** Terrain, glacier, lake: loads the sculpted meshes and owns their materials. */
 import * as THREE from 'three';
-import { assetUrl } from '../../app/loader';
+import { assetBlob } from '../../core/assets';
 import type { EnvContext } from '../../core/types';
 import { ICE, LAND, SNOW } from './glsl';
 
@@ -31,7 +31,7 @@ void main() {
 }`;
 
 export async function loadTexture(name: string, opts: { repeat?: boolean; aniso?: number; mips?: boolean } = {}): Promise<THREE.Texture> {
-  const blob = await (await fetch(assetUrl(`boreal/${name}`))).blob(), bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const blob = await assetBlob(`boreal/${name}`), bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const t = new THREE.Texture(bmp as unknown as HTMLImageElement); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = opts.mips ?? true; t.minFilter = t.generateMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
   if (opts.repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = opts.aniso ?? 8; t.needsUpdate = true; return t;
 }

@@ -1,5 +1,5 @@
 /**
- * Hosts the custom DSP. Normally on the audio thread (AudioWorklet); on plain-http origins, where worklets do not exist,
+ * Hosts the custom DSP. Normally on the audio thread (AudioWorklet); on plain-http origins, where worklets do not exist, or if the worklet is refused,
  * the same code runs in a ScriptProcessor so the game still sounds right.
  */
 import source from './worklet.js?raw';
@@ -12,13 +12,14 @@ interface ProcClass { new (o: unknown): Proc; parameterDescriptors?: { name: str
 export class DspHost {
   private classes: Record<string, ProcClass> | null = null;
   ready = false;
-  readonly native: boolean;
+  native: boolean;
   constructor(private ctx: AudioContext) { this.native = !!ctx.audioWorklet && typeof AudioWorkletNode !== 'undefined'; }
 
   async load() {
     if (this.native) {
-      const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-      try { await this.ctx.audioWorklet.addModule(url); this.ready = true; return; } finally { URL.revokeObjectURL(url); }
+      // a page opened by double click (file://) may not run code from blob addresses, but from data addresses it may
+      const file = location.protocol === 'file:', url = file ? `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}` : URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+      try { await this.ctx.audioWorklet.addModule(url); this.ready = true; return; } catch (e) { console.info('no audio worklet here, using the script processor:', e); this.native = false; } finally { if (!file) URL.revokeObjectURL(url); }
     }
     const reg: Record<string, ProcClass> = {};
     class Base { port = { onmessage: null, postMessage() {} }; }

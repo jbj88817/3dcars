@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { assetBytes } from '../core/assets';
 
 type P3 = [number, number, number];
 /** Positions in `wheels`, `tail` are in Blender axes (x right, y forward, z up) as authored; `p3` fields are three.js axes. */
@@ -16,7 +17,7 @@ export interface CarModel { bones: { name: string; p: P3 }[]; meta: CarMeta; /**
 
 export async function loadModel(id: string, onProgress?: (v: number) => void): Promise<CarModel> {
   const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/cars/${id}.glb`, (e) => { if (e.total) onProgress?.(e.loaded / e.total); });
+  const gltf = await loader.parseAsync(await assetBytes(`cars/${id}.glb`, onProgress), '');
   const { bones, meta } = gltf.scene.userData as { bones: CarModel['bones']; meta: CarMeta };
   for (const n of meta.nozzles) n.p3 = [n.p[0], n.p[2], -n.p[1]];
   const lods: CarModel['lods'] = [];

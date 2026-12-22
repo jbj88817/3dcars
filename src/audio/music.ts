@@ -1,7 +1,8 @@
 /** Adaptive music: sample-locked stems, the race start on the downbeat, the final-lap key change. */
 import { CUES, type CueMeta } from './manifest.gen';
 import type { Mixer } from './mixer';
-import { assetUrl, clamp01, ease, Knob, smoothstep } from './util';
+import { assetBytes } from '../core/assets';
+import { clamp01, ease, Knob, smoothstep } from './util';
 
 /** Final lap: one semitone up, which is also 6 % faster. */
 export const LIFT = 2 ** (1 / 12);
@@ -33,7 +34,7 @@ export class Music {
 
   private fetchRaw(file: string) {
     let p = this.raw.get(file);
-    if (!p) { p = fetch(assetUrl(file)).then((r) => { if (!r.ok) throw new Error(`${file}: ${r.status}`); return r.arrayBuffer(); }); p.catch(() => this.raw.delete(file)); this.raw.set(file, p); }
+    if (!p) { p = assetBytes(`audio/${file}`); p.catch(() => this.raw.delete(file)); this.raw.set(file, p); }
     return p;
   }
   /** Download every cue in the background, one after the other. Decoding waits until a cue is needed. */

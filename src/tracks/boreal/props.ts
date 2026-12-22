@@ -1,6 +1,6 @@
 /** The kit in the landscape: one material, one multi-draw batch per stretch of country, culled per piece. Pieces and places come from tools/blender/boreal/kit.py and place.py. */
 import * as THREE from 'three';
-import { assetUrl } from '../../app/loader';
+import { assetJson } from '../../core/assets';
 import type { EnvContext } from '../../core/types';
 import { wide, type Land } from './land';
 
@@ -124,7 +124,7 @@ export class Batch extends THREE.BatchedMesh {
 export interface Props { group: THREE.Group; sites: Sites; geo: Map<string, THREE.BufferGeometry>; mat: THREE.ShaderMaterial; update(dt: number, t: number): void; dispose(): void }
 
 export async function buildProps(ctx: EnvContext, land: Land, signs: THREE.Texture): Promise<Props> {
-  const [glb, sites, serac] = await Promise.all([ctx.loadModel('boreal/kit.glb'), fetch(assetUrl('boreal/sites.json')).then((r) => r.json() as Promise<Sites>), ctx.loadModel('boreal/serac.glb')]), S = ctx.shared, group = new THREE.Group(); group.name = 'borealProps';
+  const [glb, sites, serac] = await Promise.all([ctx.loadModel('boreal/kit.glb'), assetJson<Sites>('boreal/sites.json'), ctx.loadModel('boreal/serac.glb')]), S = ctx.shared, group = new THREE.Group(); group.name = 'borealProps';
   const geo = new Map<string, THREE.BufferGeometry>(); glb.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const g = m.geometry; if (!(g.index!.array instanceof Uint32Array)) g.setIndex(new THREE.BufferAttribute(new Uint32Array(g.index!.array), 1)); g.computeBoundingSphere(); geo.set(m.name, g); });
   const mat = new THREE.ShaderMaterial({ name: 'borealKit', vertexShader: VERT, fragmentShader: FRAG, uniforms: { agShadow0: S.agShadow0, agShadow1: S.agShadow1, agShadow2: S.agShadow2, agEnv: S.agEnv, agEnvLod: S.agEnvLod, agNoiseTex: S.agNoiseTex, uSigns: { value: signs }, uCave: { value: new THREE.Vector4(-250.3, 88, -1941.7, 118) } } });
   const low = ctx.quality === 'low', d = sites.d, n = d.length / STRIDE, cells = new Map<string, number[]>(), rotors: number[] = [], batches: Batch[] = [];

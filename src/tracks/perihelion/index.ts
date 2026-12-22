@@ -1,5 +1,6 @@
 /** PERIHELION: scenery of the orbital circuit. */
 import * as THREE from 'three';
+import { assetImage } from '../../core/assets';
 import type { EnvContext, TrackEnvironment, TrackModule } from '../../core/types';
 import { def } from './layout';
 import { look, road } from './look';
@@ -11,7 +12,7 @@ import { compose } from './world';
 import { makeGlazing, makeGlitter, makePlumes, makeSail, makeSparks } from './fx';
 import { marks } from './layout';
 
-const tex = (url: string, aniso: number) => new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}assets/perihelion/${url}`).then((t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; t.colorSpace = THREE.NoColorSpace; return t; });
+const tex = (file: string, aniso: number) => assetImage(`perihelion/${file}`).then((u) => new THREE.TextureLoader().loadAsync(u)).then((t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; t.colorSpace = THREE.NoColorSpace; return t; });
 
 /** Light of the mining lamps on the walls of the hollow: one number per vertex, in the spare channel. */
 function bakeLamps(rocks: Kit, yard: Yard) {

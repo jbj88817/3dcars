@@ -1,5 +1,6 @@
 /** SHINKAI-9: the environment. plan.ts places the kit, city.ts shades it, light.ts lights it, field.ts decides what is drawn. */
 import * as THREE from 'three';
+import { assetImage } from '../../core/assets';
 import type { EnvContext, TrackEnvironment, TrackModule } from '../../core/types';
 import { cityMaterial } from './city';
 import { Field, readKit } from './field';
@@ -41,7 +42,7 @@ function bounds(path: Path): [THREE.Vector3, THREE.Vector3] { const a = new THRE
 
 async function build(ctx: EnvContext): Promise<TrackEnvironment> {
   const { track, shared, quality } = ctx, low = quality === 'low', density = low ? 0.35 : quality === 'medium' ? 0.7 : 1, detail = low ? 0.55 : quality === 'medium' ? 0.8 : quality === 'ultra' ? 1.3 : 1;
-  const base = `${import.meta.env.BASE_URL}assets/shinkai/`, tex = (n: string) => new THREE.TextureLoader().loadAsync(base + n).then((t) => { t.colorSpace = THREE.NoColorSpace; t.anisotropy = low ? 1 : 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t; });
+  const tex = (n: string) => assetImage(`shinkai/${n}`).then((u) => new THREE.TextureLoader().loadAsync(u)).then((t) => { t.colorSpace = THREE.NoColorSpace; t.anisotropy = low ? 1 : 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t; });
   const files = Promise.all([ctx.loadModel('shinkai/kit.glb'), ctx.loadModel('shinkai/dancer.glb'), tex('signs.webp'), tex('rooms.webp')]);
   const group = new THREE.Group(); group.name = 'shinkai'; const t0 = performance.now();
   const path = new Path(track), light = new LightGrid(...bounds(path)); ctx.progress(0.1);

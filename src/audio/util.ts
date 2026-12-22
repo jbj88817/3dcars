@@ -19,4 +19,3 @@ export class Knob {
   jump(v: number) { this.last = v; this.p.cancelScheduledValues(0); this.p.setValueAtTime(v, this.ctx.currentTime); }
 }
 
-export const assetUrl = (f: string) => `${import.meta.env.BASE_URL}assets/audio/${f}`;
