@@ -111,7 +111,7 @@ $('int').oninput = () => audio.setIntensity(+($('int') as HTMLInputElement).valu
 const btn = (p: string, label: string, fn: () => void) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { void audio.unlock().then(fn); }; $(p).append(b); return b; };
 for (const c of Object.keys(CUES)) btn('cues', c, () => { mock = null; audio.setRace(null); audio.setIntensity(+($('int') as HTMLInputElement).value); audio.music(c); });
 btn('cues', 'silence', () => audio.music(null)); btn('cues', 'final lap lift', () => void audio.debug.music!.finalLap(1));
-for (const t of ['meridian', 'shinkai', 'perihelion']) btn('race', `race: ${t}`, () => { start(t); });
+for (const t of ['meridian', 'shinkai', 'perihelion', 'boreal']) btn('race', `race: ${t}`, () => { start(t); });
 for (const c of ['aurelle', 'hadrian', 'lancet', 'basalto']) btn('race', `drive ${c}`, () => { start('meridian', [[0.02, (m) => { m.p.input.throttle = 1; }], [9, (m) => { m.p.input.throttle = 0; m.p.input.brake = 0.6; }], [12, (m) => { m.p.input.throttle = 1; m.p.input.brake = 0; }]], -1, c); audio.music(null); });
 let paused = false; btn('race', 'pause', () => { paused = !paused; audio.setPaused(paused); }); btn('race', 'stop', stop);
 for (const n of Object.keys(SPRITE).filter((k) => !SPRITE[k].loop)) btn('fx', n, () => audio.debug.shots!.play(n));

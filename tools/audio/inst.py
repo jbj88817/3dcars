@@ -624,6 +624,112 @@ def soft_lead(m, dur, vel=.8, glide_from=None, gt=.05, shape='saw', fc=3200, vib
     return fade(x * adsr(n, dur, a, .6, .85, r)[:, None] * (.35 + .65 * vel), .001, .012).astype(np.float32)
 
 
+# ═════════════════════════ ice ═════════════════════════
+
+def glass(m, dur=1.4, vel=.7, seed=1, air=1.0):
+    """Struck ice: a clear fundamental, bar modes that die at once, a beating pair and a tiny crack at the front."""
+    f = float(mtof(m))
+    k = min(1.0, (880 / f) ** .5)
+    n = secs(dur)
+    t = np.arange(n) / SR
+    out = np.zeros((n, 2), np.float32)
+    for c, d in enumerate((-1, 1)):
+        x = np.sin(TAU * f * (1 + d * .0007) * t) * np.exp(-t / (.55 * k * (.6 + .4 * dur)))
+        x += .34 * np.sin(TAU * f * 2.003 * t + c) * np.exp(-t / (.30 * k))
+        for r_, a, tau in ((2.756, .30, .085), (5.404, .20, .040), (8.93, .10, .018)):
+            if f * r_ < 17000:
+                x += a * vel * np.sin(TAU * f * r_ * (1 + d * .001) * t + c * 1.3) * np.exp(-t / (tau * (.7 + .3 * k)))
+        out[:, c] = x
+    q = secs(.03)
+    tick = eq(noise(q, (seed, 'ice')), ('hp', 5200, 2), ('lp', 13000, 1)) * np.exp(-np.arange(q) / SR / .0035)
+    out[:q] += (tick * .30 * vel * air)[:, None]
+    return fade(out * vel * .62, .0006, dur * .3).astype(np.float32)
+
+
+def bowed(m, dur, vel=.7, a=.5, r=.9, seed=1, grit=1.0):
+    """Bowed glass: near-sine partials that swell one after the other, stick-slip shimmer, breath of friction around the partials."""
+    n = secs(dur + r + .05)
+    t = np.arange(n) / SR
+    rr = rng((seed, m, 'bow'))
+    f = float(mtof(m))
+    out = np.zeros((n, 2), np.float32)
+    for i, (h, g) in enumerate(((1, 1.0), (2.0, .55), (3.0, .30), (4.0, .16), (5.02, .12), (6.03, .06), (8.1, .035))):
+        if f * h > 12000:
+            break
+        for c in range(2):
+            dr = 5 * np.sin(TAU * (rr.uniform(.07, .22) * t + rr.random())) + rr.normal(0, 2.5)
+            sh = 1 + .34 * np.sin(TAU * (rr.uniform(.25, .9) * t + rr.random())) * min(1, .4 + .2 * i)
+            at = np.clip(t / (a * (1 + .35 * i)), 0, 1)
+            out[:, c] += (np.sin(TAU * np.cumsum(f * h * 2 ** (dr / 1200)) / SR + rr.uniform(0, TAU)) * g * sh * at * at * (3 - 2 * at)).astype(np.float32)
+    for c in range(2):
+        w = noise(n, (seed, m, 'fr', c))
+        fr = svf(w, np.full(n, f * 2.0), 14, 'bp') * .5 + svf(w, np.full(n, min(9000, f * 5.0)), 9, 'bp') * .35
+        out[:, c] += fr * grit * .45 * np.clip(t / a, 0, 1)
+    return fade(out * adsr(n, dur, .004, 9, 1, r, 3)[:, None] * vel * .5, .003, .03).astype(np.float32)
+
+
+def sing(events, seed=1, vib=26, low=.35, bright=1.0, takes=3):
+    """One breath of a lead, rendered as a single performance. events: [(start s, length s, midi, vel, glide)].
+    Pitch, vowel, loudness and tone move continuously, so nothing restarts between the notes."""
+    end = max(s + d for s, d, *_ in events)
+    n = secs(end + .35)
+    t = np.arange(n) / SR
+    out = np.zeros((n, 2), np.float32)
+    for tk in range(takes):
+        rr = rng((seed, tk, 'sing'))
+        pit = np.full(n, float(events[0][2]))
+        amp = np.zeros(n)
+        vd = np.zeros(n)
+        op = np.zeros(n)      # vowel: 0 = 'oo', 1 = 'ah'
+        off = rr.normal(0, .006) if tk else 0.0
+        for i, (s, d, m, v, gl) in enumerate(events):
+            a, b = secs(max(0, s + off)), min(n, secs(s + d + off))
+            u = np.arange(n - a) / SR
+            if i == 0:
+                pit[a:] = m - (.9 + .5 * v) * np.exp(-u / .035)
+            else:
+                iv = m - events[i - 1][2]
+                gt = (.085 if gl else .030) * (1 + .035 * abs(iv)) * rr.uniform(.9, 1.15)
+                x = np.clip(u / (gt * 1.6), 0, 1)
+                k = x * x * (3 - 2 * x)
+                over = .10 * np.sign(iv) * min(1, abs(iv) / 5) * np.exp(-((u - gt * 2.2) / (gt * .8)) ** 2)   # slight overshoot, like a voice
+                pit[a:] = pit[a] * (1 - k) + m * k + over
+            w = np.arange(b - a) / SR
+            L = max(.05, d)
+            swell = (.78 + .22 * np.sin(np.pi * np.clip(w / L, 0, 1) ** .8)) if d > .4 else np.ones(len(w)) * .95
+            lev = (.45 + .55 * v) * swell
+            dip = 1 - (.0 if gl or i == 0 else .42) * np.exp(-((w - .004) / .016) ** 2)
+            amp[a:b] = lev * dip
+            vd[a:b] = np.clip((w - .20 - .06 * rr.random()) / .30, 0, 1) * (vib * (.75 + .5 * v)) * (1 + .15 * rr.normal())
+            op[a:b] = np.clip(.42 + .5 * v + .022 * (m - 74) - .55 * np.exp(-w / .055) * (0 if gl else 1), 0, 1)
+            if i + 1 < len(events):   # hold through to the next note
+                nx = secs(events[i + 1][0] + off)
+                if nx > b:
+                    amp[b:nx], vd[b:nx], op[b:nx] = amp[b - 1], vd[b - 1], op[b - 1]
+        one = lambda x, tau: signal.lfilter([1 - np.exp(-1 / (tau * SR))], [1, -np.exp(-1 / (tau * SR))], x)
+        amp, vd, op = one(one(amp, .009), .009), one(vd, .03), one(op, .035)
+        rate = 5.35 + .35 * np.sin(TAU * .11 * t + rr.uniform(0, 6)) + .12 * rr.normal()
+        jit = one(rr.normal(0, 1, n), .09) * 260 + one(rr.normal(0, 1, n), .5) * 700
+        c = vd * np.sin(TAU * np.cumsum(rate) / SR + rr.uniform(0, .8)) + np.clip(jit, -9, 9) + (0, -6, 6)[tk]
+        f = mtof(pit) * 2 ** (c / 1200)
+        trem = 1 + .05 * vd / max(1, vib) * np.sin(TAU * np.cumsum(rate) / SR + 1.1)
+        src = osc('glottal', f, n, rr.random()) * .8 + osc('saw', f, n, rr.random()) * .45 + low * osc('pulse25', f / 2, n, rr.random()) * .5
+        br = eq(noise(n, (seed, tk, 'air')), ('hp', 1800, 1), ('lp', 9500, 1)) * (.05 + .06 * op)
+        src = src + br
+        y = np.zeros(n, np.float32)
+        sh = 1.10
+        for k in range(5):
+            F = (VOWELS['oo'][0][k] * (1 - op) + VOWELS['ah'][0][k] * op) * sh
+            F = np.maximum(F, f * 1.02) if k == 0 else F       # singers tune the first formant to the note
+            G = db(VOWELS['oo'][1][k] * (1 - op) + VOWELS['ah'][1][k] * op)
+            B = (VOWELS['oo'][2][k] * (1 - op) + VOWELS['ah'][2][k] * op) * 1.5
+            y += svf(src.astype(np.float32), F, F / B, 'bp') * G
+        d = ladder(src.astype(np.float32), 700 + f * 1.6 + 3000 * bright * amp ** 1.5, .10, 1.2)
+        x = saturate((y * 2.2 * .6 + d * .5) * amp * trem, 1.5, os=2)
+        out += pan(x, (0, -.55, .55)[tk]) * (1, .5, .5)[tk]
+    return fade(out * .8, .002, .03).astype(np.float32)
+
+
 # ═════════════════════════ transitions ═════════════════════════
 
 def riser(dur, seed=1, f0=300, f1=9000, tone=None, trem=None, q=1.3):

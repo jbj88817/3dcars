@@ -753,6 +753,32 @@ def _():
     return looped(b, L)
 
 
+@sfx('wind', -25, loop=True)
+def _():
+    """Cold wind in a glacier canyon: gusts that wander across the picture, thin whistles off the ice edges, blown snow."""
+    L = 11.0
+    n = secs(L + 3)
+    t = np.arange(n) / SR
+    r = rng('wind')
+    b = np.zeros((n, 2), np.float32)
+    P = r.uniform(0, 1, 8)
+    g = .5 + .27 * np.sin(TAU * (t / L + P[0])) + .15 * np.sin(TAU * (2 * t / L + P[1])) + .08 * np.sin(TAU * (5 * t / L + P[2]))
+    for c in range(2):
+        lag = .09 * c
+        gg = .5 + .27 * np.sin(TAU * (t / L + P[0] + lag)) + .15 * np.sin(TAU * (2 * t / L + P[1] - lag)) + .08 * np.sin(TAU * (5 * t / L + P[2] + lag))
+        w = pink(n, ('wn', c))
+        b[:, c] = svf(w, 170 + 520 * gg ** 1.5, .9) * 1.3 * (.35 + .65 * gg)
+        b[:, c] += svf(w, 420 + 900 * gg ** 1.4, 3.2, 'bp') * .9 * gg ** 1.3
+        # blown snow: a dry hiss that comes with the gusts
+        b[:, c] += eq(noise(n, ('sn', c)), ('hp', 4200, 1), ('lp', 10500, 1)) * .10 * np.clip(gg - .35, 0, 1) ** 1.6 * (1 + .5 * np.sin(TAU * (t * 23 / L + c * .3)))
+    for i, f in enumerate((587.3, 784.0, 1174.7)):   # edges of ice singing, only at the top of a gust
+        q = noise(n, ('wh', i))
+        fr = f * (1 + .035 * np.sin(TAU * (t * (i + 1) / L + P[3 + i])) + .05 * (g - .5))
+        w = svf(svf(q, fr, 28, 'bp'), fr, 16, 'bp') * np.clip(g - .42 + .1 * np.sin(TAU * (t * (i + 2) / L + P[5])), 0, 1) ** 1.5
+        b += pan(w.astype(np.float32), (-.6, .5, .1)[i]) * (2.6, 2.0, 1.2)[i]
+    return looped(verb(eq(b, ('hp', 45, 2)), IR_L, -13), L)
+
+
 @sfx('missileloop', -18, loop=True)
 def _():
     L = 1.0

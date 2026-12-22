@@ -6,9 +6,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 WORK, OUT = ROOT / 'shots/audio', ROOT / 'public/assets/audio'
-CUES = ['meridian', 'shinkai', 'perihelion', 'title', 'garage', 'results', 'podium']
+CUES = ['meridian', 'shinkai', 'perihelion', 'boreal', 'title', 'garage', 'results', 'podium']
 RATE = {'base': 72, 'drive': 72, 'peak': 52, 'full': 78, 'sfx': 84}
-CLIMAX = {'meridian': 'C1', 'shinkai': 'neuro', 'perihelion': 'drop'}
+CLIMAX = {'meridian': 'C1', 'shinkai': 'neuro', 'perihelion': 'drop', 'boreal': 'peak1'}
 PC = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 
 

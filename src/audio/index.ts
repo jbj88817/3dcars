@@ -20,7 +20,7 @@ class Engine implements AudioEngine {
   private ctx: AudioContext | null = null; private mix!: Mixer; private mus!: Music; private sh!: Shots; private cars!: Cars;
   private up = false; private opening: Promise<void> | null = null;
   private race: RaceState | null = null; private cue: string | null = null; private vol: [number, number, number] = [0.8, 0.7, 0.9]; private paused = false; private intensity = 0.5;
-  private rain!: Loop; private sea!: Loop; private space!: Loop; private shield!: Loop; private missile!: Loop; private comet!: Loop;
+  private rain!: Loop; private sea!: Loop; private space!: Loop; private wind!: Loop; private shield!: Loop; private missile!: Loop; private comet!: Loop;
   private streak = 0; private streakT = 0; private lockT = 0; private lockHot = false; private tickT = 0; private tickN = 0; private shieldWas = 0; private gravWas = 0; private blockT = 0; private wrongT = -1; private lapPending = 0; private lastLap = false; private quietT = 0; private amb = 0; private wallT = 9;
 
   // ── lifecycle ──
@@ -36,7 +36,7 @@ class Engine implements AudioEngine {
     this.mix = new Mixer(ctx, host); this.sh = new Shots(ctx, this.mix.shots, this.mix.ui); this.mus = new Music(ctx, this.mix); this.cars = new Cars(host, this.mix.engines, this.mix.foley);
     this.mus.untilGo = () => { const r = this.race; return r && r.mode !== 'attract' && (r.phase === 'intro' || r.phase === 'countdown') ? Math.max(0, -r.time) : null; };
     this.cars.onPass = (pan, gain) => this.sh.play('pass', { pan, gain: gain * 0.8 });
-    this.rain = this.sh.loop('rain', this.mix.ambience); this.sea = this.sh.loop('sea', this.mix.ambience); this.space = this.sh.loop('space', this.mix.ambience);
+    this.rain = this.sh.loop('rain', this.mix.ambience); this.sea = this.sh.loop('sea', this.mix.ambience); this.space = this.sh.loop('space', this.mix.ambience); this.wind = this.sh.loop('wind', this.mix.ambience);
     this.shield = this.sh.loop('shieldloop'); this.missile = this.sh.loop('missileloop'); this.comet = this.sh.loop('cometloop');
     Object.assign(this.debug, { ctx, mixer: this.mix, music: this.mus, shots: this.sh, cars: this.cars });
     this.mix.volumes(...this.vol); this.mix.setPaused(this.paused);
@@ -194,6 +194,8 @@ class Engine implements AudioEngine {
     this.rain.set(id?.startsWith('shinkai') ? k * (0.25 + 0.75 * open) : 0, 0, 1200 + 16000 * open * open, 1, dt);
     this.sea.set(id?.startsWith('meridian') ? k * open * (1 - 0.6 * clamp01(this.cars.speed)) : 0, 0, 20000, 1, dt);
     this.space.set(id?.startsWith('perihelion') ? k * 0.8 : 0, 0, 20000, 1, dt);
+    // the cave keeps a hollow draught; at speed the car's own wind takes over
+    this.wind.set(id?.startsWith('boreal') ? k * (0.45 + 0.55 * open) * (1 - 0.35 * clamp01(this.cars.speed)) : 0, 0, 700 + 14000 * open * open, 1 - 0.12 * tunnel, dt);
   }
 }
 

@@ -3,6 +3,15 @@ from song import *
 from inst import *
 
 
+def layer(*parts):
+    """Sum sounds of different length and width. parts: (audio, gain)."""
+    xs = [(st(x), g) for x, g in parts]
+    out = np.zeros((max(len(x) for x, _ in xs), 2), np.float32)
+    for x, g in xs:
+        out[:len(x)] += x * np.float32(g)
+    return out
+
+
 def approach(cur, nxt, r):
     """A leading note into the next root: chromatic from the closer side, sometimes the fifth."""
     if nxt == cur:
