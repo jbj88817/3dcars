@@ -19,9 +19,9 @@ pen.straight(110, { climb: 8, slope: 0.07, w: 21 }).mark('esses');
 pen.turn(-52, 112, { climb: 6, slope: 0.05, bank: 12 }).mark('e1').turn(66, 106, { climb: 5, slope: 0.02, bank: 13 }).mark('e2').turn(-34, 130, { climb: 1, bank: 9 }).mark('essesX');
 pen.straight(90).mark('helixIn');
 // one and a bit turns round the spire
-pen.helix(1.235, 86, 36, { bank: 12, w: 22 }).mark('helixOut');
+pen.helix(1.235, 86, 36, { bank: 12, w: 20 }).mark('helixOut');
 // over the crest: the bay opens, long downhill, harbour jump
-pen.straight(110, { climb: -6, slope: -0.1 }).mark('crest').straight(250, { climb: -29, slope: -0.09, w: 24 }).mark('run').straight(120, { climb: -4, slope: 0 }).mark('lipA');
+pen.straight(110, { climb: -6, slope: -0.1 }).mark('crest').straight(250, { climb: -29, slope: -0.09, w: 22 }).mark('run').straight(120, { climb: -4, slope: 0 }).mark('lipA');
 pen.mark('jump.lip').straight(80, { climb: -5, slope: -0.09 }).mark('jump.land').straight(130, { climb: -9, slope: -0.05, w: 24 }).mark('landed');
 // dive under the sea
 pen.turn(-88, 150, { climb: -20, slope: -0.13, bank: 10, w: 21 }).mark('mouth');
@@ -33,7 +33,7 @@ pen.turn(180, 58, { bank: 10, w: 24, easeIn: 0.5, easeOut: 0.6 }).mark('hairX');
 pen.straight(90, { w: 21, climb: 3 }).mark('canyon');
 pen.turn(-44, 112, { bank: 12, climb: 5 }).mark('c1').turn(70, 104, { bank: 13, climb: 2 }).mark('c2').turn(-28, 122, { bank: 11, climb: -3 }).mark('canyonX');
 // garden terraces: two lanes round the palm promenade
-pen.straight(60, { w: 29, climb: -2 }).mark('split').straight(250, { climb: -4 }).mark('splitX').straight(70, { w: 22, climb: -1 }).mark('home');
+pen.straight(60, { w: 29, climb: -2 }).mark('split').straight(250, { climb: -4 }).mark('splitX').straight(70, { w: 20.5, climb: -1 }).mark('home');
 pen.turn(56, 115, { bank: 11, climb: -3 }).mark('h1').straight(60).turn(-41, 112, { bank: 12 }).mark('h2');
 // causeway: skimming the lagoon
 pen.straight(400.7).mark('cause').turn(-30, 170, { bank: 8, climb: 5, slope: 0.02 }).mark('bridge').turn(30, 170, { bank: 8, climb: -5 }).mark('causeX').straight(150).mark('shellIn');
@@ -79,6 +79,6 @@ export const def: TrackDef = {
   ],
   ramps: [{ at: a('jump.lip'), len: 24, h: 2.8 }],
   islands: [{ from: a('split', 20), to: a('splitX', -10), x: 0, w: 4.5 }],
-  medals: [193, 199, 207, 220],
+  medals: [194, 199, 207, 220],
   music: 'meridian',
 };
