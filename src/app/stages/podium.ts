@@ -91,12 +91,13 @@ export class PodiumSet implements StageSet {
     let room: THREE.Group; const kit = loadDrivers().catch((e) => { console.warn('podium drivers:', e); return null; }); try { [room] = await Promise.all([loadModel('stages/podium.glb'), loadDecalFonts().catch(() => {})]); } catch (e) { console.warn('podium set:', e); this.loaded = true; return; }
     this.scale = (room.userData.lit as number[] | undefined) ?? this.scale; const su = { ...this.u, ...sunUniforms(this.engine) }, mat = setMaterial(su, 'stage-set-sun', SUN_ON), floor = floorMaterial(su, this.mirror.uniforms, FLOOR, this.own, SUN_ON);
     room.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = false; const f = m.name === 'floor'; m.material = f ? floor : mat; m.renderOrder = f ? 5 : 1; if (f) this.flat.push(m); });
-    g.add(room); const k = await kit; if (k) { this.cup = cupMesh(k); this.cup.scale.setScalar(1.28); this.cup.visible = false; g.add(this.cup); this.cast = (i, e) => new Driver(k, e.livery, code3(e), hash(e.code || e.name || e.carId), [1, 0.975, 1.02][i]); }
+    g.add(room); const k = await kit; if (k) { this.cup = cupMesh(k); this.cup.scale.setScalar(1.28); this.cup.visible = false; g.add(this.cup); this.cast = (i, e) => new Driver(k, e.livery, code3(e), hash(e.code || e.name || e.carId), [1, 0.975, 1.02][i]);
+      const l = { id: '', name: '', base: '#888', accent: '#fff', glow: '#fff', finish: 'gloss' as const }, s = (this.spare = this.cast(0, { carId: '', livery: l })); s.setEnv(this.engine.shared.agEnv.value as THREE.Texture, 1); s.group.visible = false; g.add(s.group); /* never shown: it keeps the program of the suits alive, so the first ceremony does not stop to compile it */ }
     if (this.top.length) { this.paint(); this.people3(); }
     try { await this.engine.renderer.compileAsync(g, this.camera, this.engine.scene); } catch (e) { console.warn('podium compile:', e); }
     this.loaded = true;
   }
-  private cast: ((i: number, e: PodiumEntry) => Driver) | null = null;
+  private spare: Driver | null = null; private cast: ((i: number, e: PodiumEntry) => Driver) | null = null;
 
   // ── LED faces ──
   private boards() {
@@ -191,7 +192,7 @@ export class PodiumSet implements StageSet {
     cam.updateProjectionMatrix(); cam.updateMatrixWorld(); const m = MARKS[0]; this.focus.set(lerp(m[0], 0.4, ease(clamp01((t - PULL) / 3))), 2.2, t < CUT ? 0 : m[1]);
   }
   frameFx(fx: FrameFx) { fx.focus = this.focus; fx.speedFx = 0; fx.boost = 0; fx.dof.enabled = this.quality !== 'low'; const t = this.t, e = ease(clamp01((t - PULL) / (END - PULL))); fx.dof.focusDistance = this.camera.position.distanceTo(this.focus) - 0.2; fx.dof.aperture = t < CUT ? 0.10 : lerp(0.085, 0, e); }
-  dispose() { for (const c of this.cars3) c.visual.dispose(); for (const p of this.people) p.dispose(); this.mirror?.dispose(); this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); } }); for (const f of this.faces) f.tex.dispose(); }
+  dispose() { for (const c of this.cars3) c.visual.dispose(); for (const p of this.people) p.dispose(); this.spare?.dispose(); this.mirror?.dispose(); this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); } }); for (const f of this.faces) f.tex.dispose(); }
 }
 const ZERO = new THREE.Vector3(); const PROBE = new THREE.Vector3(0, 2.0, 0.2), UP = new THREE.Vector3(0, 1, 0), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _m = new THREE.Matrix4();
 const code3 = (e: PodiumEntry) => (e.code || (e.name || e.carId).slice(0, 3)).toUpperCase();
