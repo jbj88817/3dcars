@@ -200,7 +200,7 @@ def train(q, nose=False):
     return g
 
 
-def viaduct(q):
+def viaduct(q, pier=True):
     """24 m span of the railway: twin track deck, origin under the deck centre at rail level; runs along x. Pier hangs down 60 m."""
     g = G(); L = 24
     g.box(-L / 2, -1.6, -4.6, L / 2, -.35, 4.6, 'concrete', 'xX', b=.1 if q == 0 else 0, top='slab')
@@ -210,7 +210,7 @@ def viaduct(q):
         for z in (c - .72, c + .72): g.box(-L / 2, -.35, z - .05, L / 2, 0, z + .05, 'metal', 'xX')
         if q == 0:
             for i in range(24): g.box(-L / 2 + i + .3, -.35, c - 1.1, -L / 2 + i + .55, -.22, c + 1.1, 'concrete')
-    g.box(-1.3, -7, -4.2, 1.3, -2.8, 4.2, 'concrete', b=.12 if q == 0 else 0); g.box(-1.2, -60, -1.7, 1.2, -6.9, 1.7, 'concrete', b=.12 if q == 0 else 0)
+    if pier: g.box(-1.3, -7, -4.2, 1.3, -2.8, 4.2, 'concrete', b=.12 if q == 0 else 0); g.box(-1.2, -60, -1.7, 1.2, -6.9, 1.7, 'concrete', b=.12 if q == 0 else 0)
     for z in (-4.7, 4.7): g.box(-.12, -.3, z - .12, .12, 6.8, z + .12, 'metal')
     g.box(-.1, 6.4, -4.8, .1, 6.6, 4.8, 'metal'); [g.tube([(-L / 2, 5.9, c), (0, 6.2, c), (L / 2, 5.9, c)], .025, 'black', 3) for c in (-2.1, 2.1)]
     for x in (-8, 0, 8): g.box(x - .5, .2, 4.5, x + .5, .32, 4.56, 'lamp2', 'z'); g.box(x - .5, .2, -4.56, x + .5, .32, -4.5, 'lamp2', 'Z')
@@ -356,6 +356,6 @@ def marshal(q):
 PROPS = dict(lantern_string=(lantern_string,), lantern_string2=(lambda q: lantern_string(q, 6, 26, 2.2, 7),), cables0=(lambda q: cables(q, 1),), cables1=(lambda q: cables(q, 5),), lamp_post=(lamp_post,), wall_lamp=(wall_lamp,),
              big_lantern=(lambda q: (lambda g: (lantern(g, 0, -1.4, 0, 2.0, 0 if q < 2 else 1, 3), g)[1])(G()),), sign_blade=(sign_blade,), sign_flat=(sign_flat,), screen_flat=(screen_flat,), billboard=(billboard_frame,),
              water_tower=(water_tower,), roof_ac=(roof_ac,), mast=(mast,), stair_head=(stair_head,), greenhouse=(greenhouse,), tank_row=(tank_row,), parapet=(parapet,), sky_bridge=(sky_bridge,), foot_bridge=(foot_bridge,),
-             train=(train,), train_nose=(lambda q: train(q, True),), viaduct=(viaduct,), skiff0=(lambda q: skiff(q, 0),), skiff1=(lambda q: skiff(q, 1),), skiff2=(lambda q: skiff(q, 2),), drone=(drone,),
+             train=(train,), train_nose=(lambda q: train(q, True),), viaduct=(viaduct,), viaduct_deck=(lambda q: viaduct(q, False),), skiff0=(lambda q: skiff(q, 0),), skiff1=(lambda q: skiff(q, 1),), skiff2=(lambda q: skiff(q, 2),), drone=(drone,),
              person0=(lambda q: person(q, 0),), person1=(lambda q: person(q, 1),), person2=(lambda q: person(q, 2),), person3=(lambda q: person(q, 3),), tree=(tree,), tree_green=(lambda q: tree(q, 6, False),),
              stall0=(lambda q: stall(q, 1),), stall1=(lambda q: stall(q, 3),), clutter0=(lambda q: clutter(q, 1),), clutter1=(lambda q: clutter(q, 4),), scooter=(scooter,), hydro=(hydro,), stand=(stand,), crowd=(crowd,), timing_tower=(timing_tower,), marshal=(marshal,))
