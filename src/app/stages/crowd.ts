@@ -32,7 +32,7 @@ export interface CrowdUniforms { uCheer: THREE.IUniform; uKey: THREE.IUniform; u
 
 export function crowd(places: Place[], u: CrowdUniforms, fine = false, seed = 3): THREE.Group {
   const rng = createRng(seed), n = places.length, src = person(fine), g = new THREE.InstancedBufferGeometry(); for (const k of Object.keys(src.attributes)) g.setAttribute(k, src.attributes[k]);
-  const a = new Float32Array(n * 4), b = new Float32Array(n * 4); places.forEach((p, i) => { a.set([p.x, p.y, p.z, p.yaw + (rng() - 0.5) * 0.5], i * 4); b.set([rng(), rng() < 0.62 ? 0.6 + 0.4 * rng() : 0.1, rng() < 0.36 ? 1 : 0, 0.92 + 0.16 * rng()], i * 4); });
+  const a = new Float32Array(n * 4), b = new Float32Array(n * 4); places.forEach((p, i) => { a.set([p.x, p.y, p.z, p.yaw + (rng() - 0.5) * 0.5], i * 4); b.set([rng(), rng() < 0.62 ? 0.6 + 0.4 * rng() : 0.1, rng() < 0.5 ? 1 : 0, 0.92 + 0.16 * rng()], i * 4); });
   const ia = new THREE.InstancedBufferAttribute(a, 4), ib = new THREE.InstancedBufferAttribute(b, 4); g.setAttribute('aI', ia); g.setAttribute('aJ', ib); g.instanceCount = n;
   const body = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'stage-crowd', uniforms: { ...u },
     vertexShader: `#include <ag_common>
@@ -62,7 +62,7 @@ void main() {
     vertexShader: `#include <ag_common>
 varying vec2 vQ; varying vec3 vK; uniform vec3 uTeam[3];
 ${POSE}
-void main() { bool band = fract(aJ.x * 31.0) < 0.45; vec3 w = place(armPose(vec3(0.215, 0.70, 0.05), 1.0, aJ) + bob(aJ)); vec4 v = viewMatrix * vec4(w, 1.0); float d = -v.z, s = max(0.10, d * 0.0042); float f = step(0.996, agHash21(vec2(floor(agTime.x * 7.0), floor(aJ.x * 4096.0)))); 
+void main() { bool band = fract(aJ.x * 31.0) < 0.45; vec3 w = place(armPose(vec3(0.215, 0.70, 0.05), 1.0, aJ) + bob(aJ)); vec4 v = viewMatrix * vec4(w, 1.0); float d = -v.z, s = max(0.10, d * 0.0054); float f = step(0.996, agHash21(vec2(floor(agTime.x * 7.0), floor(aJ.x * 4096.0)))); 
   if (band) { // a band on the wrist: the stands breathe in the colour of the winner, one wave after the other
     f = 0.0; float a = atan(aI.x, aI.z), w0 = 0.5 + 0.5 * sin(a * 5.0 + agTime.x * 2.6), w1 = 0.5 + 0.5 * sin(a * 2.0 - agTime.x * 1.1 + 1.7); vec3 c = uTeam[0] / max(max(uTeam[0].r, max(uTeam[0].g, uTeam[0].b)), 0.05); vK = mix(vec3(1.0, 0.50, 0.20), c, 0.25 + 0.75 * w1) * (0.15 + 1.25 * w0 * w0) * smoothstep(2.5, 6.0, d) * (0.4 + 0.6 * uCheer); s *= 0.95;
   } else vK = vec3(0.86, 0.94, 1.0) * (0.6 + 0.4 * sin(agTime.x * 1.3 + aJ.x * 60.0)) * smoothstep(3.0, 7.0, d) * (1.0 + f * 7.0); v.xy += position.xy * s * (1.0 + f * 1.4); vQ = position.xy; gl_Position = projectionMatrix * v; }`,

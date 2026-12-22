@@ -27,7 +27,7 @@ const SCRIPT: Cue[] = [
 ];
 const cueAt = (i: number, out: Cue): Cue => {
   const n = SCRIPT.length; if (i < n) { for (let k = 0; k < 7; k++) out[k] = SCRIPT[i][k]; return out; }
-  const h = (k: number) => { const x = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); }, side = i % 2 ? 1 : -1; out[0] = SCRIPT[n - 1][0] + (i - n + 1) * 1.15 + h(0) * 0.8; out[1] = i % 3 ? side * lerp(1, 9, h(1)) - 1 : side * lerp(14, 24, h(1)); out[2] = lerp(11, 20, h(2)); out[3] = lerp(-94, -76, h(3)); out[4] = lerp(9, 13.5, h(4)); out[5] = Math.floor(h(5) * 4); out[6] = out[5] === 1 ? 3 : Math.floor(h(6) * 5); return out;
+  const h = (k: number) => { const x = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); }, side = i % 2 ? 1 : -1; out[0] = SCRIPT[n - 1][0] + (i - n + 1) * 0.95 + h(0) * 0.7; out[1] = i % 3 ? side * lerp(1, 9, h(1)) - 1 : side * lerp(14, 24, h(1)); out[2] = lerp(11, 20, h(2)); out[3] = lerp(-94, -76, h(3)); out[4] = lerp(9, 13.5, h(4)); out[5] = Math.floor(h(5) * 4); out[6] = out[5] === 1 ? 3 : Math.floor(h(6) * 5); return out;
 };
 export class Fireworks {
   readonly group = new THREE.Group();
@@ -105,14 +105,14 @@ export function ribbons(seg: number, u: { uTeam: THREE.IUniform; uHead: THREE.IU
   PATHS.forEach((pts, k) => {
     const c = new THREE.CatmullRomCurve3(pts.map((v) => new THREE.Vector3(...v)), false, 'centripetal'); c.arcLengthDivisions = 600; const fr: { p: THREE.Vector3; t: THREE.Vector3; s: THREE.Vector3; u: number }[] = [];
     // more points where it turns: the part near the stage gets most of them
-    for (let i = 0; i <= seg; i++) { const x = i / seg, w = x, e = 0.004; c.getPoint(w, p); c.getPoint(Math.min(1, w + e), q); c.getPoint(Math.max(0, w - e), r); const t = q.clone().sub(r).normalize(); acc.copy(q).add(r).addScaledVector(p, -2); acc.addScaledVector(t, -acc.dot(t)); side.crossVectors(t, up.clone().addScaledVector(acc.normalize(), 0.9).normalize()).normalize(); fr.push({ p: p.clone(), t, s: side.clone(), u: w }); }
-    for (let pass = 0; pass < 6; pass++) for (let i = 1; i < fr.length - 1; i++) fr[i].s.add(fr[i - 1].s).add(fr[i + 1].s).normalize();
+    for (let i = 0; i <= seg; i++) { const x = i / seg, w = x, e = 0.004; c.getPoint(w, p); c.getPoint(Math.min(1, w + e), q); c.getPoint(Math.max(0, w - e), r); const t = q.clone().sub(r).normalize(); acc.copy(q).add(r).addScaledVector(p, -2); acc.addScaledVector(t, -acc.dot(t)); const bank = Math.min(0.9, (acc.length() / Math.max(0.01, q.distanceToSquared(r) / 4)) * 5); /* leans into the bend, level where it runs straight */ side.crossVectors(t, up.clone().addScaledVector(acc.normalize(), bank).normalize()).normalize(); fr.push({ p: p.clone(), t, s: side.clone(), u: w }); }
+    for (let pass = 0; pass < 60; pass++) for (let i = 1; i < fr.length - 1; i++) fr[i].s.add(fr[i - 1].s).add(fr[i + 1].s).normalize();
     [...LINES.map((l) => [...l, 0]), [0, 0.42, 0.05, 1]].forEach(([off, w, s, veil]) => { const b = P.length / 3; fr.forEach((f, i) => { for (const v of [-1, 1]) { P.push(f.p.x, f.p.y, f.p.z); T.push(f.t.x, f.t.y, f.t.z); S.push(f.s.x, f.s.y, f.s.z); A.push(off, w, s, veil); B.push(f.u, v, k); } if (i) { const a = b + i * 2; I.push(a - 2, a - 1, a, a, a - 1, a + 1); } }); });
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aT', new THREE.Float32BufferAttribute(T, 3)); g.setAttribute('aN', new THREE.Float32BufferAttribute(S, 3)); g.setAttribute('aA', new THREE.Float32BufferAttribute(A, 4)); g.setAttribute('aB', new THREE.Float32BufferAttribute(B, 3)); g.setIndex(I);
   return put(new THREE.Mesh(g, new THREE.ShaderMaterial({ ...PREMULT, name: 'stage-ribbons', uniforms: { ...u }, vertexShader: `#include <ag_common>
 attribute vec3 aT; attribute vec3 aN; attribute vec4 aA; attribute vec3 aB; uniform vec3 uTeam[3]; varying vec3 vC; varying vec4 vK; varying vec2 vS;
-void main() { float t = agTime.x; vec3 p = position; float br = sin(aB.x * 17.0 - t * 0.7 + aB.z * 2.0) * smoothstep(120.0, 30.0, distance(cameraPosition, p)); p += aN * 0.10 * br; vec3 V = normalize(cameraPosition - p); float z = distance(cameraPosition, p), w = aA.y, thin = 1.0; p += aN * aA.x;
+void main() { float t = agTime.x; vec3 p = position; float br = sin(aB.x * 17.0 - t * 0.7 + aB.z * 2.0) * smoothstep(120.0, 30.0, distance(cameraPosition, p)); p += aN * 0.07 * br; vec3 V = normalize(cameraPosition - p); float z = distance(cameraPosition, p), w = aA.y, thin = 1.0; p += aN * aA.x;
   if (aA.w > 0.5) p += aN * aB.y * w; else { float m = max(w * 2.4, z * 0.0011); thin = min(1.0, w * 2.4 / m); vec3 s = cross(aT, V); p += s / max(length(s), 0.15) * aB.y * m; }
   vec3 c = uTeam[int(aB.z + 0.5)]; c = c / max(max(c.r, max(c.g, c.b)), 0.05) + 0.02; vC = c * thin; vK = vec4(aB.x, aB.y, aA.z, aA.w); vS = vec2(aB.z, abs(dot(aN, V))); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
     fragmentShader: `#include <ag_common>
