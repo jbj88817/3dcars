@@ -52,6 +52,7 @@ def visible_faces(m, occ_tree, rays=80, seed=3):
     key = np.minimum(a_, b_) * (w.max() + 1) + np.maximum(a_, b_)
     seen = np.unique(key[out[f]])
     out[np.unique(f[np.isin(key, seen) & (m.mat[f] == M['paint'])])] = True
+    out[m.tag == 99] = True      # 99 = keep whatever the rays say
     return out
 
 

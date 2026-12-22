@@ -270,10 +270,14 @@ def build():
         if midq:
             c.add(tube(catmull([(.30 * s, -2.17, .60), (.30 * s, -2.28, .60), (.30 * s, -2.29, .565), (.30 * s, -2.18, .56)], 5), .012, 8, mat=M['steel']))
     # carrier plate and spare rotor
-    c.add(prism([(-.40, .64), (.40, .64), (.47, .80), (.47, 1.20), (.40, 1.31), (-.40, 1.31), (-.47, 1.20), (-.47, .80)], 'y', -2.018, -1.86, .03, bevel=.006 if midq else None, mat=M['plastic']))
+    # A ringed disc that reaches just inside the rim, so no bodywork shows through the hub. (Tag 99 keeps it whole: the
+    # hidden-face pass in build.py samples face centres and would drop the parts centred behind the hub.)
+    from parts import _fixout
+    c.add(_fixout(lathe([(0, .038), (.07, .038), (.12, .038), (.125, .044), (.165, .044), (.17, .038), (.225, .038), (.27, .030), (.27, -.20)],
+                        segs(30, 12), 'x', M['plastic'], tag=99, angle=30)).rot('z', -90).move(0, -2.135 + .078, 1.045))
     q = K.Q
     K.set_quality(q * .62 if q > .5 else q * .8)
-    sp = wheel(.385, .20, None, 'block', 26, 'block')
+    sp = wheel(.385, .20, None, 'block', 26, 'none')
     K.set_quality(q)
     m = sp['spin'].rot('z', -90).move(0, -2.135, 1.045)
     m.mat[m.mat == M['e_tread']] = M['gap']      # the spare never lights up

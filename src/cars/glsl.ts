@@ -96,8 +96,10 @@ vec4 crLivery(vec3 p, vec3 n) {
   }
   if (uDecalFit.w > 0.5) {
     vec2 uv = vec2(-1.0); float u = (p.z + uDecalFit.x) / (2.0 * uDecalFit.x);
+    // side graphics: outer flanks, plus upright plates seen from inside; slopes that face the centre line
+    // and the foot of a dorsal fin stay clean
     if (n.y > 0.52) uv = vec2(u, (p.x + uDecalFit.y) / (2.0 * uDecalFit.y) * 0.4);
-    else if (abs(n.x) > 0.45) uv = vec2(u, (n.x > 0.0 ? 0.7 : 1.0) - crSat(p.y / uDecalFit.z) * 0.3);
+    else if (abs(n.x) > (n.x * p.x < 0.0 ? 0.985 : 0.45) && (abs(p.x) > 0.04 || p.y > 0.78)) uv = vec2(u, (n.x > 0.0 ? 0.7 : 1.0) - crSat(p.y / uDecalFit.z) * 0.3);
     vec2 dx = vec2(dFdx(p.z) / (2.0 * uDecalFit.x), 0.0), dy = vec2(dFdy(p.z) / (2.0 * uDecalFit.x), 0.0);
     if (n.y > 0.52) { dx.y = dFdx(p.x) / (2.0 * uDecalFit.y) * 0.4; dy.y = dFdy(p.x) / (2.0 * uDecalFit.y) * 0.4; }
     else { dx.y = -dFdx(p.y) / uDecalFit.z * 0.3; dy.y = -dFdy(p.y) / uDecalFit.z * 0.3; }
