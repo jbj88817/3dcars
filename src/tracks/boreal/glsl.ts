@@ -77,6 +77,11 @@ IceOut iceShade(vec3 P, vec3 Ng, vec3 V, vec4 d, vec4 j, float lit, float dist) 
   }
   float facet = 0.78 + 0.62 * max(dot(Ng, normalize(vec3(agSunDir.x, 1.1, agSunDir.z))), 0.0) + 0.16 * max(Ng.y, 0.0); facet = mix(facet, 1.0, 0.45 * cv + 0.5 * fall);
   vec3 body = facet * iceAbsorb(path) * arrive * (0.30 + 0.42 * milk + 0.18 * thin + 0.42 * fall * (0.4 + 0.6 * milk));
+  #ifndef LOOSE
+  // light travels far inside the glacier: where little sky arrives, veins and thin edges glow by themselves, in large uneven patches
+  { float rift = 1.0 - smoothstep(0.30, 0.95, d.x), vein = smoothstep(0.40, 0.72, texture(agNoiseTex, uv * 0.085 + 0.41).r * 0.65 + texture(agNoiseTex, uv * 0.21 + r * 0.03).b * 0.35), rim = edge * edge * (1.0 - fall * 0.5); vec3 deepc = mix(vec3(0.010, 0.120, 0.245), vec3(0.020, 0.330, 0.430), vein);
+    body += rift * (deepc * (0.20 + 0.95 * vein) * (0.45 + 0.75 * milk) + vec3(0.050, 0.470, 0.560) * thin * thin * (0.12 + 0.75 * vein) + vec3(0.30, 0.95, 1.05) * rim * (0.10 + 0.40 * vein) + vec3(0.12, 0.62, 0.74) * p1.b * vein * 0.40) * (1.0 + 0.25 * cv); }
+  #endif
   // fracture planes flash where they face the light
   float cr = mix(0.25, 1.0, mid); vec3 fr = (p1.b * 0.30 * iceAbsorb(1.3) + p2.b * 0.20 * iceAbsorb(3.0)) * arrive * 0.6 * cr; fr += smoothstep(0.72, 0.98, p1.r) * smoothstep(0.35, 0.9, p1.g) * iceAbsorb(1.6) * arrive * 0.20;
   fr += q1.b * iceAbsorb(2.0) * arrive * 0.24 * cr + b1.b * arrive * 0.15 * cr; fr *= facet;

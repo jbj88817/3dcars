@@ -74,7 +74,7 @@ interface Priv { _multiDrawStarts: Int32Array; _multiDrawCounts: Int32Array; _mu
 
 /** BatchedMesh with a lean culling loop: frustum and size on screen, no sorting, nothing allocated. */
 export class Batch extends THREE.BatchedMesh {
-  private n = 0; private sph: Float32Array; private gid: Uint16Array; private st: number[] = []; private ct: number[] = []; private gs: THREE.Sphere[] = []; private noShadow: Uint8Array; private ids = new Map<THREE.BufferGeometry, number>(); tiny = 0.0022; tinyShadow = 0.4;
+  private n = 0; private sph: Float32Array; private gid: Uint16Array; private st: number[] = []; private ct: number[] = []; private gs: THREE.Sphere[] = []; private noShadow: Uint8Array; private ids = new Map<THREE.BufferGeometry, number>(); tiny = 0.0032; tinyShadow = 0.4;
   constructor(max: number, geos: THREE.BufferGeometry[], mat: THREE.Material) {
     let v = 0, i = 0; for (const g of geos) { v += g.attributes.position.count; i += g.index!.count; } super(max, v, i, mat); this.sph = new Float32Array(max * 4); this.gid = new Uint16Array(max); this.noShadow = new Uint8Array(max); this.sortObjects = false; this.perObjectFrustumCulled = false;
     for (const g of geos) { const id = this.addGeometry(g), r = this.getGeometryRangeAt(id)!; this.ids.set(g, id); this.st[id] = r.start; this.ct[id] = r.count; if (!g.boundingSphere) g.computeBoundingSphere(); this.gs[id] = g.boundingSphere!; }
@@ -85,10 +85,10 @@ export class Batch extends THREE.BatchedMesh {
   seal() { const b = new THREE.Box3(), s = this.sph; for (let i = 0; i < this.n; i++) { const r = s[i * 4 + 3]; b.expandByPoint(_p.set(s[i * 4] - r, s[i * 4 + 1] - r, s[i * 4 + 2] - r)); b.expandByPoint(_p.set(s[i * 4] + r, s[i * 4 + 1] + r, s[i * 4 + 2] + r)); } this.boundingBox = b; this.boundingSphere = b.getBoundingSphere(new THREE.Sphere()); return this; }
   private cull(cam: THREE.Camera, shadow: boolean) {
     _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _f.setFromProjectionMatrix(_m, cam.coordinateSystem, (cam as THREE.PerspectiveCamera).reversedDepth); _p.setFromMatrixPosition(cam.matrixWorld);
-    const t = this as unknown as Priv, out = t._indirectTexture.image.data as Uint32Array, st = t._multiDrawStarts, ct = t._multiDrawCounts, { sph, gid } = this, P = _f.planes, bytes = this.geometry.index!.array.BYTES_PER_ELEMENT, k2 = cam.parent && (cam.parent as THREE.CubeCamera).isObject3D && cam.parent.type === 'CubeCamera' ? 0.0009 : this.tiny * this.tiny; let k = 0;
+    const t = this as unknown as Priv, out = t._indirectTexture.image.data as Uint32Array, st = t._multiDrawStarts, ct = t._multiDrawCounts, { sph, gid } = this, P = _f.planes, bytes = this.geometry.index!.array.BYTES_PER_ELEMENT, k2 = (cam as THREE.PerspectiveCamera).fov === 90 && (cam as THREE.PerspectiveCamera).aspect === 1 ? 0.0049 : this.tiny * this.tiny; let k = 0;
     next: for (let i = 0; i < this.n; i++) {
       const o = i * 4, x = sph[o], y = sph[o + 1], z = sph[o + 2], r = sph[o + 3];
-      if (shadow) { if (r < this.tinyShadow || this.noShadow[i]) continue; } else { const dx = x - _p.x, dy = y - _p.y, dz = z - _p.z; if (r * r < k2 * (dx * dx + dy * dy + dz * dz)) continue; }
+      if (shadow) { if (r < this.tinyShadow || this.noShadow[i]) continue; } else { const dx = x - _p.x, dy = y - _p.y, dz = z - _p.z; if (r * r < k2 * (this.noShadow[i] ? 6 : 1) * (dx * dx + dy * dy + dz * dz)) continue; }
       for (let q = 0; q < 6; q++) { const pl = P[q], N = pl.normal; if (N.x * x + N.y * y + N.z * z + pl.constant < -r) continue next; }
       const g = gid[i]; st[k] = this.st[g] * bytes; ct[k] = this.ct[g]; out[k++] = i;
     }
@@ -108,12 +108,12 @@ export async function buildProps(ctx: EnvContext, land: Land, signs: THREE.Textu
   for (let i = 0; i < n; i++) { const o = i * STRIDE; if (low && d[o + 13] === 0) continue; if (sites.names[d[o]] === 'rotor') { rotors.push(i); continue; } const k = `${Math.floor(d[o + 1] / CELL)},${Math.floor(d[o + 3] / CELL)}`, c = cells.get(k); if (c) c.push(i); else cells.set(k, [i]); }
   const matrix = (i: number, out: THREE.Matrix4) => { const o = i * STRIDE; return out.compose(_p.set(d[o + 1], d[o + 2], d[o + 3]), _q.set(d[o + 4], d[o + 5], d[o + 6], d[o + 7]), _s.set(d[o + 8], d[o + 9], d[o + 10])); }, M = new THREE.Matrix4();
   for (const list of cells.values()) {
-    const used = [...new Set(list.map((i) => geo.get(sites.names[d[i * STRIDE]])!))], b = new Batch(list.length, used, mat); b.name = 'kit'; for (const i of list) { const o = i * STRIDE; b.put(geo.get(sites.names[d[o]])!, matrix(i, M), d[o + 11], d[o + 12], !/^(crowd|lamp|pole|sledcamp|flood|crates|fence)/.test(sites.names[d[o]])); }
+    const used = [...new Set(list.map((i) => geo.get(sites.names[d[i * STRIDE]])!))], b = new Batch(list.length, used, mat); b.name = 'kit'; for (const i of list) { const o = i * STRIDE; b.put(geo.get(sites.names[d[o]])!, matrix(i, M), d[o + 11], d[o + 12], !/^(crowd|lamp|pole|sledcamp|flood|crates|fence|sensor|fire|flag)/.test(sites.names[d[o]])); }
     b.seal(); b.castShadow = true; if (low) b.tiny = 0.005; group.add(b); batches.push(b);
   }
   // ── free-standing ice: same material as the glacier ──
   { const ig = new Map<string, THREE.BufferGeometry>(); serac.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const g = m.geometry; if (!(g.index!.array instanceof Uint32Array)) g.setIndex(new THREE.BufferAttribute(new Uint32Array(g.index!.array), 1)); g.computeBoundingSphere(); ig.set(m.name, g); });
-    const e = sites.ice, k = e.length / 9, b = new Batch(k, [...ig.values()], land.looseMat); b.name = 'seracs'; b.tiny = low ? 0.012 : 0.006;
+    const e = sites.ice, k = e.length / 9, b = new Batch(k, [...ig.values()], land.looseMat); b.name = 'seracs'; b.tiny = low ? 0.018 : 0.012;
     for (let i = 0; i < k; i++) { const o = i * 9; b.put(ig.get(sites.iceNames[e[o]])!, M.compose(_p.set(e[o + 1], e[o + 2], e[o + 3]), _q.set(e[o + 4], e[o + 5], e[o + 6], e[o + 7]), _s.setScalar(e[o + 8])), 0, 0); }
     b.seal(); b.castShadow = true; group.add(b); batches.push(b); }
   // ── things that move: rotors, cable cars, drones, the airship ──
@@ -122,14 +122,14 @@ export async function buildProps(ctx: EnvContext, land: Land, signs: THREE.Textu
   mv.frustumCulled = false; mv.castShadow = true; group.add(mv); batches.push(mv);
   // cables: two sagging lines over the pylons
   const C = sites.cable, SAG = 0.055, line = (k: number, u: number, out: THREE.Vector3) => { const a = C[k], b = C[k + 1], l = Math.hypot(b[0] - a[0], b[2] - a[2]); return out.set(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u - 4 * u * (1 - u) * l * SAG, a[2] + (b[2] - a[2]) * u); };
-  const dx = C[C.length - 1][0] - C[0][0], dz = C[C.length - 1][2] - C[0][2], dl = Math.hypot(dx, dz), nx = -dz / dl, nz = dx / dl, rope = geo.get('rodunit')!, SEG = 10, cb = new Batch((C.length - 1) * SEG * 2, [rope], mat), up = new THREE.Vector3(0, 1, 0), a = new THREE.Vector3(), b = new THREE.Vector3(), z = new THREE.Vector3(), x = new THREE.Vector3(), y = new THREE.Vector3();
-  for (let k = 0; k < C.length - 1; k++) for (let j = 0; j < SEG; j++) for (const sd of [-1, 1]) { line(k, j / SEG, a); line(k, (j + 1) / SEG, b); a.x += nx * 3.2 * sd; a.z += nz * 3.2 * sd; b.x += nx * 3.2 * sd; b.z += nz * 3.2 * sd; z.subVectors(b, a); const l = z.length(); z.divideScalar(l); x.crossVectors(up, z).normalize(); y.crossVectors(z, x); M.makeBasis(x.multiplyScalar(0.055), y.multiplyScalar(0.055), z.multiplyScalar(l)); M.setPosition(a); cb.put(rope, M, 0, 0); }
+  const run = C.map(() => 0); for (let k = 1; k < C.length; k++) run[k] = run[k - 1] + Math.hypot(C[k][0] - C[k - 1][0], C[k][2] - C[k - 1][2]); const dx = C[C.length - 1][0] - C[0][0], dz = C[C.length - 1][2] - C[0][2], dl = Math.hypot(dx, dz), nx = -dz / dl, nz = dx / dl, rope = geo.get('rodunit')!, SEG = 10, cb = new Batch((C.length - 1) * SEG * 2, [rope], mat), up = new THREE.Vector3(0, 1, 0), a = new THREE.Vector3(), b = new THREE.Vector3(), z = new THREE.Vector3(), x = new THREE.Vector3(), y = new THREE.Vector3();
+  for (let k = 0; k < C.length - 1; k++) for (let j = 0; j < SEG; j++) for (const sd of [-1, 1]) { line(k, j / SEG, a); line(k, (j + 1) / SEG, b); a.x += nx * 3.2 * sd; a.z += nz * 3.2 * sd; b.x += nx * 3.2 * sd; b.z += nz * 3.2 * sd; z.subVectors(b, a); const l = z.length(); z.divideScalar(l); x.crossVectors(up, z).normalize(); y.crossVectors(z, x); M.makeBasis(x.multiplyScalar(0.09), y.multiplyScalar(0.09), z.multiplyScalar(l)); M.setPosition(a); cb.put(rope, M, 0, 0); }
   cb.name = 'cables'; cb.tiny = 0; cb.seal(); group.add(cb); batches.push(cb);
   const T = ctx.track, spin = new THREE.Matrix4();
   const update = (_dt: number, t: number) => {
     for (let i = 0; i < ri.length; i++) mv.move(ri[i], M.multiplyMatrices(base[i], spin.makeRotationZ(-t * (0.85 + (i % 5) * 0.07) - i)));
     const K = C.length - 1;
-    for (let i = 0; i < cab; i++) { let u = (i / cab + t * 0.0052) % 1; const back = u >= 0.5; u = back ? (1 - u) * 2 : u * 2; const q = Math.min(u * K, K - 1e-4), k = Math.floor(q), sd = back ? 1 : -1; line(k, q - k, a); _q.setFromAxisAngle(up, Math.atan2(dx, dz) + (back ? Math.PI : 0)); M.compose(_p.set(a.x + nx * 3.2 * sd, a.y - 0.1, a.z + nz * 3.2 * sd), _q, _s.set(1, 1, 1)); mv.move(ci[i], M); }
+    for (let i = 0; i < cab; i++) { let u = (i / cab + t * 0.0052) % 1; const back = u >= 0.5; u = back ? (1 - u) * 2 : u * 2; const q = u * run[K] * 0.9999, sd = back ? 1 : -1; let k = 0; while (k < K - 1 && run[k + 1] < q) k++; line(k, (q - run[k]) / (run[k + 1] - run[k]), a); _q.setFromAxisAngle(up, Math.atan2(dx, dz) + (back ? Math.PI : 0)); M.compose(_p.set(a.x + nx * 3.2 * sd, a.y - 0.1, a.z + nz * 3.2 * sd), _q, _s.setScalar(1.25)); mv.move(ci[i], M); }
     for (let i = 0; i < drones; i++) { const s = T.wrap(T.startS + DRONE_S[i] + Math.sin(t * 0.21 + i * 2) * 55), h = 15 + 3 * Math.sin(t * 0.7 + i), xx = Math.sin(t * 0.33 + i * 1.7) * 13; T.toWorld(s, xx, 0, a); T.toWorld(s + 4, xx, 0, b); M.lookAt(b, a, up); M.setPosition(a.x, a.y + h, a.z); mv.move(di[i], M); }
     { const w = t * 0.012 + 0.6; a.set(590 + Math.cos(w) * 330, 236 + Math.sin(t * 0.16) * 4, -1080 + Math.sin(w) * 380); _q.setFromAxisAngle(up, Math.atan2(-Math.sin(w) * 330, Math.cos(w) * 380)); M.compose(a, _q, _s.set(1.15, 1.15, 1.15)); mv.move(ship, M); }
   };

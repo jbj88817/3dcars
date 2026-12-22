@@ -81,7 +81,7 @@ export function buildFx(ctx: EnvContext, sites: Sites, ice: Record<string, THREE
     add('borealDrift', g, VH + /* glsl */`
       attribute vec3 aP; attribute vec3 aQ; varying vec3 vU; varying vec3 vW; varying float vF;
       void main() {
-        vec3 W = vec3(WIND.x, 0.0, WIND.y), V = cameraPosition - aP; float D = length(V); vF = smoothstep(900.0, 500.0, D) * smoothstep(6.0, 22.0, D); V /= D; vec3 Y = cross(V, W); Y = normalize(mix(vec3(0.0, 1.0, 0.0), Y * sign(Y.y + 1e-4), 0.35)); float x = position.x * 0.5 + 0.5;
+        vec3 W = vec3(WIND.x, 0.0, WIND.y), V = cameraPosition - aP; float D = length(V); vF = smoothstep(900.0, 500.0, D) * smoothstep(6.0, 22.0, D) * (aQ.y < 3.2 ? 0.75 : 1.0); V /= D; vec3 Y = cross(V, W); Y = normalize(mix(vec3(0.0, 1.0, 0.0), Y * sign(Y.y + 1e-4), 0.35)); float x = position.x * 0.5 + 0.5;
         vW = aP + W * (x * aQ.x - 4.0) + Y * ((position.y - 0.28) * aQ.y * (0.35 + 1.1 * x)) + vec3(0.0, sin(agTime.x * 0.5 + aQ.z * 20.0) * 0.5 + x * aQ.y * 0.20, 0.0); vU = vec3(x, position.y, aQ.z); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); if (vF <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       }`, HEAD + /* glsl */`
       varying vec3 vU; varying vec3 vW; varying float vF;
@@ -91,25 +91,41 @@ export function buildFx(ctx: EnvContext, sites: Sites, ice: Record<string, THREE
         float d = clamp((n - 0.42) * 2.6, 0.0, 1.0) * env * gust; float al = d * 0.62 * vF * agSoft(3.5); vec3 V = normalize(cameraPosition - vW); float fw = pow(max(dot(-V, agSunDir.xyz), 0.0), 4.0); vec3 col = agSunColor.rgb * (0.14 + 0.8 * fw) + agSky.rgb * 0.45; col = agApplyFog(col, vW); gl_FragColor = vec4(col * al, al);
       }`, 4); }
 
-  // ── the road: frost that creeps in from the edges, loose snow snaking across ──
-  { const pos: number[] = [], uv: number[] = [], idx: number[] = [], z = T.features.zones, cave = z.find((q) => q.tag === 'cave')!, gap = z.find((q) => q.kind === 'gap')!, f = T.makeFrame(), P = new THREE.Vector3(), COL = [-1, -0.82, -0.5, 0, 0.5, 0.82, 1], step = 5, n = Math.floor(T.length / step); let prev = -1;
+  // ── the road surface: heated lanes with copper filaments, frost ribs between them that carry the marker lights, packed snow at the kerb, loose snow snaking across ──
+  { const pos: number[] = [], uv: number[] = [], nor: number[] = [], gr: number[] = [], idx: number[] = [], z = T.features.zones, tag = (n: string) => z.find((q) => q.tag === n)!, cave = tag('cave'), pipe = tag('pipe'), gap = z.find((q) => q.kind === 'gap')!, grav = z.find((q) => q.kind === 'grav')!, f = T.makeFrame(), P = new THREE.Vector3(), Q = new THREE.Vector3(), COL = [-1, -0.82, -0.5, 0, 0.5, 0.82, 1], step = 4, n = Math.floor(T.length / step), ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }; let prev = -1;
     for (let i = 0; i <= n; i++) {
-      const s = T.wrap(i * T.length / n); if (s > gap.s0 - 26 && s < gap.s1 + 4) { prev = -1; continue; }
-      T.frameAt(s, f); const base = pos.length / 3, inCave = s > cave.s0 && s < cave.s1 ? 1 : 0; for (const c of COL) { T.toWorld(s, c * (f.width / 2 - 0.02), 0.035, P); pos.push(P.x, P.y, P.z); uv.push(c * f.width / 2, s, f.width / 2, inCave); }
+      const u = i * T.length / n, s = T.wrap(u); if ((s > gap.s0 - 26 && s < gap.s1 + 4) || (s > pipe.s0 - 10 && s < pipe.s1 + 10)) { prev = -1; continue; }
+      T.frameAt(s, f); const base = pos.length / 3, inCave = ss(cave.s0 - 10, cave.s0 + 25, s) * (1 - ss(cave.s1 - 25, cave.s1 + 10, s)), g = ss(grav.s0 - 5, grav.s0 + 30, s) * (1 - ss(grav.s1 - 30, grav.s1 + 5, s)); for (const c of COL) { T.toWorld(s, c * (f.width / 2 - 0.02), 0.035, P, Q); pos.push(P.x, P.y, P.z); nor.push(Q.x, Q.y, Q.z); uv.push(c * f.width / 2, u, f.width / 2, inCave); gr.push(g); }
       if (prev >= 0) for (let k = 0; k < COL.length - 1; k++) idx.push(prev + k, prev + k + 1, base + k, base + k, prev + k + 1, base + k + 1); prev = base;
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aU', new THREE.Float32BufferAttribute(uv, 4)); g.setIndex(idx);
-    add('borealFrost', g, 'attribute vec4 aU; varying vec4 vU; varying vec3 vW; void main() { vU = aU; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }', '#include <ag_sun>\nuniform sampler2D agNoiseTex; const vec2 WIND = vec2(' + WIND.x.toFixed(4) + ', ' + WIND.y.toFixed(4) + ');' + /* glsl */`
-      varying vec4 vU; varying vec3 vW;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('aU', new THREE.Float32BufferAttribute(uv, 4)); g.setAttribute('aG', new THREE.Float32BufferAttribute(gr, 1)); g.setIndex(idx);
+    add('borealFrost', g, 'attribute vec4 aU; attribute float aG; varying vec4 vU; varying vec3 vW; varying vec3 vN; varying float vG; void main() { vU = aU; vG = aG; vW = position; vN = normal; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }', '#include <ag_sun>\n#include <ag_env>\nuniform sampler2D agNoiseTex; uniform sampler2D uIceN; const vec2 WIND = vec2(' + WIND.x.toFixed(4) + ', ' + WIND.y.toFixed(4) + '); const vec3 AMBER = vec3(1.0, 0.47, 0.15);' + /* glsl */`
+      varying vec4 vU; varying vec3 vW; varying vec3 vN; varying float vG;
       void main() {
+        vec3 N = normalize(vN), V = cameraPosition - vW; float D = length(V); V /= D; float x = vU.x, s = vU.y, hw = vU.z, cave = vU.w, a = abs(x), e = hw - a, t = agTime.x, fine = 1.0 / (1.0 + D * 0.06); vec2 fw = vec2(fwidth(x), fwidth(s)) + 1e-4;
+        vec4 n = texture(agNoiseTex, vec2(x * 0.11, s / 61.0)), m = texture(agNoiseTex, vec2(x * 0.62, s / 27.0)), k = texture(agNoiseTex, vU.xy * vec2(1.7, 0.36)), kk = texture(agNoiseTex, vU.xy * vec2(3.1, 1.9)), ic = texture(uIceN, vU.xy / vec2(5.0, 8.0));
         // packed snow along the kerb, dragged out into streaks by the cars, grain down to centimetres
-        float D = length(cameraPosition - vW), e = vU.z - abs(vU.x); vec4 n = texture(agNoiseTex, vec2(vU.x * 0.11, vU.y / 61.0)), m = texture(agNoiseTex, vec2(vU.x * 0.62, vU.y / 27.0)), k = texture(agNoiseTex, vU.xy * vec2(1.7, 0.36)), kk = texture(agNoiseTex, vU.xy * vec2(3.1, 1.9));
-        float fine = 1.0 / (1.0 + D * 0.06), reach = 0.35 + 2.1 * smoothstep(0.40, 0.72, n.r), fl = 1.0 - e / reach + (m.r - 0.5) * 1.5 + (k.g - 0.5) * 0.9 * fine + (kk.r - 0.5) * 0.7 * fine, fr = smoothstep(0.30, 0.55 + 0.35 * (1.0 - fine), fl) * (0.62 + 0.38 * smoothstep(0.5, 1.4, fl)) * smoothstep(reach * 1.6, reach * 0.7, e);
-        float t = agTime.x; vec2 w = vec2(dot(vW.xz, WIND), dot(vW.xz, vec2(-WIND.y, WIND.x))); w.y += (texture(agNoiseTex, w * vec2(0.006, 0.010) - vec2(t * 0.03, 0.0)).g - 0.5) * 1.6; float a = texture(agNoiseTex, w * vec2(0.0065, 0.060) - vec2(t * 0.11, 0.0)).r, b = texture(agNoiseTex, w * vec2(0.012, 0.21) - vec2(t * 0.24, 0.0)).g, d = texture(agNoiseTex, w * vec2(0.10, 0.95) - vec2(t * 0.62, 0.3)).r, g = texture(agNoiseTex, w * 0.0045 - vec2(t * 0.02, 0.0)).r;
-        float sn = smoothstep(0.10, 0.62, a * 0.42 + b * 0.26 + d * 0.34 + (g - 0.5) * 1.5 - 0.42) * (1.0 - vU.w) * 0.20 * smoothstep(260.0, 60.0, D);
-        float al = clamp(fr * smoothstep(300.0, 120.0, D) + sn, 0.0, 0.8); if (al < 0.004) discard; vec3 N = vec3(0.0, 1.0, 0.0); float sh = D < 260.0 ? agSunShadow(vW, N) : 1.0;
-        vec3 c = vec3(0.80, 0.85, 0.91) / AG_PI * (agSunColor.rgb * sh * 0.50 + agAmbient(N) * 1.7 + agFxDiffuse(vW, N, 0.3)) + agSunColor.rgb * sh * pow(max(dot(normalize(vW - cameraPosition), agSunDir.xyz), 0.0), 6.0) * 0.10 * step(0.0, sn); c = agApplyFog(c, vW); gl_FragColor = vec4(c * al, al);
-      }`, 1, { agShadow0: S.agShadow0, agShadow1: S.agShadow1, agShadow2: S.agShadow2 }, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }); }
+        float reach = 0.35 + 2.1 * smoothstep(0.40, 0.72, n.r), fl = 1.0 - e / reach + (m.r - 0.5) * 1.5 + (k.g - 0.5) * 0.9 * fine + (kk.r - 0.5) * 0.7 * fine, fr = smoothstep(0.30, 0.55 + 0.35 * (1.0 - fine), fl) * (0.62 + 0.38 * smoothstep(0.5, 1.4, fl)) * smoothstep(reach * 1.6, reach * 0.7, e);
+        // ribs that are not heated: feathered frost, crystals growing out into the lanes
+        float ln = hw * 0.36, ds = a - ln, rag = (m.g - 0.5) * 1.3 + (k.r - 0.5) * 1.7 * fine + (kk.g - 0.5) * 1.3 * fine - ic.b * 0.9 * fine, rib = 1.0 - smoothstep(0.62, 0.92 + 0.8 * (1.0 - fine), abs(ds) * (0.85 - 0.15 * cave) + rag), bloom = smoothstep(0.50, 0.78, n.b * 0.55 + m.b * 0.30 + k.b * 0.15 + 0.07 * cave) * mix(0.40, 0.62, cave);
+        float seam = smoothstep(0.05 + fw.y, 0.02, abs(fract(s / 18.0) - 0.5) * 18.0) * min(1.0, 0.10 / fw.y), slab = agHash21(vec2(floor(s / 18.0 + 0.5), a < ln ? 0.0 : sign(x))), veil = max(max(rib, bloom), seam * 0.7) * (0.52 + 0.30 * k.b + 0.55 * ic.b * fine + 0.16 * kk.b);
+        // loose snow on the wind
+        vec2 w = vec2(dot(vW.xz, WIND), dot(vW.xz, vec2(-WIND.y, WIND.x))); w.y += (texture(agNoiseTex, w * vec2(0.006, 0.010) - vec2(t * 0.03, 0.0)).g - 0.5) * 1.6; float q1 = texture(agNoiseTex, w * vec2(0.0065, 0.060) - vec2(t * 0.11, 0.0)).r, q2 = texture(agNoiseTex, w * vec2(0.012, 0.21) - vec2(t * 0.24, 0.0)).g, q3 = texture(agNoiseTex, w * vec2(0.10, 0.95) - vec2(t * 0.62, 0.3)).r, q4 = texture(agNoiseTex, w * 0.0045 - vec2(t * 0.02, 0.0)).r;
+        float sn = smoothstep(0.10, 0.62, q1 * 0.42 + q2 * 0.26 + q3 * 0.34 + (q4 - 0.5) * 1.5 - 0.40) * (1.0 - cave) * 0.30 * smoothstep(260.0, 60.0, D);
+        float sh = D < 260.0 ? agSunShadow(vW, N) : 1.0; vec3 lit = (agSunColor.rgb * sh * 0.50 * (1.0 - cave) + agAmbient(N) * 1.7 + agFxDiffuse(vW, N, 0.3)) / AG_PI;
+        float al = clamp(fr * smoothstep(300.0, 120.0, D) + sn, 0.0, 0.8), av = clamp(veil, 0.0, 1.0) * mix(0.38, 0.50, cave) * (1.0 - al) + 0.10 * slab * (1.0 - veil);
+        vec3 c = vec3(0.80, 0.85, 0.91) * lit * al + (vec3(0.62, 0.78, 0.88) * lit + vec3(0.050, 0.170, 0.215) * cave) * av;
+        // copper filaments under the glaze of the lanes
+        float lc = a < ln ? x : a - (ln + hw) * 0.5, gx = abs(fract(lc / 0.92 + 0.5) - 0.5) * 0.92, pz = abs(fract(s / 18.0) - 0.5) * 18.0, fil = smoothstep(0.014 + fw.x * 0.6, 0.0, gx) * min(1.0, 0.036 / fw.x) * smoothstep(1.32, 1.28, abs(lc)) * smoothstep(0.35, 0.5, pz); vec3 em = AMBER * fil * (0.22 + 0.55 * slab) * (1.0 - veil * 0.7);
+        // marker lights set into the ribs; along the wall-ride a pulse runs ahead of the cars
+        float per = mix(16.0, 8.0, cave), id = floor(s / per), pulse = vG * pow(fract(s / 128.0 - t * 1.25), 7.0); vec2 q = vec2(ds, (fract(s / per) - 0.5) * per), r = max(vec2(0.12, 0.20), fw * 0.85), p = q / r; vec3 lc3 = mix(AMBER, vec3(0.50, 0.90, 1.0), cave * step(0.5, fract(id * 0.5)));
+        em += lc3 * (exp(-dot(p, p)) * min(1.0, 0.024 / (r.x * r.y)) * 7.0 + exp(-dot(q, q) * 1.1) * 0.24 + exp(-dot(q, q) * 0.16) * 0.045) * (0.65 + 2.6 * pulse);
+        // the way ahead on the wall: slim arrows of light under the ice
+        float sl = (fract(s / 32.0) - 0.5) * 32.0 + a * 0.80, d1 = min(abs(sl), min(abs(sl + 1.5), abs(sl + 3.0) + 0.05)); em += vec3(0.42, 0.86, 1.0) * vG * smoothstep(0.17 + fw.y * 0.8, 0.10, d1) * min(1.0, 0.34 / fw.y) * smoothstep(3.5, 3.35, a) * (0.16 + 1.7 * pulse) * (0.75 + 0.5 * k.r);
+        // the glaze mirrors the ice
+        float NoV = max(dot(N, V), 0.0); em += agEnvRadiance(reflect(-V, N), 0.12) * (0.03 + 0.97 * pow(1.0 - NoV, 5.0)) * (1.0 - clamp(av * 1.6 + al, 0.0, 1.0)) * mix(0.10, 0.75, cave);
+        al = al + av; if (al + agLuma(em) < 0.003) discard; vec4 fg = agFog(vW); gl_FragColor = vec4((c + em) * fg.a + fg.rgb * al, al);
+      }`, 1, { agShadow0: S.agShadow0, agShadow1: S.agShadow1, agShadow2: S.agShadow2, agEnv: S.agEnv, agEnvLod: S.agEnvLod, uIceN: ice.uIceN }, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }); }
 
   // ── the half-pipe is lined with ice ──
   { const pipe = T.features.zones.find((q) => q.tag === 'pipe')!, pos: number[] = [], uv: number[] = [], nor: number[] = [], idx: number[] = [], f = T.makeFrame(), P = new THREE.Vector3(), N = new THREE.Vector3(), C = 28, step = 3, n = Math.floor((pipe.s1 - pipe.s0 + 60) / step);
@@ -145,21 +161,23 @@ export function buildFx(ctx: EnvContext, sites: Sites, ice: Record<string, THREE
 
   // ── light shafts through the two holes in the roof of the cathedral ──
   { const g = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0), ig = new THREE.InstancedBufferGeometry(); ig.index = g.index; ig.setAttribute('position', g.attributes.position); 
-    const raw = new THREE.InstancedInterleavedBuffer(new Float32Array([-216.3, 152, -1933.7, 13, -246, 64, -1938, 24, -296.3, 148, -1981.7, 8.5, -284, 64, -1962, 16]), 8); ig.setAttribute('aA', new THREE.InterleavedBufferAttribute(raw, 4, 0)); ig.setAttribute('aB', new THREE.InterleavedBufferAttribute(raw, 4, 4)); ig.instanceCount = 2;
-    const o = add('borealShafts', ig, VH + 'attribute vec4 aA; attribute vec4 aB; varying vec3 vW; varying vec4 vA; varying vec4 vB; void main() { float y = position.y; vec3 c = mix(aB.xyz, aA.xyz, y); vW = c + vec3(position.x, 0.0, position.z) * mix(aB.w, aA.w, y) * 1.25; vA = aA; vB = aB; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }', HEAD + /* glsl */`
+    const beams = [-216.3, 152, -1933.7, 13, -246, 64, -1938, 24, -296.3, 148, -1981.7, 8.5, -284, 64, -1962, 16], can = T.features.zones.find((q) => q.tag === 'canyon')!, bf = T.makeFrame();
+    for (const [ds, h, r] of [[95, 58, 6], [215, 66, 8], [330, 60, 5], [455, 70, 9], [560, 62, 6], [690, 66, 7]]) { T.frameAt(can.s0 + ds, bf); const q = bf.pos; beams.push(q.x + 0.43 * 46, q.y + h, q.z - 0.90 * 46, r, q.x - 0.43 * 9, q.y - 1, q.z + 0.90 * 9, r * 1.9); }
+    const raw = new THREE.InstancedInterleavedBuffer(new Float32Array(beams), 8); ig.setAttribute('aA', new THREE.InterleavedBufferAttribute(raw, 4, 0)); ig.setAttribute('aB', new THREE.InterleavedBufferAttribute(raw, 4, 4)); ig.instanceCount = beams.length / 8;
+    const o = add('borealShafts', ig, VH + 'attribute vec4 aA; attribute vec4 aB; varying vec3 vW; varying vec4 vA; varying vec4 vB; void main() { float y = position.y; vec3 c = mix(aB.xyz, aA.xyz, y); if (distance((aA.xyz + aB.xyz) * 0.5, cameraPosition) > 260.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } vW = c + vec3(position.x, 0.0, position.z) * mix(aB.w, aA.w, y) * 1.25; vA = aA; vB = aB; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }', HEAD + /* glsl */`
       varying vec3 vW; varying vec4 vA; varying vec4 vB;
       void main() { // from the far wall of the beam towards the eye, stopped by the scene
-        vec3 rd = normalize(vW - cameraPosition), ax = vA.xyz - vB.xyz; float far = min(length(vW - cameraPosition), agSceneZ() / max(dot(rd, forward()), 0.05)), H = ax.y; float s = 0.0, j = agDither(gl_FragCoord.xy); const int N = 12; float len = min(far, 90.0), t0 = far - len;
+        vec3 rd = normalize(vW - cameraPosition), ax = vA.xyz - vB.xyz; float far = min(length(vW - cameraPosition), agSceneZ() / max(dot(rd, forward()), 0.05)), H = ax.y; float s = 0.0, j = agDither(gl_FragCoord.xy); const int N = 8; float len = min(far, 90.0), t0 = far - len;
         for (int i = 0; i < N; i++) { vec3 p = cameraPosition + rd * (t0 + len * (float(i) + j) / float(N)); float y = (p.y - vB.y) / H; if (y < 0.0 || y > 1.0) continue; vec2 c = vB.xz + ax.xz * y; float r = mix(vB.w, vA.w, y), q = length(p.xz - c) / r; float n = texture(agNoiseTex, vec2(atan(p.z - c.y, p.x - c.x) * 0.45, y * 0.05 + agTime.x * 0.002)).b * 0.9 + texture(agNoiseTex, p.xz * 0.02 + vec2(agTime.x * 0.004, p.y * 0.012)).r * 0.5; s += smoothstep(1.0, 0.45, q) * (0.35 + 0.65 * y) * (0.25 + n); }
-        s *= len / float(N); float a = 1.0 - exp(-s * 0.013); vec3 c = vec3(0.62, 0.86, 1.02) * 1.15 + vec3(0.55, 0.30, 0.22) * smoothstep(0.2, 1.0, (vW.y - vB.y) / H); gl_FragColor = vec4(c * a, a * 0.35);
+        s *= len / float(N); bool cat = vA.y > 140.0 && vA.w > 8.0 && vB.y < 64.5; float a = 1.0 - exp(-s * (cat ? 0.024 : 0.012)); vec3 c = cat ? vec3(0.62, 0.90, 1.02) * 1.65 + vec3(0.70, 0.38, 0.26) * smoothstep(0.2, 1.0, (vW.y - vB.y) / H) : mix(vec3(0.42, 0.72, 0.95), vec3(1.30, 0.66, 0.46), smoothstep(0.05, 0.75, (vW.y - vB.y) / H)) * 0.95; gl_FragColor = vec4(c * a, a * 0.35);
       }`, 5, {}, { side: THREE.BackSide, depthTest: false }); o.name = 'shafts'; }
 
-  const cave = T.features.zones.find((q) => q.tag === 'cave')!; const p = new THREE.Vector3(), shafts = group.getObjectByName('shafts')!;
+  const cave = T.features.zones.find((q) => q.tag === 'cave')!, can = T.features.zones.find((q) => q.tag === 'canyon')!; const p = new THREE.Vector3(), shafts = group.getObjectByName('shafts')!;
   return {
     group,
     update(dt, _t, cam, race) {
       p.setFromMatrixPosition(cam.matrixWorld); if (last.x < 1e8 && dt > 1e-4) { vel.value.subVectors(p, last).divideScalar(dt); if (vel.value.lengthSq() > 40000) vel.value.set(0, 0, 0); } last.copy(p);
-      const s = race ? race.cars[race.playerIndex].s : 0, inside = s > cave.s0 + 15 && s < cave.s1 - 5; amount.value += ((inside ? 0.12 : 1) - amount.value) * Math.min(1, dt * 3); shafts.visible = p.distanceToSquared(_c) < 160 * 160;
+      const s = race ? race.cars[race.playerIndex].s : 0, inside = s > cave.s0 + 15 && s < cave.s1 - 5; amount.value += ((inside ? 0.12 : 1) - amount.value) * Math.min(1, dt * 3); shafts.visible = p.distanceToSquared(_c) < 160 * 160 || (s > can.s0 - 260 && s < can.s1);
     },
     dispose() { mats.forEach((m) => m.dispose()); group.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); },
   };

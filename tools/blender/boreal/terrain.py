@@ -96,21 +96,24 @@ def main():
     # room for the shoulder strips and the road slab
     sh = (~M) & (dd < hw + 12); SM = SM - 0.55 * sh * smooth(12, 9, dd - hw) * 1.0
     SM = np.where((~M) & (dd < hw + .5), np.minimum(SM, W['yl'] - 1.5), SM)
-    rel = np.clip(dist, 0, 3000); tol = 0.05 + 0.0042 * rel; tol[(W['lake'] < -6)] = 3
+    rel = np.clip(dist, 0, 3000); tol = 0.06 + 0.0068 * rel; tol[(W['lake'] < -6)] = 3
     E = rtin_errors(SM, tol.astype(np.float64)); I = np.array(rtin_mesh(E, Me), np.int64); print('inner', len(I), 'tris', round(time.time() - t0, 1))
     P = np.stack([X0 + (I_ := np.arange(N * N)) % N * D, SM.ravel(), Z0 + I_ // N * D], 1)
     g = Glb()
     I = I[:, [0, 2, 1]] if np.cross(P[I[0, 1]] - P[I[0, 0]], P[I[0, 2]] - P[I[0, 0]])[1] < 0 else I
     for k, t in tiles(P, I, 340): g.add(f'in{k}', P, t, bits=16)
+    Il = np.array(rtin_mesh(E / 9, Me), np.int64); Il = Il[:, [0, 2, 1]] if np.cross(P[Il[0, 1]] - P[Il[0, 0]], P[Il[0, 2]] - P[Il[0, 0]])[1] < 0 else Il; print('coarse inner', len(Il))
+    for k, t in tiles(P, Il, 1100): g.add(f'lo{k}', P, t, bits=16)
     # outer ring, a skirt's depth under the inner field where they overlap
     OX, OZ = np.meshgrid(ox + np.arange(on) * od, oz + np.arange(on) * od); inn = (np.abs(OX - CX) < D * (N - 1) / 2 - 40) & (np.abs(OZ - CZ) < D * (N - 1) / 2 - 40)
     si = map_coordinates(S, [(OZ - Z0) / D, (OX - X0) / D], order=1, mode='nearest'); inb = (np.abs(OX - CX) <= D * (N - 1) / 2) & (np.abs(OZ - CZ) <= D * (N - 1) / 2)
     OH = np.where(inb, si, outer + 14); rr = np.hypot(OX - CX, OZ - CZ); OM = OH - 9 * (inb & (np.minimum(D * (N - 1) / 2 - np.abs(OX - CX), D * (N - 1) / 2 - np.abs(OZ - CZ)) > 4))
     # what blends between the two fields: the border of the inner one follows the outer (+14), so they meet
-    tol = 2.2 + 0.0024 * np.clip(rr - 1500, 0, 9000); dropo = inn | (rr > 8350)
+    tol = 3.0 + 0.0034 * np.clip(rr - 1500, 0, 9000); dropo = inn | (rr > 8350)
     E = rtin_errors(OM, tol); J = np.array(rtin_mesh(E, dropo), np.int64); Q = np.stack([ox + (I_ := np.arange(on * on)) % on * od, OM.ravel(), oz + I_ // on * od], 1)
     J = J[:, [0, 2, 1]] if np.cross(Q[J[0, 1]] - Q[J[0, 0]], Q[J[0, 2]] - Q[J[0, 0]])[1] < 0 else J
-    print('outer', len(J), 'tris')
+    print('outer', len(J), 'tris'); Jl = np.array(rtin_mesh(E / 4, dropo), np.int64); Jl = Jl[:, [0, 2, 1]] if np.cross(Q[Jl[0, 1]] - Q[Jl[0, 0]], Q[Jl[0, 2]] - Q[Jl[0, 0]])[1] < 0 else Jl; print('coarse outer', len(Jl))
+    for k, t in tiles(Q, Jl, 4200): g.add(f'loo{k}', Q, t, bits=16)
     for k, t in tiles(Q, J, 3000): g.add(f'out{k}', Q, t, bits=16)
     # ── shoulders ──
     cols = np.array([.5, 1.0, 1.6, 2.3, 3.2, 4.4, 6.2, 9.0, 13.0]); step = 2; idx = np.arange(0, T.n, step); m = len(idx); side = np.cross(T.t, [0, 1, 0]); side /= np.linalg.norm(side, axis=1, keepdims=True)
@@ -150,7 +153,13 @@ def main():
     for name, q in ice.items():
         c, c2 = ((np.clip(q[k], 0, 1) * 255 + .5).astype(np.uint8) for k in ('c', 'c2'))
         for k, t in tiles(q['p'].astype(np.float64), q['i'].astype(np.int64), 130 if name == 'glacier' else 170): gi.add(f'{name}{k}', q['p'], t, n=q['n'], u8={'_ICE': c, '_ICE2': c2})
-    gi.write('ice.glb'); print('done', round(time.time() - t0, 1), 's')
+    # what the road reflects of the ice: a coarse twin
+    from scipy.spatial import cKDTree
+    q = ice['glacier']; p = q['p'].astype(np.float64); u, inv = np.unique(np.round(p, 3), axis=0, return_inverse=True); b = os.path.join(TMP, 'icelow'); u.astype(np.float32).tofile(b + '.p'); inv.ravel()[q['i'].astype(np.int64)].astype(np.uint32).tofile(b + '.i'); np.full(len(u), 500, np.float32).tofile(b + '.d')
+    subprocess.run(['node', os.path.join(HERE, 'simplify.mjs'), b, '1.1'], check=True); A = np.fromfile(b + '.op', np.float32).reshape(-1, 3).astype(np.float64); I2 = np.fromfile(b + '.oi', np.uint32).reshape(-1, 3).astype(np.int64)
+    fn = np.cross(A[I2[:, 1]] - A[I2[:, 0]], A[I2[:, 2]] - A[I2[:, 0]]); ar = np.linalg.norm(fn, axis=1, keepdims=True); ok = ar[:, 0] > 1e-6; I2, fn = I2[ok], fn[ok]; PV, PN, IX = crease(A, I2, fn, fn / ar[ok], math.cos(math.radians(40))); near = cKDTree(p).query(PV)[1]; c, c2 = ((np.clip(q[k][near], 0, 1) * 255 + .5).astype(np.uint8) for k in ('c', 'c2'))
+    for k, t in tiles(PV, IX, 130): gi.add(f'lowglacier{k}', PV, t, n=PN, u8={'_ICE': c, '_ICE2': c2})
+    print('coarse ice', len(IX)); gi.write('ice.glb'); print('done', round(time.time() - t0, 1), 's')
 
 def smp(A, px, pz): return map_coordinates(A, [(pz - Z0) / D, (px - X0) / D], order=1)
 

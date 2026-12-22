@@ -45,15 +45,19 @@ class Track:
 
 
 def lamps(T):
-    """Warm flood lamps: x, y, z, strength, reach (m). Baked into the ice (ice.py) and stood up as props (written to lamps.ts)."""
+    """Warm flood lamps: x, y, z, strength, reach (m), 1 = stands as a prop. Baked into the ice (ice.py) and stood up as props (written to lamps.ts)."""
     out = []; side = np.cross(T.t, [0, 1, 0]); side /= np.linalg.norm(side, axis=1, keepdims=True)
-    def put(s, x, h, k, r): i = T.idx(s); out.append((*(T.p[i] + side[i] * x + [0, h, 0]), k, r))
+    def put(s, x, h, k, r, prop=1): i = T.idx(s); out.append((*(T.p[i] + side[i] * x + [0, h, 0]), k, r, prop))
     c0, c1 = T.zone('canyon'); q0, q1 = T.zone('cave'); sd = 1
-    for s in np.arange(c0 + 60, q0 - 60, 58): i = T.idx(s); put(s, sd * (T.w[i] / 2 + 4.6), 1.2, 1.0, 11); sd = -sd
+    for s in np.arange(c0 + 50, q0 - 60, 46): i = T.idx(s); put(s, sd * (T.w[i] / 2 + 4.6), 1.2, 1.35, 13); sd = -sd
     for d, x, k, r in ((40, 25, 2.2, 17), (22, 19, 2.0, 15)):
         for sg in (-1, 1): put(q0 - d, sg * x, 1.4, k, r)
     for s in (q0 + 26, q0 + 62, q1 - 70, q1 - 34):
-        for sg in (-1, 1): put(s, sg * (T.w[T.idx(s)] / 2 + 3.2), .6, .8, 9)
+        for sg in (-1, 1): put(s, sg * (T.w[T.idx(s)] / 2 + 3.2), .6, .8, 9, 0)
+    # along the wall-ride, in the frame of the banked road: pools of warm light on the ice above and below it
+    for k, s in enumerate(np.arange(q0 + 108, q1 - 108, 34)):
+        i = T.idx(s)
+        for sg in ((-1, 1) if k % 2 else (-1,)): out.append((*(T.p[i] + T.r[i] * sg * (T.w[i] / 2 + 2.6) + T.u[i] * .9), 1.5, 14, 0))
     return np.array(out)
 
 

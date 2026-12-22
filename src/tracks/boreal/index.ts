@@ -15,6 +15,6 @@ export const module: TrackModule = {
     const [land, clouds, signs] = await Promise.all([buildLand(ctx), loadTexture('clouds.webp'), loadTexture('signs.webp')]); clouds.wrapS = THREE.RepeatWrapping; group.add(land.group); ctx.progress(0.6);
     const props = await buildProps(ctx, land, signs); const fx = buildFx(ctx, props.sites, land.uniforms); group.add(props.group, fx.group); ctx.progress(0.9);
     const sky = makeSky(ctx.shared, clouds); ctx.progress(1);
-    return { group, sky, look: LOOK, road: ROAD, lookAt: makeLookAt(ctx.track), update(dt, time, camera, race) { props.update(dt, time); fx.update(dt, time, camera, race); }, dispose() { fx.dispose(); props.dispose(); land.dispose(); clouds.dispose(); signs.dispose(); } };
+    return { group, sky, look: LOOK, road: ROAD, lookAt: makeLookAt(ctx.track), update(dt, time, camera, race) { land.update(camera); props.update(dt, time); fx.update(dt, time, camera, race); }, dispose() { fx.dispose(); props.dispose(); land.dispose(); clouds.dispose(); signs.dispose(); } };
   },
 };

@@ -24,10 +24,10 @@ export function makeLookAt(track: TrackRuntime) {
   const z = (tag: string) => track.features.zones.find((q) => q.tag === tag)!, can = z('canyon'), cave = z('cave');
   return (s: number, out: Look): Look => {
     const c = ss(can.s0 + 20, can.s0 + 160, s) * (1 - ss(cave.s1 - 40, cave.s1 + 30, s)), q = ss(cave.s0 + 4, cave.s0 + 40, s) * (1 - ss(cave.s1 - 30, cave.s1 + 8, s));
-    out.exposure = mix(mix(LOOK.exposure, 1.12, c), 1.22, q);
+    out.exposure = mix(mix(LOOK.exposure, 1.20, c), 1.32, q);
     out.sunIntensity = mix(LOOK.sunIntensity, 5.4, q);
-    out.hemiIntensity = mix(mix(LOOK.hemiIntensity, 0.55, c), 0.34, q);
-    out.fog.color = q > 0.5 ? '#3f79b8' : c > 0.5 ? '#6f9fd2' : LOOK.fog.color;
+    out.hemiIntensity = mix(mix(LOOK.hemiIntensity, 0.84, c), 0.64, q);
+    out.fog.color = q > 0.5 ? '#4f93c4' : c > 0.5 ? '#86b0da' : LOOK.fog.color;
     out.fog.density = mix(mix(LOOK.fog.density, 0.0011, c), 0.0016, q);
     out.fog.heightFalloff = mix(mix(LOOK.fog.heightFalloff, 0.012, c), 0.006, q);
     out.fog.sunScatterStrength = mix(mix(LOOK.fog.sunScatterStrength, 0.25, c), 0, q);

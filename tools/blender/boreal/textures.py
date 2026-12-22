@@ -75,7 +75,8 @@ def cl_d(u, v, w, s):
         kr = 1.0 - .20 * k * (.7 + .3 * math.sin(s * 1.7 + k)); kh = -.55 + .44 * k; ux = u - .10 * k * math.sin(s * .9 + 1.3 * k); q = (ux * ux + w * w) / (kr * kr)
         if q >= 1: continue
         dome = .42 * (1 - q) ** .8; vv = v - kh - .10 * (1 - q); th = .05 + .16 * (1 - q); e = 1 - abs(vv - dome * .4) / (th + dome * .5)
-        if e > 0: d += min(1.0, e * 2.2) * min(1.0, (1 - q) * 2.6) * (.75 + .5 * vn3(u * 3.1 + k, v * 9, w * 2.0, int(s * 10) + 5 + k))
+        if e > 0:
+            tear = vn3(u * 2.3 + k, v * 5, w * 1.3, int(s * 10) + 5 + k) * .6 + vn3(u * 6.5 + k, v * 16, w * 3.0, int(s * 10) + 9 + k) * .4; d += min(1.0, e * 1.5) * max(0.0, min(1.0, (1 - q) * 1.7 + tear * .75 * q)) * (.62 + .6 * tear)
     return d
 
 @njit(parallel=True, cache=True)
@@ -109,11 +110,14 @@ def cloud_march(W_, H_, sun, L):
 def clouds():
     W_, H_ = 4096, 1024; r = np.random.default_rng(12); L = []
     # azimuth in degrees from north, elevation, half width and half height in degrees: placed where the lap looks
-    for az, el, wd, ht in ((-26, 14.0, 13, 1.5), (-34, 18.0, 8, .8), (-17, 20.5, 6, .55), (56, 15.5, 14, 1.4), (66, 19.5, 8, .7), (8, 23.5, 7, .6), (149, 17.0, 12, 1.4), (158, 21.0, 8, .8),
-                           (139, 24.5, 6, .5), (111, 13.0, 11, 1.0), (188, 14.0, 12, 1.2), (205, 18.5, 8, .7), (246, 15.0, 13, 1.5), (255, 19.5, 8, .8), (285, 12.5, 12, 1.1), (316, 17.0, 9, .8), (330, 24.0, 6, .5)):
+    for az, el, wd, ht in ((-44, 13.5, 21, .75), (-36, 16.2, 13, 1.25), (-29, 18.6, 7, .45),
+                           (70, 11.2, 26, .60), (82, 13.8, 10, .55), (61, 14.6, 15, .40),
+                           (141, 19.5, 9, .55), (150, 16.6, 17, 1.5), (163, 13.6, 24, .55), (172, 18.0, 8, .35),
+                           (212, 10.8, 28, .60), (222, 13.0, 12, .40),
+                           (254, 20.5, 19, .60), (268, 16.8, 11, 1.05), (246, 17.6, 8, .35), (305, 11.6, 25, .65), (318, 14.2, 10, .42)):
         d = 26.0; L.append((math.radians((az + 180) % 360 - 180), math.radians(el), d, d * math.radians(wd), d * math.radians(ht), d * math.radians(wd) * r.uniform(.45, .7), r.uniform(0, 9)))
     sun = np.array([SUN[0], SUN[1] * .5, SUN[2], math.atan2(SUN[0], -SUN[2]), math.hypot(SUN[0], SUN[2])]); im = cloud_march(W_, H_, sun, np.array(L))
-    im = gaussian_filter(im, (.8, 1.6, 0)); save('clouds', [im[..., 0], im[..., 1], im[..., 2]], 90); c = im[::-1]; bg = np.array([.22, .27, .45]); lit = np.array([1.0, .62, .5]); sh = np.array([.32, .33, .5]); k = c[..., 1:2]
+    im = gaussian_filter(im, (1.6, 4.5, 0)) * .55 + gaussian_filter(im, (.7, 1.6, 0)) * .45; save('clouds', [im[..., 0], im[..., 1], im[..., 2]], 90); c = im[::-1]; bg = np.array([.22, .27, .45]); lit = np.array([1.0, .62, .5]); sh = np.array([.32, .33, .5]); k = c[..., 1:2]
     pv = bg * (1 - c[..., :1]) + (sh * (1 - k) + lit * k) * c[..., :1]; Image.fromarray((np.clip(pv, 0, 1) * 255).astype(np.uint8)).resize((2048, 512)).save(os.path.join(SHOTS, '_clouds.png'))
 
 if __name__ == '__main__':

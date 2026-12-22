@@ -132,7 +132,7 @@ import importlib.util
 from common import lamps
 for l in lamps(T):
     i = TREE.query(l[:3])[1]; sd = math.copysign(1, (l[:3] - T.p[i]) @ SIDE[i]); d = SIDE[i] * sd * .8 + T.t[i] * .35
-    if l[4] > 9.5: put('flood', l[:3] - [0, 1.15, 0], basis(d), 1.0 if l[4] < 14 else 1.7)
+    if l[5]: put('flood', l[:3] - [0, 1.15, 0], basis(d), 1.0 if l[4] < 14 else 1.7)
 for s, h in ((1296, 26), (1588, 30), (1772, 24)):
     a, b = wall(s, 1, h), wall(s, -1, h); i = T.idx(s)
     if a and b and a + b < 90: put('footbridge', T.p[i] + SIDE[i] * (a - b) / 2 + [0, h, 0], basis(T.t[i]), ((a + b + 3) / 46, 1, 1)); R = basis(-T.t[i]); crowd(T.p[i] + SIDE[i] * (a - b) / 2 + [0, h, 0] - T.t[i] * .5, R, 3, 7.5)
@@ -189,25 +189,58 @@ for x, z, k in TURB:
     if not free(x, z, 21): print('turbine too close', x, z, round(plan(x, z), 1))
     y = ground(x, z) - .6; R = turn(WIND, rng_(-7, 7)); put('turbine', [x, y, z], R, k); put('rotor', np.array([x, y + 46 * k, z]) + R[:, 2] * 3.0 * k, R, k, check=False)
 A, B = np.array([985., -800.]), np.array([1640., -1052.]); NP = 7; d = (B - A) / np.linalg.norm(B - A); PY = []
-for k in range(NP):
-    q = A + (B - A) * k / (NP - 1)
-    if not free(q[0], q[1], 19): q = q + d * 26
+CR = float((np.array([1267.9, -909.9]) - A) @ d); LEN = float(np.linalg.norm(B - A))
+for u in (0, CR * .36, CR * .70, CR - 25, CR + 25, CR + (LEN - CR) * .38, CR + (LEN - CR) * .69, LEN):
+    q = A + d * u; sc = .70 if abs(u - CR) < 30 else .95
+    if not free(q[0], q[1], 17): q = q + d * 24
     if not free(q[0], q[1], 17): print('pylon too close', q, plan(*q))
-    y = ground(*q) - .3; put('pylon', [q[0], y, q[1]], basis([d[0], 0, d[1]])); PY.append([round(float(v), 2) for v in (q[0], y + 30.05, q[1])])
+    y = ground(*q) - .3; put('pylon', [q[0], y, q[1]], basis([d[0], 0, d[1]]), sc); PY.append([round(float(v), 2) for v in (q[0], y + 30.05 * sc, q[1])])
+    if sc < .8: put('flood', [q[0] + 3.5, ground(q[0] + 3.5, q[1] + 3) - .05, q[1] + 3], basis([-d[0], 0, -d[1]]), 1.1)
+q = A + d * (CR - 58) + np.array([d[1], -d[0]]) * 16; put('hall', [q[0], ground(*q) - .2, q[1]], basis([d[0], 0, d[1]]), .72)      # lower station of the line
 camp(1225, -770, 100, 3, 3, hut=True); camp(1255, -1150, 300, 2, 2); camp(1552, -640, 200, 3, 2, cat=True); camp(1530, -440, 180, 2, 3, hut=True)
 # ── after the pipe, back straight ──
 across('arch', 6236, sc=(1.24, 1.32, 1.1)); camp(640, -520, 100, 3, 2, hut=True); camp(430, -510, 60, 3, 3, cat=True); camp(330, -330, 170, 2, 2); camp(410, -60, 0, 3, 3, hut=True)
 for k in range(13): s = 6700 + k * 40; i = T.idx(s); p, _ = at(s, -(T.w[i] / 2 + 24)); a = AHEAD[i]; put('pipeline', [p[0], ground(p[0], p[2]) + .15, p[2]], basis(SIDE[i])) ; q = p + a * 12; put('pipeline', [q[0], ground(q[0], q[2]) + .15, q[2]], basis(SIDE[i])); q = p + a * 24; put('pipeline', [q[0], ground(q[0], q[2]) + .15, q[2]], basis(SIDE[i]))
+
+# ── one landmark per sector ──
+# climb: a geothermal outpost, dome and plumes, straight ahead of the bend
+for x, z, k in ((712, -1806, 1.55), (752, -1788, .8), (672, -1812, .62)): put('dome', [x, ground(x, z) - .4, z], basis([-.35, 0, 1]), k)
+for x, z, k in ((742, -1838, .95), (690, -1846, .8), (782, -1822, .7)): STACKS.append((x, z, k)); put('stack', [x, ground(x, z) - .4, z], basis([-.3, 0, 1]), k)
+for k in range(5): x, z = 690 + k * 12, -1782; put('pipeline', [x, ground(x, z) + .1, z], np.eye(3))
+put('tank', [656, ground(656, -1794), -1794], np.eye(3), .7); put('cat', [700, ground(700, -1772), -1772], basis([.8, 0, .4])); camp(724, -1768, 80, 0, 3)
+# ridge: the big ear, and an expedition camp at the rail
+i = T.idx(4392); p, _ = at(4392, -(T.w[i] / 2 + 40)); put('dish', [p[0], ground(p[0], p[2]) - .8, p[2]], basis([.2, 0, -.98]), 2.1)
+for s_, sd, x_ in ((4268, 1, 15), (4352, 1, 17), (5062, -1, 17), (5108, -1, 18), (5262, 1, 16), (3560, 1, 16), (3668, -1, 17), (6300, 1, 17), (6960, 1, 17), (640, -1, 17)):
+    i = T.idx(s_); p, _ = at(s_, sd * (T.w[i] / 2 + x_)); camp(p[0], p[2], math.degrees(math.atan2(-SIDE[i][2] * sd, -SIDE[i][0] * sd)) + 40, 3, 4)
+    if s_ in (4268, 5108, 6960): q, _ = at(s_ + 14, sd * (T.w[i] / 2 + x_ + 6)); put('cat', [q[0], ground(q[0], q[2]) + .05, q[2]], turn(basis(AHEAD[i]), 25 * sd))
+    for k in (-2, -1, 1, 2): j = T.idx(s_ + k * 9); q, _ = at(s_ + k * 9, sd * (T.w[j] / 2 + 4.2)); y = ground(q[0], q[2]); put('flagpole', [q[0], y, q[2]]); put('flag', [q[0], y + 7.35, q[2]], basis(-AHEAD[j]), tint=1 + (k + 2) % 5, check=False)
+# ── things right behind the rail, all the way round ──
+def near(a, b, step):
+    s = a
+    while s < b:
+        for sd in (-1, 1):
+            if rng.random() < .22: continue
+            q_ = s + rng_(-4, 4); i = T.idx(q_); X = sd * (T.w[i] / 2 + rng_(4.4, 9.0)); p, _ = at(q_, X); g = ground(p[0], p[2]); u = rng.random(); F = basis(-SIDE[i] * sd)
+            if g < LAKE_Y + 2 or any((p[0] - e[1][0]) ** 2 + (p[2] - e[1][2]) ** 2 < 2.6 ** 2 for e in OUT_ if e[0] not in ('lamp',)): continue
+            if u < .42: ice('block' if u < .24 else 'blocks', p[0], p[2], None, rng_(.28, .62), r=2, tilt=rng_(-8, 8))
+            elif u < .54: put('rock%d' % rng.integers(3), [p[0], g - .2, p[2]], turn(np.eye(3), rng_(0, 360)), rng_(.16, .30))
+            elif u < .64: put('crates', [p[0], g, p[2]], turn(F, rng_(-40, 40)), rng_(.8, 1.05), low=0)
+            elif u < .74: put('fire', [p[0], g, p[2]]); q = p + SIDE[i] * sd * 2.4; put(f'crowd{rng.integers(4)}', [q[0], ground(q[0], q[2]), q[2]], F, .95)
+            elif u < .82: put(f'crowd{rng.integers(4)}', [p[0], g, p[2]], F, .95, low=0)
+            elif u < .90: put('sledcamp', [p[0], g, p[2]], turn(F, rng_(50, 120)), 1.0, low=0)
+            else: put('sensor', [p[0], g, p[2]], F, rng_(.6, .9))
+        s += step * rng_(.7, 1.3)
 
 # ── free-standing ice ──
 def ice(name, x, z, yaw=None, sc=1.0, y=None, tilt=0.0, low=1, r=None):
     R = turn(np.eye(3), rng_(0, 360) if yaw is None else yaw); a = math.radians(tilt); R = R @ np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]]); e = SER[name + '.p']; rad = np.hypot(e[:, 0], e[:, 2]).max() * sc
     if not (r or free(x, z, 15 + rad)): return False
     if any((x - q[1][0]) ** 2 + (z - q[1][2]) ** 2 < (rad * .8 + q[6]) ** 2 for q in ICEP): return False
+    if r == 2 and plan(x, z) < T.w[PLAN.query([x, z])[1]] / 2 + 2.4 + rad: return False
     for e_ in OUT_:
         if e_[0] in ('lamp', 'pole', 'fence', 'crowd0', 'crowd1', 'crowd2', 'crowd3', 'sledcamp', 'crates', 'flag', 'flagpole', 'panel', 'flood') and not name == 'berg': rr = 1.5
         else: rr = np.hypot(*np.maximum(np.abs(BOX[e_[0]][0]), np.abs(BOX[e_[0]][1]))[[0, 2]] * e_[3][[0, 2]]) * .8
-        if e_[0] != 'rotor' and (x - e_[1][0]) ** 2 + (z - e_[1][2]) ** 2 < (rad * .85 + rr) ** 2 and not r: return False
+        if e_[0] != 'rotor' and (x - e_[1][0]) ** 2 + (z - e_[1][2]) ** 2 < (rad * .85 + rr) ** 2 and r != 1: return False
     ICEP.append((name, np.array([x, ground(x, z) - .3 * sc if y is None else y, z]), R, sc, low, rng.random(), rad * .8)); return True
 def field(a, b, side, x0, x1, step, kinds, k0=.8, k1=1.25, jit=.5):
     """Loose rows of ice along the road, thinning out with the distance."""
@@ -217,6 +250,9 @@ def field(a, b, side, x0, x1, step, kinds, k0=.8, k1=1.25, jit=.5):
         ice(n, p[0], p[2], w + 90 + rng_(-35, 35) if n in ('fin', 'ridge') else None, rng_(k0, k1), tilt=rng_(-5, 5)); s += step * rng_(1 - jit, 1 + jit)
 GATE = 6452; i = T.idx(GATE); ice('gate', T.p[i][0], T.p[i][2], math.degrees(math.atan2(-AHEAD[i][0], -AHEAD[i][2])), 1.0, y=T.p[i][1] - .6, r=1)
 for sx in (-1, 1): q = T.p[i] + SIDE[i] * sx * 21.0 - AHEAD[i] * 10.5; put('flood', [q[0], ground(q[0], q[2]) - .1, q[2]], basis(SIDE[i] * sx + AHEAD[i] * .8), 1.2)
+# the old arch before the pipe, broken by the wind
+G2 = 5312; i = T.idx(G2); ice('gate', T.p[i][0], T.p[i][2], math.degrees(math.atan2(AHEAD[i][0], AHEAD[i][2])), .93, y=T.p[i][1] - .6, r=1)
+for sx in (-1, 1): q = T.p[i] + SIDE[i] * sx * 19.5 + AHEAD[i] * 9.8; put('flood', [q[0], ground(q[0], q[2]) - .1, q[2]], basis(SIDE[i] * sx - AHEAD[i] * .8), 1.2)
 # broken front of the glacier on both sides of the road into the rift
 for sd in (-1, 1): field(850, 1085, sd, 16, 120, 9, ('tower', 'spire', 'blocks', 'ridge', 'block', 'tower'), .6, 1.25)
 field(470, 860, 1, 45, 170, 34, ('ridge', 'fin', 'tower', 'blocks'), .7, 1.2); field(300, 860, -1, 40, 200, 36, ('ridge', 'fin', 'blocks', 'tower', 'spire'), .7, 1.25)
@@ -229,6 +265,7 @@ for sd in (-1, 1): field(4540, 5560, sd, 20, 140, 27, ('fin', 'ridge', 'tower', 
 # after the pipe, back straight, last bend
 for sd in (-1, 1): field(6160, 6680, sd, 17, 130, 24, ('spire', 'tower', 'fin', 'ridge', 'blocks'), .7, 1.35)
 field(6700, 7260, -1, 40, 150, 30, ('fin', 'spire', 'ridge', 'tower'), .7, 1.3); field(6690, 7200, 1, 22, 120, 34, ('ridge', 'fin', 'blocks', 'tower'), .6, 1.15); field(7240, 7560, -1, 36, 130, 32, ('fin', 'ridge', 'spire'), .8, 1.3)
+for a, b in ((420, 1060), (3190, 3520), (3560, 4015), (4030, 4500), (4530, 5560), (6170, 6680), (6700, 7250), (7560, 7640)): near(a, b, 12.5)
 # icebergs in the lake and the river
 for x, z, k in ((430, -1180, .9), (520, -1105, 1.25), (470, -930, .8), (600, -1010, 1.6), (690, -1120, 1.0), (560, -800, .75), (720, -900, 1.2), (800, -1010, .8), (640, -760, .6), (790, -800, .9), (400, -1040, .7), (250, -1590, .55), (300, -1680, .7), (180, -1520, .5)):
     ice('berg', x, z, None, k, y=LAKE_Y - .1 * k)
@@ -260,6 +297,7 @@ if __name__ == '__main__':
     GL = {'lamp': [(0, 1.1, 0, 4.4, 1, 0)], 'flood': [(0, 1.2, .3, 12, 1.1, 0)], 'fire': [(0, .95, 0, 11, 1.5, 1)], 'tent': [(0, 1.0, .5, 5.5, .5, 0)], 'dome': [(0, 6, 4, 26, .9, 0)], 'hall': [(x, 3.5, 10.5, 15, .8, 0) for x in (-16, -5, 6, 17)], 'hut': [(0, 2.6, 5.5, 9, .8, 0)], 'mast': [(0, 10.0, 3.2, 9, .8, 2)],
           'stand': [(-3, 6.4, -1.4, 7.5, .7, 0), (3, 6.4, -1.4, 7.5, .7, 0)], 'footbridge': [(x, -3.7, 0, 6, .9, 0) for x in (-15, -5, 5, 15)], 'cat': [(0, 1.6, 4.6, 7, .7, 2)], 'control': [(0, 25, 0, 14, .8, 0), (0, 2, 5, 8, .7, 0)], 'sledcamp': [(.4, 1.0, 0, 4, .5, 0)], 'pole': [(0, 3.05, 0, 2.2, .5, 0)], 'gantry': [(-10.5, 11.5, 1.6, 8, .8, 2), (10.5, 11.5, 1.6, 8, .8, 2)], 'hoop': [(-14.5, 3, 0, 9, .8, 0), (14.5, 3, 0, 9, .8, 0), (0, 14.4, 0, 8, .5, 0)], 'tower': [(0, 3, 2.4, 6, .5, 0)]}
     glow = [np.round([*(e[1] + e[8] @ (np.array(g[:3]) * e[3])), g[3] * e[3].min() ** .5, g[4], g[5]], 2).tolist() for e in OUT_ for g in GL.get(e[0], [])]
+    glow += [[*np.round(l[:3], 2).tolist(), 15.0, .85, 0] for l in lamps(T) if not l[5]]
     # spindrift: where the wind (0.55, 0.83) leaves an edge; x, y, z, length, height
     drift = []
     for s in np.arange(CAN[0] + 30, CAN[1] - 20, 27):
@@ -272,6 +310,9 @@ if __name__ == '__main__':
     for s in np.arange(4030, 4520, 34): i = T.idx(s); p, _ = at(s, -(T.w[i] / 2 + rng_(6, 20))); drift.append([p[0], ground(p[0], p[2]), p[2], rng_(40, 70), rng_(5, 10)])
     for s in np.arange(4560, 5400, 60): i = T.idx(s); p, _ = at(s, -(T.w[i] / 2 + rng_(10, 40))); drift.append([p[0], ground(p[0], p[2]), p[2], rng_(40, 70), rng_(4, 8)])
     for s in np.arange(5600, 6130, 30): i = T.idx(s); p, _ = at(s, -27); drift.append([p[0], ground(p[0], p[2]) - .5, p[2], rng_(26, 40), rng_(4, 7)])
+    # low streams that cross the road with the wind
+    for a, b, st in ((430, 1000, 62), (3240, 3520, 54), (3600, 4020, 40), (4040, 4500, 44), (4560, 5560, 38), (6190, 6680, 54), (6720, 7230, 58)):
+        for s in np.arange(a, b, st): i = T.idx(s); p, _ = at(s, rng_(-8, 8)); ln = rng_(46, 74); drift.append([p[0] - .55 * ln * .45, T.p[i][1] - .4, p[2] - .83 * ln * .45, ln, rng_(1.5, 2.8)])
     drift = [np.round(v, 1).tolist() for v in drift]; chim = [np.round(e[1] + e[8] @ (np.array([1.2, 7.2, -2]) * e[3]), 2).tolist() for e in OUT_ if e[0] == 'hut' and np.hypot(e[1][0] + 250.3, e[1][2] + 1941.7) > 130]
     fires = [np.round(e[1], 2).tolist() for e in OUT_ if e[0] == 'fire']; vents = [np.round([x, pad(x, z) + 17 * k, z, 3.0 * k], 2).tolist() for x, z, k in STACKS]
     json.dump({'iceNames': INAMES, 'ice': icd, 'names': names, 'd': [v for r in D for v in r], 'cable': PY, 'fires': fires, 'vents': vents, 'glow': glow, 'drift': drift, 'chimneys': chim}, open(os.path.join(OUT, 'sites.json'), 'w'), separators=(',', ':')); print('sites.json', os.path.getsize(os.path.join(OUT, 'sites.json')) // 1024, 'KB')
