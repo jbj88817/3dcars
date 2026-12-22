@@ -24,6 +24,7 @@ export class SunShadows {
   private frame = 0;
   private dirty = true;
   private lastDir = new THREE.Vector3();
+  private at = [0, 1, 2].map(() => new THREE.Vector3(1e9, 0, 0));
   /** Samplers for custom materials (engine.shared.agShadow0..2). */
   constructor(private scene: THREE.Scene, private shared: Record<string, THREE.IUniform>, private block: FrameBlock, private reversed: boolean) {}
 
@@ -67,11 +68,13 @@ export class SunShadows {
     const d = this.block.data;
     for (let i = 0; i < this.lights.length; i++) {
       const c = this.cfg[i], l = this.lights[i];
-      const due = this.dirty || (this.frame + i) % c.every === 0;
+      _c.setFromMatrixPosition(camera.matrixWorld).addScaledVector(_f, c.radius * c.ahead);
+      // the maps are shared by the views of a split screen: a view that looks at another part of the track brings its own
+      const due = this.dirty || (this.frame + i) % c.every === 0 || this.at[i].distanceToSquared(_c) > c.radius * c.radius * 0.09;
       const on = intensity > 0;
       l.shadow.needsUpdate = due && on;
       if (!due || !on) continue;
-      _c.setFromMatrixPosition(camera.matrixWorld).addScaledVector(_f, c.radius * c.ahead);
+      this.at[i].copy(_c);
       const texel = (2 * c.radius) / c.size;
       const cx = Math.round(_c.dot(_x) / texel) * texel, cy = Math.round(_c.dot(_y) / texel) * texel, cz = Math.round(_c.dot(_z) / 8) * 8;
       _c.set(0, 0, 0).addScaledVector(_x, cx).addScaledVector(_y, cy).addScaledVector(_z, cz);

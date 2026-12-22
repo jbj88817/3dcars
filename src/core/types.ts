@@ -429,6 +429,9 @@ export interface FrameFx {
   filter: string | null;
 }
 
+/** Part of the canvas in pixels, origin at the bottom left. `focus` = the car this camera follows: it stays sharp and gets the full light rig. */
+export interface ViewRect { x: number; y: number; w: number; h: number; focus?: THREE.Object3D }
+
 export interface RenderEngine {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
@@ -437,6 +440,16 @@ export interface RenderEngine {
   setQuality(q: Quality): void;
   resize(w: number, h: number, dpr: number): void;
   setLook(look: Look): void;
+  /**
+   * Split screen: one rectangle per camera, all of the same size; null = one view over the whole canvas. Each view keeps its own
+   * temporal history, look, reflections and cut detection. Every frame, for each view in order: `useView(i)`, `setLook`,
+   * `updateReflections`, `render`. `resize` sets the size of the whole canvas. Optional: the plain stand-in engine has one view only.
+   */
+  setViews?(rects: ViewRect[] | null): void;
+  /** The view that `setLook`, `updateReflections`, `resetView` and `render` act on. */
+  useView?(index: number): void;
+  /** Forget the previous frames of the current view (a cut to somewhere near; jumps of more than 40 m are noticed anyway). */
+  resetView?(): void;
   /** Sky object used as background and for reflections. */
   setSky(sky: THREE.Object3D | null): void;
   /** Live reflection cubemap centred on a point; amortised over frames. */
@@ -543,6 +556,8 @@ export interface AppApi {
     capture(): Promise<void>;
   };
   unlocked(kind: 'car' | 'livery', id: string): boolean;
+  /** `versus`: what each of the two players holds right now ("Keyboard", "First gamepad", "W A S D, …"). */
+  seats?(): [string, string];
 }
 
 export interface GameUI {
