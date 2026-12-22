@@ -389,6 +389,8 @@ export interface CarVisual {
   setEnvMap(tex: THREE.Texture | null, intensity: number): void;
   /** 0 = full detail (player), 1 = rival, 2 = far. */
   setLod(level: 0 | 1 | 2): void;
+  /** 1 = solid, 0 = gone: dissolves a car that blocks the camera's view of the player. */
+  setFade?(v: number): void;
   dispose(): void;
 }
 

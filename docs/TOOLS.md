@@ -47,6 +47,10 @@ node tools/shot.mjs --track proving --s 900 --params "car=aurelle&livery=x&plain
 AI races on every registered track with lap times, spread, overtakes, wall hits, falls, stuck cars, items; then novice / average / no-drift / expert
 time trials with medal suggestions. Exit code 1 if a check fails. `-- --track <id> --races 8 --class pro`, `-- --study`, `-- --feel --png`.
 
+## Is the car in the picture? `node tools/camera.mjs`
+Races one lap with every car, without a browser, and prints where the player's car sits on screen per kind of road (loop, tube, hairpin, landing …) and how
+often it is cropped. `--track <id>`, `--cam far`, `--diff apex`, `--verbose` (worst moments). Run it when a layout has tight loops, tubes or crests.
+
 ## Playing it by machine: `npm run e2e`
 - `node tools/e2e.mjs [--shots] [--mode single|trial|gp]` goes title → menu → garage → circuit → race → pause → photo → finish → results → menu with real key
   presses. A small bot drives by keyboard for 25 s; the last 260 m of the race are reached by moving the car, not by driving all laps.

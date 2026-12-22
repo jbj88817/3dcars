@@ -25,6 +25,8 @@ export function makeUniforms(size: [number, number, number]) {
     uEmi: { value: Array.from({ length: EMIT }, () => new THREE.Vector3()) },
     /** x ring motion blur 0..1, y heat 0..1, z drift tier light 0..1, w flicker */
     uDyn: { value: new THREE.Vector4(0, 0, 0, 1) },
+    /** 1 solid .. 0 gone; only the `dissolving` variants read it. */
+    uFade: { value: 1 },
   };
 }
 
@@ -197,6 +199,23 @@ export function techMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
     s.fragmentShader = f;
   };
   m.customProgramCacheKey = () => 'car-tech-1';
+  return m;
+}
+
+/**
+ * Turns a car material into its see-through variant: pixels drop out in a fine noise that the temporal filter blends into real transparency.
+ * A separate material, because `discard` in the normal one would cost every car early depth rejection. `still`: fixed pattern, for tiers without that filter.
+ */
+export function dissolving(m: THREE.MeshPhysicalMaterial, u: CarUniforms, still: boolean): THREE.MeshPhysicalMaterial {
+  const base = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.name += '-fade';
+  m.onBeforeCompile = (s, r) => {
+    base.call(m, s, r); s.uniforms.uFade = u.uFade;
+    s.fragmentShader = swap(s.fragmentShader, 'void main() {', /* glsl */`uniform float uFade;
+      void main() {
+        if (fract(52.9829189 * fract(dot(gl_FragCoord.xy${still ? '' : ' + mod(floor(uTime * 120.0), 64.0) * 5.588238'}, vec2(0.06711056, 0.00583715)))) > uFade) discard;`);
+  };
+  m.customProgramCacheKey = () => `${key}-fade${still ? 's' : ''}`;
   return m;
 }
 

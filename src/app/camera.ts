@@ -11,6 +11,7 @@ export type CamMode = 'chase' | 'far' | 'hood' | 'cine' | 'top' | 'free' | 'intr
 export interface RigSettings { fov: number; shake: number; lookBack: boolean }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const co: [number, number] = [0, 0];
 const a = new THREE.Vector3(), b = new THREE.Vector3(), n = new THREE.Vector3(), r = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), e = new THREE.Euler();
 
 interface Shot { kind: 'side' | 'crane' | 'drone' | 'front' | 'orbit' | 'low'; s: number; x: number; h: number; t: number; dur: number; sd: number }
@@ -21,7 +22,7 @@ export class CameraRig {
   /** Free camera pose; kept in the camera itself. */
   freeRoll = 0; baseRoll = 0; freeFov = 45;
   introT = 0; introDur = 6.4;
-  private f: TrackFrame; private yaw = 0; private x = 0; private hh = 0; private dist = 7; private fov = 62; private up = new THREE.Vector3(0, 1, 0);
+  private f: TrackFrame; private yaw = 0; private x = 0; private hh = 0; private dist = 8; private fov = 62; private up = new THREE.Vector3(0, 1, 0);
   private trauma = 0; private dip = 0; private dipV = 0; private t = 0; private fresh = true; private lastS = 0; private lastX = 0; private back = 0;
   private shot: Shot | null = null; private rng = createRng(7); private look = new THREE.Vector3(); private finishT = 0; private boostPull = 0; private fyaw = 0; private fpitch = 0; private heroes: number[] = [];
   private latSm = 0;
@@ -80,16 +81,18 @@ export class CameraRig {
     this.x = fresh ? v.x : this.x + (v.x - this.x) * damp(11, dt);
     this.hh = fresh ? v.h : this.hh + (v.h - this.hh) * damp(v.h > this.hh ? 7 : 10, dt);
     this.boostPull = fresh ? 0 : this.boostPull + (c.boostVis - this.boostPull) * damp(c.boostTime > 0 ? 5 : 2.2, dt);
-    const D = (far ? 9.6 : 6.1) + (far ? 1.8 : 1.3) * k * k + this.boostPull * 1.25 + (c.longG < -20 ? -0.4 : 0);
+    // cruising: back and high enough to read the road. Flat out: lower and closer, while the wider lens keeps the whole car in the picture
+    const size = c.spec.size, kk = k * k, tall = size[1] - 1.13, long = (size[2] - 4.9) * 0.5;
+    const D = (far ? 10.4 : 7.4) + long + tall * 0.6 - (far ? 0.4 : 0.95) * kk + this.boostPull * (far ? 1.2 : 0.8) + (c.longG < -20 ? -0.35 : 0);
     this.dist = fresh ? D : this.dist + (D - this.dist) * damp(4, dt);
-    const H = (far ? 3.7 : 2.3) - 0.2 * k + this.dip;
+    const H = (far ? 4.0 : 2.85) + tall * 0.8 - (far ? 0.4 : 0.62) * kk + this.dip;
     this.back = set.lookBack ? 1 : 0;
     const flip = this.back ? -1 : 1, dist = this.dist * (this.back ? 0.95 : 1);
     track.frameAt(v.s, f);
     const pitch = f.pitch, kap = f.kappa;
     const sc = v.s - flip * dist * Math.cos(this.yaw) / Math.max(0.4, 1 - kap * v.x), xc = this.x - flip * dist * Math.sin(this.yaw) * 0.85;
-    const hw = w / 2 - 0.6, xcl = tube ? xc : clamp(xc, -hw, hw);
-    track.toWorld(sc, xcl, Math.max(0.7, H + Math.max(-1, this.hh * 0.88)), a, n);
+    let xcl = xc; if (!tube) { track.corridor(sc, v.x, co); xcl = clamp(xc, co[0] + 0.7, co[1] - 0.7); }
+    track.toWorld(sc, xcl, Math.max(0.9, H + Math.max(-1, this.hh * 0.9)), a, n);
     // up: full roll in grav-lock, a bit calmer than the road on normal banking
     const grav = (f.flags & TrackFlag.Grav) !== 0 || n.y < 0.6;
     b.copy(n); if (!grav) b.lerp(UP, 0.22).normalize();
@@ -98,15 +101,26 @@ export class CameraRig {
     const A0 = far ? 24 : 17 + 0.11 * Math.abs(v.V), A = A0 / (1 + A0 * Math.abs(pitch) * 2.4 + A0 * Math.abs(kap) * 0.55);
     const lat = clamp(this.yaw, -0.6, 0.6) * A * 0.85;
     track.toWorld(v.s + flip * A, v.x * 0.55 + this.x * 0.45 + flip * lat, (far ? 0.8 : 1.15) + this.hh * 0.8, b);
-    // a share of the look follows the car itself, so it never leaves the picture
-    b.lerp(this.state.focus, 0.16);
     cam.position.copy(a); cam.up.copy(this.up); cam.lookAt(b);
     // lean into corners a touch
     this.latSm += ((c.latG / c.p.lat) - this.latSm) * damp(4, dt);
     cam.rotateZ(-this.latSm * 0.022 * flip);
-    const fovT = set.fov + 11 * k * k * k + this.boostPull * 10 + (far ? -3 : 0);
+    const fovT = set.fov + 10 * k * k * k + this.boostPull * 9 + (far ? -3 : 0);
     this.fov = fresh ? fovT : this.fov + (fovT - this.fov) * damp(5, dt); cam.fov = this.fov;
+    this.frame(c, far ? -0.2 : -0.24, far ? -0.42 : -0.46, 0.3);
     this.shake(c, k, set.shake, 1);
+  }
+
+  /**
+   * Composition: whatever the road does, the middle of the car stays between `hi` and `lo` (-1 = bottom edge, 1 = top edge) and within
+   * ±`side` of the centre. Inside that window the aim is free to look into corners and up loops; towards the edges it is eased, not clipped.
+   */
+  private frame(c: Car, hi: number, lo: number, side: number) {
+    const cam = this.state.camera, th = Math.tan(THREE.MathUtils.degToRad(cam.fov * 0.5)), tw = th * cam.aspect;
+    b.copy(c.pos).addScaledVector(n.set(0, 1, 0).applyQuaternion(c.trick ? cam.quaternion : c.quat), c.spec.size[1] * 0.5).sub(cam.position).applyQuaternion(q.copy(cam.quaternion).invert());
+    const z = Math.max(0.5, -b.z), y = b.y / z / th, x = b.x / z / tw, mid = (hi + lo) / 2, half = (hi - lo) / 2;
+    const ty = mid + half * Math.tanh((y - mid) / half), tx = side * Math.tanh(x / side);
+    cam.rotateX(Math.atan(y * th) - Math.atan(ty * th)); cam.rotateY(Math.atan(tx * tw) - Math.atan(x * tw));
   }
 
   private shake(c: Car, k: number, amount: number, scale: number) {

@@ -3,7 +3,7 @@ import type { CarSpec, CarVisual, Livery, Quality, VehicleState } from '../core/
 import { DECAL_FIT, makeDecals } from './decals';
 import { flameMesh, flameUniforms, poolMesh, poolUniforms, type Nozzle } from './flame';
 import { layouts } from './layouts';
-import { applyLivery, E, glassMaterial, makeUniforms, paintMaterial, techMaterial } from './materials';
+import { applyLivery, dissolving, E, glassMaterial, makeUniforms, paintMaterial, techMaterial } from './materials';
 import type { CarModel, WheelMeta } from './model';
 
 const V = () => new THREE.Vector3();
@@ -26,7 +26,8 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
   const group = new THREE.Group(); group.name = `car-${spec.id}`;
   const u = makeUniforms(meta.size);
   const paint = paintMaterial(u), tech = techMaterial(u), glass = glassMaterial(u);
-  const mats = [paint, tech, glass];
+  const mats = [paint, tech, glass], faded = [paintMaterial(u), techMaterial(u), glassMaterial(u)].map((m) => dissolving(m, u, quality === 'low')), every = [...mats, ...faded], skins: [mesh: THREE.SkinnedMesh, kind: number][] = [];
+  let fade = 1;
 
   // Rigid skinning: every moving part is a bone in car space, so the whole car is one draw call per material.
   const root = new THREE.Object3D(); const bones: Record<string, THREE.Bone> = {}; const list: THREE.Bone[] = [], inv: THREE.Matrix4[] = [];
@@ -43,7 +44,7 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
       if (!geo) return;
       const m = new THREE.SkinnedMesh(geo, mats[k]); m.bindMode = THREE.DetachedBindMode; m.bind(skeleton, new THREE.Matrix4());
       m.boundingSphere = sphere; m.name = mats[k].name; m.castShadow = k < 2; m.receiveShadow = k < 2; m.renderOrder = k === 2 ? 10 : 0;
-      g.add(m);
+      g.add(m); skins.push([m, k]);
     });
     group.add(g); return g;
   });
@@ -157,7 +158,7 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
     light(E.hud, tg, 0.7);
 
     const idle = 0.10 + inp.throttle * 0.22, th = Math.max(idle, thrust);
-    flame.visible = flame.material === flameMat && (lod < 2 || thrust > 0.05);   // a swapped material means somebody draws this car as a ghost
+    flame.visible = flame.material === flameMat && fade > 0.5 && (lod < 2 || thrust > 0.05);   // a swapped material means somebody draws this car as a ghost
     fu.uTime.value = time; fu.uThrust.value = clamp01(thrust * 1.15); fu.uLen.value = (0.20 + th * 0.55 + thrust * 1.55) * (0.95 + 0.05 * Math.sin(time * 41) + 0.04 * Math.sin(time * 97));
     fu.uTint.value.copy(jet); fu.uCore.value.copy(jet).lerp(WHITE, 0.72); fu.uGain.value = (0.05 + th * 0.9 + thrust * 1.3) * lamp;
 
@@ -179,12 +180,13 @@ export function createVisual(model: CarModel, spec: CarSpec, livery: Livery, qua
 
   return {
     group, anchors, update, setLivery,
-    setEnvMap(tex, k) { for (const m of mats) { const had = m.envMap !== null; m.envMap = tex; m.envMapIntensity = k; if (had !== (tex !== null)) m.needsUpdate = true; } },
+    setEnvMap(tex, k) { for (const m of every) { const had = m.envMap !== null; m.envMap = tex; m.envMapIntensity = k; if (had !== (tex !== null)) m.needsUpdate = true; } },
+    setFade(v) { const on = v < 0.99, was = fade < 0.99; fade = v; u.uFade.value = v; if (on !== was) for (const [m, k] of skins) m.material = on ? faded[k] : mats[k]; },
     setLod(l) {
       lod = l; for (let i = 0; i < lods.length; i++) lods[i].visible = i === Math.min(l, lods.length - 1);
       const res = Math.min(quality === 'low' ? 512 : quality === 'medium' ? 1024 : 2048, l === 0 ? 2048 : 1024);
       if (res !== decalRes && !(l > 0 && decalRes < res)) { decalRes = res; paintDecals(res); }
     },
-    dispose() { decals?.dispose(); for (const m of mats) m.dispose(); skeleton.dispose(); flame.geometry.dispose(); (flame.material as THREE.Material).dispose(); pool.geometry.dispose(); (pool.material as THREE.Material).dispose(); group.removeFromParent(); },
+    dispose() { decals?.dispose(); for (const m of mats) m.dispose(); for (const m of faded) m.dispose(); skeleton.dispose(); flame.geometry.dispose(); (flame.material as THREE.Material).dispose(); pool.geometry.dispose(); (pool.material as THREE.Material).dispose(); group.removeFromParent(); },
   };
 }

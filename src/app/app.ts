@@ -10,6 +10,7 @@ import type { Entry, Race } from '../sim/race';
 import { ROSTER, type Racer } from '../sim/roster';
 import { STEP } from '../sim/tuning';
 import type { CamMode } from './camera';
+import { ClearView } from './clearview';
 import { fallbackEngine, safeCars } from './fallback';
 import { GarageStage } from './garage';
 import { GhostCar } from './ghostcar';
@@ -43,7 +44,7 @@ export class App implements AppApi {
   ready = false; frozen = false;
   /** Main-thread time per frame, smoothed. */
   cpuMs = 0;
-  private garage: GarageStage | null = null; private ghostCar: GhostCar | null = null; private inGarage = false;
+  private garage: GarageStage | null = null; private ghostCar: GhostCar | null = null; private view = new ClearView(); private inGarage = false;
   private audio: AudioEngine; private ui: GameUI | null = null;
   private quiet: Bus = createBus();
   private quality: Quality; private fps = 60; private slow = 0; private frameMs = 16;
@@ -200,7 +201,10 @@ export class App implements AppApi {
 
   private async warm(stage: TrackStage) {
     const cam = stage.rig.state.camera; stage.rig.update(0.016, stage.race!, this.focusCar, this.rigSet()); stage.updateVisuals(0.016, this.time, this.focusCar, cam, this.fx);
+    // one car see-through: its shaders are then ready before a rival first gets in the way
+    this.view.reset(); const v = stage.visuals[(this.focusCar + 1) % stage.visuals.length]; v?.setFade?.(0.5);
     try { await this.engine.warmup(cam); } catch (e) { console.warn('warmup:', e); }
+    v?.setFade?.(1);
   }
 
   /** Grid of AI racers, with the player as car 0 when `player` is given. Distinct liveries, varied cars. */
@@ -397,7 +401,8 @@ export class App implements AppApi {
     // attract: follow the action, change car now and then
     if (race.mode === 'attract' || (this.results && !this.params.cam)) { this.focusT -= dt; if (this.focusT <= 0) { this.focusT = 11 + (race.steps % 7); const near = race.order[(race.steps >> 3) % Math.min(5, race.cars.length)]; if (near !== this.focusCar) { this.focusCar = near; rig.snap(); stage.trackCars(near); } } }
     if (race.mode === 'attract' && race.cars[race.order[0]].progress > race.laps * race.track.length && !this.relaunching) { this.relaunching = true; this.fx.fade = 1; void this.attract(stage.def.id).finally(() => { this.relaunching = false; }); }
-    stage.updateVisuals(dt, this.time, this.focusCar, rig.state.camera, this.fx); this.ghostCar?.update(dt, this.time, rig.state.camera);
+    this.view.update(dt, race.cars, stage.visuals, this.focusCar, rig.state.camera, rig.mode);
+    stage.updateVisuals(dt, this.time, this.focusCar, rig.state.camera, this.fx, false); this.view.hide(stage.visuals); this.ghostCar?.update(dt, this.time, rig.state.camera);
     // frame effects
     const fx = this.fx, st = this.save.settings; fx.speedFx = rig.state.speedFx; fx.boost += ((race.mode === 'attract' ? 0 : me.boostVis) - fx.boost) * damp(10, dt);
     fx.flash *= Math.exp(-dt * 7); fx.glitch = Math.max(me.empTime > 0 && race.mode !== 'attract' ? 0.35 * (st.reduceFlash ? 0.3 : 1) : 0, fx.glitch * Math.exp(-dt * 3.5)); fx.focus = rig.state.focus;
