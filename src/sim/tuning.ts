@@ -46,13 +46,20 @@ export const FEEL = {
   driftAngle: 0.31, driftAngleSteer: 0.19,
   driftDrag: 0.03,                    // speed lost per second at full angle, share
   driftBrake: 0.05,                   // and at full lock into the corner: tight costs speed
-  tier: [0.33, 0.68, 0.98] as const,    // seconds of ideal drifting per tier
+  tier: [0.33, 0.66, 0.91] as const,    // seconds of ideal drifting per tier
   /** Held past the last tier, the release lasts longer: share of its time per extra second, and the most. */
   over: 0.5, overMax: 1,
   /** Linked drifts: a slide begun within `linkTime` s of the last release starts with this share of its charge, but always below the first tier. */
   linkTime: 1.6, link: 0.6, linkMax: 0.95,
-  /** A drift boost is worth full time `spool` s after the last one, down to `spoolMin` right behind it: one good slide per bend beats pumping it with short ones. */
-  spool: 13, spoolMin: 0,
+  /**
+   * Drift boosts draw on a reserve that refills in `spool` s, bent by the power `spoolPow`: half full after eight seconds, next to nothing after three, so one good slide per bend beats
+   * pumping it with short ones. `spoolUse`: share of the reserve a boost of tier 1, 2, 3 takes, so a small slide does not spoil the big one after it.
+   */
+  spool: 10.5, spoolPow: 2.2, spoolUse: [0.2, 0.6, 0.9] as const,
+  /** A slide that ends in a wall pays for this many tiers less. */
+  wallTier: 1,
+  /** A faster class is through the same bend sooner, so it charges quicker: power of the speed ratio. */
+  classCharge: 3,
   // boosts: [seconds, top speed multiplier, instant kick m/s]
   boost: {
     pad: [1.1, 1.22, 8], drift1: [1.6, 1.18, 9], drift2: [3, 1.22, 11], drift3: [3.9, 1.25, 12], surge: [1.9, 1.25, 11],

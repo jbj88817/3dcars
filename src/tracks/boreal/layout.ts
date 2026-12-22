@@ -86,6 +86,6 @@ export const def: TrackDef = {
   ramps: [{ at: a('jump.lip'), len: 24, h: 2.6 }],
   // the narrow lane has the boost
   islands: [{ from: a('ridge', -100), to: a('ridge', 110), x: -2.5, w: 4 }, { from: a('backA', 90), to: a('backA', 290), x: 3, w: 4 }],
-  medals: [220, 223, 230, 252],
+  medals: [221, 223, 228, 252],
   music: 'boreal',
 };

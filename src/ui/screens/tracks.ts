@@ -75,12 +75,12 @@ ${foot([['ok', 'Start race', 'ok'], ['leftright', 'Circuit'], ['back', 'Back', '
 }
 
 const TIPS = [
-  'Hold the drift until the light turns magenta. That release is worth two seconds.',
+  'Hold the drift until the light turns magenta. That release boosts the longest.',
   'Tap drift with a direction while airborne. Landing the trick gives you a boost.',
   'Sit in the wake of a car ahead, then pull out. The slingshot costs nothing.',
   'Fire an Arc Mine or raise Aegis when the missile warning closes in.',
   'Every photon adds a little top speed. A hit costs you three.',
-  'Press the throttle just before Go. Too early and the wheels only spin.',
+  'Press the throttle half a second before Go for a flying start. Holding it all along gives a normal one.',
   'Look back before you drop a mine. Someone is usually there.',
   'In grav-lock your wheels fold and the wall becomes the road. Steer as usual.',
   'Counter-steer in a drift to run wide. Steer in to tighten the line.',

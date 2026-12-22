@@ -19,7 +19,7 @@ export function carParams(spec: CarSpec, difficulty: Difficulty): CarParams {
   const response = q(st.handling, 0.88, 1.14);
   return {
     cls, wall: Math.max(1, (TOP_REF / cls) ** 2), ls, kIn: damp(FEEL.steerIn * response, STEP), kOut: damp(FEEL.steerOut * response, STEP), kYaw: damp(FEEL.yawRate * response, STEP), kBeta: damp(9 * response, STEP), top: cls * q(st.speed, 0.972, 1.022), accel: ACCEL_REF * ls * q(st.accel, 0.8, 1.22), lat: 60 * ls * q(st.handling, 0.93, 1.08),
-    response, charge: q(st.drift, 0.86, 1.16) * Math.max(1, (cls / TOP_REF) ** 1.5), /* a faster class is through the same bend sooner */ drift: q(st.drift, 0.95, 1.05), mass: q(st.weight, 0.72, 1.35),
+    response, charge: q(st.drift, 0.86, 1.16) * Math.max(1, (cls / TOP_REF) ** FEEL.classCharge), /* a faster class is through the same bend sooner */ drift: q(st.drift, 0.95, 1.05), mass: q(st.weight, 0.72, 1.35),
     halfW: spec.size[0] / 2, halfL: spec.size[2] / 2, brake: BRAKE_REF * ls,
   };
 }
@@ -115,8 +115,8 @@ export function endDrift(w: World, c: Car, reward: boolean) {
   const over = c.overT; c.drift = 0; c.driftCharge = 0; c.overT = 0; c.driftArmed = false; c.exitT = 0.3; c.driftTime = 0;
   w.bus.emit('driftEnd', { car: c.info.id, tier });
   if (tier > 0) {
-    c.stat.tiers[tier - 1]++; giveBoost(w, c, (['drift1', 'drift2', 'drift3'] as const)[tier - 1], (tier === 3 ? 1 + Math.min(FEEL.overMax, over * FEEL.over) : 1) * lerp(FEEL.spoolMin, 1, clamp01(c.spool / FEEL.spool)));
-    c.spool = 0;
+    c.stat.tiers[tier - 1]++; giveBoost(w, c, (['drift1', 'drift2', 'drift3'] as const)[tier - 1], (tier === 3 ? 1 + Math.min(FEEL.overMax, over * FEEL.over) : 1) * clamp01(c.spool / FEEL.spool) ** FEEL.spoolPow);
+    c.spool *= 1 - FEEL.spoolUse[tier - 1];
   }
 }
 
@@ -393,7 +393,7 @@ function hitWall(w: World, c: Car, side: 1 | -1, limit: number, phi: number, dt:
   if (fresh) {
     c.V *= 1 - Math.min(0.5, (0.006 + FEEL.wallLoss * sinA) * (1 + FEEL.grindHitLoss * c.grind)); c.grind = Math.min(1, c.grind + FEEL.grindHit + FEEL.grindAngle * sinA);
     c.stat.wall++;
-    if (sinA > 0.3) endDrift(w, c, false);
+    if (sinA > 0.3) { c.driftCharge = Math.max(0, Math.floor(c.driftCharge) - FEEL.wallTier); endDrift(w, c, true); }
     else if (c.drift) c.driftCharge = Math.max(Math.floor(c.driftCharge), c.driftCharge - 0.35);
   } else { c.V -= Math.sign(c.V) * Math.min(Math.abs(c.V), (FEEL.wallScrape + 0.06 * Math.abs(c.V)) * dt); c.stat.scrape += dt; c.grind = Math.min(1, c.grind + (FEEL.grindTime + 3 * sinA) * dt); }
   c.wallT = 0; c.wallSide = side;

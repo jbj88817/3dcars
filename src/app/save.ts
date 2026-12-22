@@ -3,7 +3,7 @@ import type { SaveData, Settings } from '../core/types';
 import type { GhostData } from '../sim/ghost';
 
 /** Raise `TIMES` whenever a circuit's length or the handling changes: best times and ghosts from before cannot be compared. Medals, ranks and stars stay earned. */
-const TIMES = 3, KEY = 'afterglow.save', GHOST = `afterglow.ghost${TIMES}.`, OLD_GHOST = /^afterglow\.ghost(\d*)\./, VERSION = 3;
+const TIMES = 4, KEY = 'afterglow.save', GHOST = `afterglow.ghost${TIMES}.`, OLD_GHOST = /^afterglow\.ghost(\d*)\./, VERSION = 4;
 
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'auto', renderScale: 1, motionBlur: 0.6, cameraShake: 0.7, fov: 62, master: 0.8, music: 0.7, sfx: 0.9,
