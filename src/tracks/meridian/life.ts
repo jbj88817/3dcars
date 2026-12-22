@@ -11,10 +11,10 @@ const V = THREE.Vector3;
 const SWARM_VERT = /* glsl */`
 #include <ag_common>
 attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;
-varying vec3 vW; varying vec3 vN; flat varying vec3 vC; varying float vPart;
+varying vec3 vW; varying vec3 vN; flat varying vec3 vC; varying float vPart; flat varying float vSeed;
 mat3 face(vec3 f) { vec3 r = normalize(cross(f, vec3(0.0, 1.0, 0.0))), u = cross(r, f); return mat3(r, u, -f); }
 void main() {
-  vec3 p = position, n = normal, o; mat3 R; float t = agTime.x; vPart = uv.x;
+  vec3 p = position, n = normal, o; mat3 R; float t = agTime.x; vPart = uv.x; vSeed = fract(iB.x * 37.0);
   #if MODE == 0 // crowd: iA = seat position + yaw, iB = seed, mood
     float s = iB.x, c = cos(iA.w), k = sin(iA.w), wave = pow(max(sin(t * 0.9 - iB.z), 0.0), 12.0), jump = max(0.0, sin(t * (4.0 + 3.0 * s) + s * 40.0)) * step(0.55, fract(s * 7.7)) + wave * 1.6;
     float up = clamp(jump, 0.0, 1.0) * uv.y; p.y += jump * 0.13; p.y -= (1.0 - up) * uv.y * 0.62; p.x *= 1.0 + 0.25 * (1.0 - up) * uv.y; p *= iB.y; R = mat3(c, 0.0, -k, 0.0, 1.0, 0.0, k, 0.0, c); o = iA.xyz;
@@ -31,11 +31,11 @@ void main() {
 const SWARM_FRAG = /* glsl */`
 #include <ag_common>
 #include <ag_env>
-varying vec3 vW; varying vec3 vN; flat varying vec3 vC; varying float vPart;
+varying vec3 vW; varying vec3 vN; flat varying vec3 vC; varying float vPart; flat varying float vSeed;
 void main() {
   vec3 N = normalize(vN), V = normalize(cameraPosition - vW); if (dot(N, V) < 0.0) N = -N; vec3 L = agSunDir.xyz; vec3 a = vC;
   #if MODE == 0
-    a = vPart < 0.15 ? vec3(0.09, 0.10, 0.13) : vPart < 0.45 ? vC : vPart < 0.75 ? mix(vec3(0.20, 0.10, 0.06), vec3(0.62, 0.40, 0.28), fract(vC.r * 9.0 + vC.b * 5.0)) : vC * 0.8;
+    a = vPart < 0.15 ? vec3(0.09, 0.10, 0.13) : vPart < 0.45 ? vC : vPart < 0.75 ? mix(vec3(0.24, 0.12, 0.07), vec3(0.70, 0.46, 0.33), vSeed) : vSeed < 0.35 ? vC.bgr * 0.9 + 0.05 : mix(vec3(0.03, 0.02, 0.018), vec3(0.22, 0.12, 0.05), fract(vSeed * 7.0));
   #elif MODE == 1
     a = vec3(0.86, 0.84, 0.82);
   #else
@@ -43,7 +43,7 @@ void main() {
   #endif
   vec3 c = a * (agAmbient(N) + AG_PI * agEnvIrradiance(N) + agSunColor.rgb * max(dot(N, L) * 0.8 + 0.2, 0.0) + agSunColor.rgb * 0.25 * pow(max(dot(-V, L), 0.0), 2.0)) / AG_PI;
   #if MODE == 2
-    c += pow(max(dot(N, normalize(L + V)), 0.0), 24.0) * agSunColor.rgb * 0.5;
+    c += a * vec3(0.06, 0.20, 0.20) * (0.7 + 0.3 * N.y) + pow(max(dot(N, normalize(L + V)), 0.0), 24.0) * agSunColor.rgb * 0.5;
   #endif
   gl_FragColor = vec4(c, 0.0);
 }
@@ -54,10 +54,16 @@ export function swarm(ctx: EnvContext, mode: 0 | 1 | 2, base: THREE.BufferGeomet
   g.boundingSphere = new THREE.Sphere(center, radius); const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: `mbSwarm${mode}`, defines: { MODE: mode }, vertexShader: SWARM_VERT, fragmentShader: SWARM_FRAG, uniforms: { agEnv: ctx.shared.agEnv, agEnvLod: ctx.shared.agEnvLod }, side: THREE.DoubleSide })); m.name = `mb.swarm${mode}`; m.layers.set(1); return m;
 }
 
-/** 34 triangles: legs, torso, head, two raised arms. uv.x = body part, uv.y = 1 on the arms. */
-function figure() {
-  const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [], tube = (n: number, r0: number, y0: number, r1: number, y1: number, part: number, x0 = 0, x1 = 0, arm = 0) => { const b = pos.length / 3; for (let i = 0; i < n; i++) { const a = (i / n) * 6.283 + 0.4, c = Math.cos(a), s = Math.sin(a) * 0.8; pos.push(x0 + c * r0, y0, s * r0, x1 + c * r1, y1, s * r1); nor.push(c, 0.1, s, c, 0.1, s); uv.push(part, arm, part, arm); } for (let i = 0; i < n; i++) { const p = b + i * 2, q = b + ((i + 1) % n) * 2; idx.push(p, p + 1, q, q, p + 1, q + 1); } };
-  tube(4, 0.14, 0.1, 0.17, 0.85, 0); tube(5, 0.17, 0.85, 0.22, 1.42, 0.3); tube(5, 0.09, 1.46, 0.10, 1.70, 0.6); tube(3, 0.05, 1.36, 0.045, 1.95, 0.6, 0.22, 0.34, 1); tube(3, 0.05, 1.36, 0.045, 1.95, 0.6, -0.22, -0.34, 1);
+/** Spectator from rings of points: 54 triangles, or 92 for the front rows. uv.x = body part (0 legs, 0.3 shirt, 0.6 skin, 1 hair or cap), uv.y = 1 on the arms. */
+function figure(fine: boolean) {
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
+  /** rings: radius, height, x offset */
+  const tube = (n: number, part: number, rings: [number, number, number?][], arm = 0, flat = 0.8) => { const b = pos.length / 3; for (const [r, y, x = 0] of rings) for (let i = 0; i < n; i++) { const a = (i / n) * 6.2832 + 0.4, c = Math.cos(a), k = Math.sin(a); pos.push(x + c * r, y, k * r * flat); nor.push(c, 0.15, k); uv.push(part, arm); } for (let q = 0; q + 1 < rings.length; q++) for (let i = 0; i < n; i++) { const u = b + q * n + i, v = b + q * n + ((i + 1) % n); idx.push(u, u + n, v, v, u + n, v + n); } };
+  if (fine) {
+    for (const x of [-0.095, 0.095]) tube(4, 0, [[0.075, 0.05, x], [0.095, 0.88, x]], 0, 1);
+    tube(6, 0.3, [[0.17, 0.82], [0.225, 1.28], [0.07, 1.45]], 0, 0.7); tube(6, 0.6, [[0.06, 1.42], [0.125, 1.54], [0.12, 1.64]], 0, 1.05); tube(6, 1, [[0.135, 1.62], [0.115, 1.74], [0.0, 1.80]], 0, 1.05);
+    for (const d of [-1, 1]) tube(3, 0.6, [[0.05, 1.36, d * 0.21], [0.04, 1.95, d * 0.33]], 1);
+  } else { tube(4, 0, [[0.14, 0.1], [0.17, 0.85]]); tube(5, 0.3, [[0.17, 0.85], [0.22, 1.36]]); tube(5, 0.6, [[0.09, 1.42], [0.125, 1.56]], 0, 1); tube(5, 1, [[0.13, 1.56], [0.12, 1.70], [0, 1.78]], 0, 1); for (const d of [-1, 1]) tube(3, 0.6, [[0.05, 1.36, d * 0.22], [0.045, 1.95, d * 0.34]], 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;
 }
 const CLOTHES = ['#e2543c', '#ff8a4c', '#f7efe2', '#0f7f86', '#ffb25a', '#fdf4e2', '#134e57', '#c9402f', '#f2d7b0', '#2a9d97'].map((h) => new THREE.Color(h));
@@ -75,12 +81,12 @@ export interface Life { update(dt: number, time: number, cam: THREE.Vector3): vo
 export function buildLife(ctx: EnvContext, w: World, kit: Kit, parent: THREE.Group): Life {
   const { T, S } = w, R = rng(5), fr = T.makeFrame(), start = S('start'), extra: THREE.Mesh[] = [], hi = w.density;
   // ───── crowds ─────
-  const fig = figure(), people = (list: [number, number, number, number, number][], c: THREE.Vector3, r: number) => {
-    const a: number[] = [], b: number[] = [], k: number[] = []; for (const [x, y, z, yaw, ph] of list) { a.push(x, y, z, yaw); b.push(R(), 0.9 + R() * 0.2, ph, 0); const q = CLOTHES[Math.floor(R() * CLOTHES.length)]; k.push(q.r, q.g, q.b, 0); } const m = swarm(ctx, 0, fig, a, b, k, c, r); parent.add(m); extra.push(m); return m;
+  const people = (list: [number, number, number, number, number][], c: THREE.Vector3, r: number, fine = false) => {
+    const a: number[] = [], b: number[] = [], k: number[] = []; for (const [x, y, z, yaw, ph] of list) { a.push(x, y, z, yaw); b.push(R(), 0.9 + R() * 0.2, ph, 0); const q = CLOTHES[Math.floor(R() * CLOTHES.length)]; k.push(q.r, q.g, q.b, 0); } const m = swarm(ctx, 0, figure(fine), a, b, k, c, r); parent.add(m); extra.push(m); return m;
   };
-  const seats: [number, number, number, number, number][] = [], p = new V(), m4 = new THREE.Matrix4();
-  for (const s of STANDS(start)) { m4.copy(w.side(s, -1, 5.2, 0)); T.frameAt(s, fr); const yaw = Math.atan2(-fr.r.x, -fr.r.z) + Math.PI; for (let i = 0; i < 9; i++) for (let j = 0; j < 27; j++) { if (R() > 0.78 * (0.4 + 0.6 * hi)) continue; p.set(0.9 - i * 1.0 - 0.45, 1.6 + i * 0.52, (j - 13) * 0.62 + (R() - 0.5) * 0.2).applyMatrix4(m4); seats.push([p.x, p.y, p.z, yaw, (s + j * 0.6) * 0.08]); } }
-  const c1 = T.toWorld(start, -20, 5, new V()).clone(), crowdA = people(seats, c1, 150);
+  const seats: [number, number, number, number, number][] = [], front: typeof seats = [], p = new V(), m4 = new THREE.Matrix4();
+  for (const s of STANDS(start)) { m4.copy(w.side(s, -1, 5.2, 0)); T.frameAt(s, fr); const yaw = Math.atan2(-fr.r.x, -fr.r.z) + Math.PI; for (let i = 0; i < 9; i++) for (let j = 0; j < 27; j++) { if (R() > 0.78 * (0.4 + 0.6 * hi)) continue; p.set(0.9 - i * 1.0 - 0.45, 1.6 + i * 0.52, (j - 13) * 0.62 + (R() - 0.5) * 0.2).applyMatrix4(m4); (i < 4 ? front : seats).push([p.x, p.y, p.z, yaw, (s + j * 0.6) * 0.08]); } }
+  const c1 = T.toWorld(start, -20, 5, new V()).clone(), crowdA = [people(seats, c1, 150), people(front, c1, 150, true)];
   const hp = hairpin(T, S), ring: typeof seats = []; { let r = 78, z = 1.9; for (let i = 0; i < 16; i++) { const rr = (r + 0.6) * 1.06, y = hp.y - 0.6 + (z + 0.42) * 1.06, n = Math.round((rr * 3.34) / 1.15); for (let j = 0; j < n; j++) { if (R() > 0.62 * (0.35 + 0.65 * hi)) continue; const a = hp.a + ((j + R() * 0.4) / n - 0.5) * 3.30; if (sunGap(a - 0.1) || sunGap(a + 0.1)) continue; ring.push([hp.x + Math.cos(a) * rr, y, hp.z + Math.sin(a) * rr, Math.atan2(Math.cos(a), Math.sin(a)) + Math.PI, a * 5]); } r += 1.25; z += 0.42 + 0.012 * i; if (i === 7) r += 1.6; } }
   const c2 = new V(hp.x, hp.y + 6, hp.z), crowdB = people(ring, c2, 120);
 
@@ -101,6 +107,7 @@ export function buildLife(ctx: EnvContext, w: World, kit: Kit, parent: THREE.Gro
   for (const [x, z, y, k] of [[700, -330, 40, 1.2], [520, -250, 75, 1.1], [820, -210, 20, 1.25], [380, -40, 110, 1.1], [760, 180, 60, 1.1], [560, 160, 200, 1.2], [880, 250, 30, 1.2], [250, 120, 150, 1], [1190, 40, 30, 1.3], [1230, -70, 60, 1.3], [1330, -210, 40, 1.4], [1500, -60, 65, 1.4], [640, 480, 120, 1.2], [420, 520, 80, 1.3], [780, 560, 100, 1.4], [1700, -140, 30, 1.6], [1180, 700, 90, 1.5]] as const) boats.put('sailboat', w.w(x, 0, z, y, k), tint(R() < 0.45 ? '#ff8a5c' : R() < 0.5 ? '#fff2dc' : '#ffb84f', 2 + R() * 0.99), 130, 2600);
   for (const [x, z, y] of [[720, -120, 210], [470, 230, 100], [1160, -260, 340], [820, 300, 70]] as const) boats.put('yacht', w.w(x, 0, z, y, 1.15), tint(hulls[Math.floor(R() * 6)], 2 + R() * 0.99), 130, 2200);
   for (const [x, z, y, k] of [[2900, -1500, 70, 1], [3900, -900, 250, 1.1], [2300, -1700, 300, 0.9], [1800, 1300, 80, 1]] as const) boats.put('windship', w.w(x, 0, z, y, k), tint('#e2543c', 2 + R()), 0, 9000);
+  for (const [m, d, sd, off, k] of [['h2', 80, -1, 70, 0], ['h2', 170, 1, 62, 0], ['h2', 230, -1, 90, 1], ['cause', -150, 1, 74, 0], ['cause', -90, 1, 110, 0], ['cause', -40, -1, 80, 0], ['cause', 30, 1, 66, 1], ['bridge', 0, -1, 74, 0], ['bridge', 60, 1, 92, 0], ['causeX', 30, -1, 86, 0], ['causeX', 90, 1, 72, 0], ['causeX', 120, -1, 60, 1], ['shellIn', 60, 1, 110, 0], ['shellIn', 140, 1, 84, 0]] as const) { T.toWorld(S(m, d), sd * off, 0, p); boats.put(k ? 'yacht' : 'sailboat', w.w(p.x, 0, p.z, 30 + R() * 90, 1 + R() * 0.25), tint(k ? '#0f7f86' : ['#ff8a5c', '#fff2dc', '#e2543c', '#ffb84f'][Math.floor(R() * 4)], 2 + R() * 0.99), 110, 1800); }
   boats.build(parent);
 
   // ───── movers ─────
@@ -130,9 +137,9 @@ export function buildLife(ctx: EnvContext, w: World, kit: Kit, parent: THREE.Gro
       for (const s of ships) { const a = s.a + time * s.sp * 0.12; p.set(1000 + Math.cos(a) * s.r, s.y + 3 * Math.sin(time * 0.2 + s.r), -120 + Math.sin(a) * s.d); t.set(-Math.sin(a) * s.r, 0, Math.cos(a) * s.d).normalize(); look(t); mv.move(s.id, M.compose(p, q, one)); }
       for (const r of trains) for (let c = 0; c < 4; c++) { const d = (((r.u0 * RL + r.dir * time * 46 + c * 27.6) % RL) + RL) % RL; rail.getPointAt(Math.min(0.9995, d / RL), p); rail.getTangentAt(Math.min(0.9995, d / RL), t); if (c < 2) t.negate(); look(t); p.y += 0.25; mv.move(r.ids[c], M.compose(p, q, one)); }
       for (const d of taxis) { const a = d.a + time * d.v; p.set(d.x + Math.cos(a) * d.r, d.y + 2 * Math.sin(time * 0.5 + d.a), d.z + Math.sin(a) * d.r); t.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(Math.sign(d.v)); look(t); mv.move(d.id, M.compose(p, q, one)); }
-      const k = 0.6 + 0.4 * hi; mv.update(cam, k, tick < 3); boats.update(cam, k, tick < 3); crowdA.visible = cam.distanceToSquared(c1) < 420 * 420; crowdB.visible = cam.distanceToSquared(c2) < 420 * 420;
+      const k = 0.6 + 0.4 * hi; mv.update(cam, k, tick < 3); boats.update(cam, k, tick < 3); crowdA[0].visible = crowdA[1].visible = cam.distanceToSquared(c1) < 420 * 420; crowdB.visible = cam.distanceToSquared(c2) < 420 * 420;
     },
-    dispose() { for (const m of extra) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } fig.dispose(); wg.dispose(); wm.dispose(); mv.dispose(); boats.dispose(); },
+    dispose() { for (const m of extra) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } wg.dispose(); wm.dispose(); mv.dispose(); boats.dispose(); },
   };
   void mix; void (0 as unknown as Sweeper); void (0 as unknown as TrackRuntime);
 }

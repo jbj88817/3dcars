@@ -33,7 +33,7 @@ export const module: TrackModule = {
     let hint = S('start'), n = 0; const cam = new THREE.Vector3(), scale = [0.55, 0.8, 1, 1.3][tier];
     group.traverse((o) => { o.matrixAutoUpdate = o.name === 'mb.sea' || o.name === 'mb.wake'; o.updateMatrix(); });
     return {
-      group, sky, look: LOOK, road: ROAD, lookAt: makeLookAt(T, t1, t2),
+      group, sky, look: LOOK, road: ROAD, lookAt: makeLookAt(T, t1, t2, S('shellIn', 10), S('shellOut')),
       update(dt: number, time: number, camera: THREE.Camera, race: RaceState) {
         cam.setFromMatrixPosition(camera.matrixWorld); let q = T.project(cam, race.cars[race.playerIndex]?.s ?? hint); if (Math.abs(q.x) > 60 || q.h > 60) { q = T.project(cam, hint); if ((Math.abs(q.x) > 60 || q.h > 60) && n % 20 < 2) q = T.project(cam); } hint = q.s; const s = q.s, inTube = Math.abs(q.x) < 40 && s > t1 - 10 && s < t2 + 4, deep = inTube && s > t1 + 96 && s < t2 - 150;
         above.visible = !deep; below.visible = Math.abs(q.x) < 60 && s > t1 - 170 && s < t2 + 30; under.value = inTube && s > t1 + 8 && s < t2 - 8 && cam.y < 0 ? 1 : 0;

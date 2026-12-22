@@ -105,6 +105,8 @@ void main() {
     alb = mix(alb, alb * vec3(0.70, 0.62, 0.50), streak * (0.35 + 0.65 * (1.0 - ao)));
     alb = mix(alb, vec3(0.52, 0.40, 0.27), (1.0 - ao) * 0.30);
     rough = 0.42; trans = 0.10 + vTag * 0.55;
+    if (abs(vTag - 0.51) < 0.004) { // mother of pearl: thin-film colour that drifts with the angle
+      float ph = dot(N, V) * 1.35 + vU.y * 0.012 + gr.r * 0.55 + vU.x * 0.018; vec3 film = 0.5 + 0.5 * cos(6.2832 * (ph + vec3(0.0, 0.30, 0.62))); alb = mix(vec3(0.80, 0.75, 0.68), vec3(0.62, 0.55, 0.52) + 0.42 * film, 0.42) * mix(0.62, 1.0, ao); rough = 0.27; trans = 0.12; }
   } else if (m == 2) { // golden glass skin
     vec2 pn = vec2(1.75, 3.9), c = vU / pn, id = floor(c), f = fract(c); float fade = 1.0 - smoothstep(0.15, 0.6, max(fw.x / pn.x, fw.y / pn.y));
     float mul = max(agLine((fract(c.x + 0.5) - 0.5) * pn.x, 0.045, fw.x), max(agLine((fract(c.y + 0.5) - 0.5) * pn.y, 0.09, fw.y), agLine((f.y - 0.24) * pn.y, 0.035, fw.y)));
@@ -264,8 +266,8 @@ void main() {
   vec3 c;
   if (uUnder > 0.5) { // sea bed seen from the tunnel
     float dep = max(-vW.y, 0.0); vec3 sb = mix(vec3(0.50, 0.46, 0.36), vec3(0.62, 0.58, 0.46), b.r); float rp = sin((vW.x * 0.6 + vW.z * 1.1) * 3.0 + b.r * 9.0) * 0.5 + 0.5; sb *= 0.82 + 0.25 * rp * (1.0 - smoothstep(20.0, 60.0, length(cameraPosition - vW)));
-    sb = mix(sb, vec3(0.20, 0.16, 0.15) * (0.6 + 0.8 * d.r), smoothstep(0.22, 0.42, slope + (b.r - 0.5) * 0.2)); sb = mix(sb, vec3(0.06, 0.12, 0.05), smoothstep(0.60, 0.72, a.r) * 0.7);
-    vec3 down = vec3(0.10, 0.62, 0.66) * exp(-dep * 0.020); c = sb * down * (0.55 + 0.45 * N.y) * (0.34 + 0.95 * caustic(vW.xz * 0.33 + vW.y * 0.1, agTime.x * 1.6) * smoothstep(0.1, 0.8, N.y));
+    float wall = smoothstep(0.22, 0.42, slope + (b.r - 0.5) * 0.2); vec4 st = texture(agNoiseTex, vec2((vW.x + vW.z) * 0.035, vW.y * 0.16)), s2 = texture(agNoiseTex, vec2((vW.x - vW.z) * 0.12, vW.y * 0.19)); vec3 rk = mix(vec3(0.22, 0.19, 0.20), vec3(0.50, 0.43, 0.38), st.r * 0.6 + s2.g * 0.5); rk = mix(rk, vec3(0.62, 0.20, 0.32), smoothstep(0.56, 0.70, s2.r) * 0.75); rk = mix(rk, vec3(0.66, 0.44, 0.14), smoothstep(0.60, 0.72, s2.b) * 0.7); sb = mix(sb, rk, wall); sb = mix(sb, vec3(0.06, 0.12, 0.05), smoothstep(0.60, 0.72, a.r) * 0.7);
+    vec3 down = vec3(0.10, 0.62, 0.66) * exp(-dep * 0.020); c = sb * down * (0.62 + 0.38 * N.y + 0.25 * wall) * (0.34 + 0.35 * wall + 0.95 * caustic(vW.xz * 0.33 + vW.y * 0.1, agTime.x * 1.6) * smoothstep(0.1, 0.8, N.y));
   } else c = alb * (agIrr(N) * ao + agSunColor.rgb * nl * sh + agFxDiffuse(vW, N, 0.2)) / AG_PI;
   gl_FragColor = vec4(c, 0.0);
 }

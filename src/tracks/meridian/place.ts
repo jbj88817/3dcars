@@ -123,12 +123,20 @@ export function populate(w: World, kit: Kit) {
   bastion(w, S('jump.land', 1.5));
 
   // ───────── G. breakwater, trench, H. tunnel mouth ─────────
-  const [t0, t1, t2, t3] = site.tun, wall = (a: number, b: number) => (s: number, hw: number, y: number): Pt[] => { const k = ss(a, a + 24, s) * ss(b + 0.1, b - 0.1, s), top = Math.max(y + 0.05, mix(y + 0.05, 4.2, k)); return [{ x: hw + 0.45, h: y - 3.4, abs: true, m: IVORY }, { x: hw + 0.9, h: top, abs: true, m: IVORY }, { x: hw + 1.6, h: top + 0.35, abs: true, m: IVORY }, { x: hw + 3.4, h: top + 0.35, abs: true, m: STONE }, { x: hw + 11, h: top - 0.2, abs: true, m: STONE }, { x: hw + 11, h: top - 7, abs: true }]; };
+  const [t0, t1, t2, t3] = site.tun, wall = (a: number, b: number) => (s: number, hw: number, y: number): Pt[] => { const k = ss(a, a + 24, s) * ss(b + 0.1, b - 0.1, s), top = Math.max(y + 0.05, mix(y + 0.05, 4.2, k)); return [{ x: hw + 0.95, h: y - 3.4, abs: true, m: IVORY }, { x: hw + 1.4, h: top, abs: true, m: IVORY }, { x: hw + 2.1, h: top + 0.35, abs: true, m: IVORY }, { x: hw + 3.8, h: top + 0.35, abs: true, m: STONE }, { x: hw + 11, h: top - 0.2, abs: true, m: STONE }, { x: hw + 11, h: top - 7, abs: true }]; };
   const mirror = (f: (s: number, hw: number, y: number) => Pt[]) => (s: number, hw: number, y: number) => f(s, hw, y).map((p) => ({ ...p, x: -p.x }));
-  const wA = wall(S('landed', 20), t1 + 8), wB = (s: number, hw: number, y: number): Pt[] => { const k = ss(t3 + 26, t2 + 4, s), top = Math.max(y + 0.05, mix(y + 0.05, 5.6, k)); return [{ x: hw + 0.45, h: y - 3.4, abs: true, m: IVORY }, { x: hw + 0.9, h: top, abs: true, m: IVORY }, { x: hw + 1.6, h: top + 0.35, abs: true, m: IVORY }, { x: hw + 3.4, h: top + 0.35, abs: true, m: STONE }, { x: hw + 11, h: top - 0.2, abs: true, m: STONE }, { x: hw + 11, h: top - 7, abs: true }]; };
+  const wA = wall(S('landed', 20), t1 + 8), wB = (s: number, hw: number, y: number): Pt[] => { const k = ss(t3 + 26, t2 + 4, s), top = Math.max(y + 0.05, mix(y + 0.05, 5.6, k)); return [{ x: hw + 0.95, h: y - 3.4, abs: true, m: IVORY }, { x: hw + 1.4, h: top, abs: true, m: IVORY }, { x: hw + 2.1, h: top + 0.35, abs: true, m: IVORY }, { x: hw + 3.8, h: top + 0.35, abs: true, m: STONE }, { x: hw + 11, h: top - 0.2, abs: true, m: STONE }, { x: hw + 11, h: top - 7, abs: true }]; };
   w.sweep.run(S('landed', 10), t1 + 6, 4, wA, 120, false); w.sweep.run(S('landed', 10), t1 + 6, 4, mirror(wA), 120, true); w.sweep.run(t2 - 6, t3 + 60, 4, wB, 120, false); w.sweep.run(t2 - 6, t3 + 60, 4, mirror(wB), 120, true);
+  // fins and hanging gardens give the trench walls depth
+  for (const [a, b, f] of [[S('landed', 26), t1 - 4, wA], [t2 + 4, t3 + 40, wB]] as const) {
+    w.each(a, b, 5.2, (s, i) => { T.frameAt(s, fr); const hw = fr.width / 2, p = f(s, hw, fr.pos.y), top = p[1].h; if (top < fr.pos.y + 0.9) return; const at = (x: number, y: number, d: number) => new V(fr.pos.x + fr.r.x * x + fr.t.x * d, y, fr.pos.z + fr.r.z * x + fr.t.z * d);
+      for (const sd of [-1, 1]) { const y0 = fr.pos.y - Math.abs(fr.r.y) * hw - 0.8, n = 6, L: THREE.Vector3[] = [], C: THREE.Vector3[] = [], Rr: THREE.Vector3[] = []; for (let k = 0; k <= n; k++) { const u = k / n, y = mix(y0, top + 0.5, u), o = hw + 0.95 + 0.45 * u - 0.30 - 0.42 * Math.pow(u, 3), tk = mix(0.34, 0.14, u); L.push(at(sd * (hw + 1.6), y, -tk)); C.push(at(sd * o, y, 0)); Rr.push(at(sd * (hw + 1.6), y, tk)); }
+        w.sweep.loft([L, C, Rr], i % 4 === 0 ? BRASS : IVORY, 60, sd < 0); }
+      if (i % 5 === 4) w.sweep.flush(); }); w.sweep.flush();
+    w.each(a + 8, b, 2.7, (s, i) => { T.frameAt(s, fr); const hw = fr.width / 2, p = f(s, hw, fr.pos.y); if (p[1].h < fr.pos.y + 1.2 || R() > hi) return; for (const sd of [-1, 1]) veg.put((i >> 2) % 3 === 0 ? 'bush' : 'bush_f', w.at(s, sd * (hw + 2.7 + R() * 0.8), p[2].h - 0.1, { abs: true, yaw: R() * 360, scale: 1.0 + R() * 0.7 }), (i >> 2) % 3 === 1 ? tint('#ffd9ef', R() * 0.99) : WHITE(R() * 0.99), 40, 260); });
+  }
   // light line at eye height leads into the dark
-  const line = (sd: number) => (s: number, hw: number): Pt[] => { void s; return [{ x: sd * (hw + 0.72), h: 0.9, m: LAMP }, { x: sd * (hw + 0.73), h: 1.0, m: LAMP }]; };
+  const line = (sd: number) => (s: number, hw: number): Pt[] => { void s; return [{ x: sd * (hw + 0.98), h: 1.28, m: LAMP }, { x: sd * (hw + 0.99), h: 1.4, m: LAMP }]; };
   w.sweep.run(t0 - 30, t1, 4, line(1), 120); w.sweep.run(t0 - 30, t1, 4, line(-1), 120, true);
   big.put('portal', w.at(t1 + 1, 0, 0), WHITE(0.5), 150); big.put('portal', w.at(t2 - 1, 0, 0, { yaw: 180 }), WHITE(0.5), 150);
   w.each(S('jump.land', 60), t1 - 8, 15, (s, i) => { palm(s, i % 2 ? 1 : -1, 14 + 7 * R(), 0); if (i % 3 === 0) lamp(s, i % 2 ? -1 : 1, 2.2); }); w.each(S('jump.land', 70), t0 - 20, 10.6, (s, i) => { if (i % 5 < 3) board(s, 1, 1.6); });
@@ -137,7 +145,7 @@ export function populate(w: World, kit: Kit) {
   // ───────── I. exit, amphitheatre hairpin ─────────
   const hp = hairpin(T, S);
   for (let i = -8; i <= 8; i++) { const a = hp.a + (i * 11.25 * Math.PI) / 180; if (sunGap(a)) continue; // the arena opens towards the sun
-    big.put('amphi', w.w(hp.x + 0, hp.y - 0.6, hp.z, (-a * 180) / Math.PI, 1.06), WHITE(R() * 0.99), 170); }
+    big.put(Math.abs(Math.atan2(Math.sin(a + 0.56), Math.cos(a + 0.56))) < 1.25 ? 'amphi_low' : 'amphi', w.w(hp.x + 0, hp.y - 0.6, hp.z, (-a * 180) / Math.PI, 1.06), WHITE(R() * 0.99), 170); }
   big.put('tide', w.w(hp.x, hp.y - 0.4, hp.z, 40, 1.25), WHITE(0.5), 260);
   for (let i = 0; i < 20; i++) { const a = (i / 20) * 6.283, r = 33 + 5 * (i % 2); palmAt(w, hp.x + Math.cos(a) * r, hp.z + Math.sin(a) * r, 1); }
   w.each(S('hairA', 4), S('hairX', -10), 10.6, (s) => board(s, -1, 1.4)); w.each(S('hairA', 6), S('hairX'), 26, (s) => { lamp(s, 1, 2.0); flag(s + 9, 1, 2.6); });
@@ -162,6 +170,7 @@ export function populate(w: World, kit: Kit) {
   // ───────── L. beach esses, causeway ─────────
   w.each(S('home', 6), S('h2', 30), 12, (s, i) => { palm(s, i % 2 ? 1 : -1, 5 + 7 * R(), -0.7); if (i % 3 === 0) lamp(s, i % 2 ? -1 : 1, 1.4); }); w.each(S('home', 10), S('h1', -14), 10.6, (s) => board(s, -1, 1.4)); w.each(S('h1', 74), S('h2', -10), 10.6, (s) => board(s, 1, 1.4));
   big.put('arch_a', w.at(S('h1', 20), 0, 0), WHITE(0.5), 170);
+  for (const [n, m, d, sd, off, k] of [['terrace_d', 'splitX', 30, 1, 62, 1], ['pavilion', 'home', 60, -1, 48, 1.1], ['terrace_d', 'home', 120, -1, 74, 1.05], ['pavilion', 'h1', 40, 1, 52, 1.1], ['terrace_a', 'h1', 96, 1, 84, 0.8], ['terrace_d', 'h1', 120, -1, 66, 0.95], ['pavilion', 'h2', 4, 1, 50, 1]] as const) { const s = S(m, d); T.frameAt(s, fr); const o = sd * (fr.width / 2 + off), x = fr.pos.x + fr.r.x * o, z = fr.pos.z + fr.r.z * o; if (w.free(x, z, 30)) big.put(n, w.w(x, Math.max(1.6, w.ground(x, z)) - 0.5, z, R() * 360, k), WHITE(R() * 0.99), 135); }
   const cw0 = S('h2', 24), cw1 = S('shellIn', 6), body = (s: number, hw: number, y: number): Pt[] => { const arch = Math.abs(((s / 13) % 1) - 0.5) * 2, lo = Math.max(-2.2, y - 1.7 - 3.4 * Math.pow(arch, 5)); return [{ x: hw + 0.5, h: -0.5, m: IVORY }, { x: hw + 1.6, h: -0.35, m: IVORY }, { x: hw + 1.9, h: -0.75, m: IVORY }, { x: hw + 1.1, h: -1.5, m: IVORY }, { x: hw + 0.5, h: lo, abs: true, m: IVORY, ao: 0.5 }, { x: 0, h: lo - 0.2, abs: true, ao: 0.4 }]; };
   w.sweep.run(cw0, cw1, 1.6, body, 110, true); w.sweep.run(cw0, cw1, 1.6, mirror(body), 110, false);
   w.each(cw0 + 10, cw1 - 10, 38, (s, i) => lamp(s, i % 2 ? 1 : -1, 1.0)); for (const [m, d] of [['bridge', -30], ['bridge', 30], ['cause', -210], ['h2', 110]] as const) big.put(d % 60 === 30 ? 'arch_a' : 'arch_b', w.at(S(m, d), 0, 0), WHITE(0.5), 170);
@@ -194,7 +203,7 @@ export function populate(w: World, kit: Kit) {
 const palmAt = (w: World, x: number, z: number, k: number) => { const y = w.ground(x, z); if (y < 0.7) return; w.veg.put(w.R() < 0.5 ? 'palm_a' : 'palm_b', w.w(x, y - 0.2, z, w.R() * 360, k), WHITE(1 + w.R() * 0.99), 46, 800); };
 const nearRow = (w: World, x: number, z: number) => { const d = w.site.at(w.site.dRoad, x, z); return d < 100 && w.site.at(w.site.sRoad, x, z) < w.S('t1x', 80); };
 /** The amphitheatre leaves a gate where the low sun comes in. */
-export const sunGap = (a: number) => Math.abs(a + 0.56) < 0.34;
+export const sunGap = (a: number) => Math.abs(Math.atan2(Math.sin(a + 0.56), Math.cos(a + 0.56))) < 0.52;
 export const STANDS = (start: number) => Array.from({ length: 11 }, (_, i) => start - 108 + i * 18.2);
 
 function pier(w: World, s: number) {

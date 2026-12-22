@@ -72,7 +72,7 @@ export function buildSite(T: TrackRuntime, S: (mark: string, m?: number) => numb
       if (d < dRoad[k] - (y > yRoad[k] + 8 && dRoad[k] < 14 ? 100 : 0)) { dRoad[k] = d; yRoad[k] = y; sRoad[k] = s; }
     });
     if (s > tun[0] && s < tun[3]) {
-      const open = s < tun[1] || s > tun[2], c = -(fr.pos.y + TUBE_Y), half = open ? hw + 1.1 : Math.abs(c) < TUBE_R ? Math.sqrt(TUBE_R * TUBE_R - c * c) - 0.2 : -1;
+      const open = s < tun[1] || s > tun[2], c = -(fr.pos.y + TUBE_Y), half = open ? hw + 1.75 : Math.abs(c) < TUBE_R ? Math.sqrt(TUBE_R * TUBE_R - c * c) - 0.2 : -1;
       if (half > 0) stamp(x, z, 30, (k, dx, dz) => { if (Math.abs(along(dx, dz)) < 7) cut[k] = Math.min(cut[k], side(dx, dz) - half); });
     }
     if (s > gA && s < gB && s % 5 === 0) stamp(x, z, 200, (k, dx, dz) => { hug[k] = Math.min(hug[k], len(dx, dz)); });

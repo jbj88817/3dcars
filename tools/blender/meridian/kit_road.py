@@ -420,6 +420,16 @@ def tusk():
 
 @piece('amphi', reach=9, lods=(1.0, .4), ground=.3)
 def amphi():
+    return amphi_(False)
+
+
+@piece('amphi_low', reach=6, lods=(1.0, .4), ground=.3)
+def amphi_low():
+    """Open terrace for the sunny side: no roof, slim fins that stripe the road with shadow."""
+    return amphi_(True)
+
+
+def amphi_(low):
     """Amphitheatre sector: 11.25 degrees, seats from r = 78 to 101 round the Z axis, ribbed colonnade behind. Facing the centre."""
     m = []
     a = np.radians(np.linspace(-5.625, 5.625, sg(6, 3) + 1))
@@ -441,6 +451,17 @@ def amphi():
         s = grid(G, mat=STONE if abs(Z_[1] - Z_[0]) < .2 or i < 3 else IVORY, tag=0)
         m.append(s)
     top_r, top_z = r + 1.4, z
+    if low:
+        for dg in (-3.75, 0, 3.75):
+            q = math.radians(dg)
+            e = np.array([math.cos(q), math.sin(q), 0])
+            P2 = bez((top_r + 4.2, 0, -3), (top_r + 5.2, 0, 4), (top_r + 4.6, 0, top_z + 3.5), (top_r + 1.2, 0, top_z + 8.6), n=18)
+            p = e[None] * P2[:, :1] + np.array([0, 0, 1.]) * P2[:, 2:]
+            t = np.linspace(0, 1, len(p))
+            m.append(rib(p, curve([(0, .5), (.6, .26), (1, .04)])(t), curve([(0, 1.2), (.5, .7), (1, .06)])(t), up=-e, n=9, sharp=.4))
+        G = np.stack([np.stack([(top_r + rr) * np.cos(a), (top_r + rr) * np.sin(a), np.full(len(a), zz)], -1) for rr, zz in ((3.2, top_z - .1), (3.2, top_z + 1.05), (3.6, top_z + 1.15), (3.6, -3))])
+        m.append(grid(G, mat=IVORY, flip=False))
+        return join(m)
     for k, dg in enumerate((-3.75, 0, 3.75)):
         q = math.radians(dg)
         e = np.array([math.cos(q), math.sin(q), 0])

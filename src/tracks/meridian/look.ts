@@ -24,19 +24,22 @@ export const DEEP: Look = {
   vignette: 0.3, weather: { kind: 'none', intensity: 0 },
 };
 
+/** The Shell faces the sun squarely: paler light and less grade keep the ivory ivory. */
+export const PEARL: Look = { ...LOOK, sunColor: '#ffd0a4', sunIntensity: 5.3, hemiSky: '#a9bdf0', hemiIntensity: 0.84, grade: { ...LOOK.grade, saturation: 1.06, contrast: 1.17, tintStrength: 0.1 } };
+
 export const ROAD: RoadStyle = { kind: 'ceramic', base: '#c2b5a0', line: '#f7f0e2', edge: '#ffa04a', edgeEmissive: 3.2, kerbA: '#e0573a', kerbB: '#f6efe2', roughness: 0.34, wetness: 0, rail: 'glass', railColor: '#ebe3d4' };
 
 const hex = (a: number) => Math.round(a).toString(16).padStart(2, '0');
 const blendHex = (a: string, b: string, t: number) => { let r = '#'; for (let i = 1; i < 7; i += 2) { const x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16); r += hex(x + (y - x) * t); } return r; };
 const STEPS = 24;
 /** All in-between looks are made once, so nothing is allocated per frame. */
-function table(): Look[] {
+function table(A: Look, B: Look): Look[] {
   const lerp = (a: unknown, b: unknown, t: number): unknown => typeof a === 'number' ? a + ((b as number) - a) * t : typeof a === 'string' ? (a[0] === '#' ? blendHex(a, b as string, t) : a) : Array.isArray(a) ? a.map((v, i) => lerp(v, (b as unknown[])[i], t)) : Object.fromEntries(Object.entries(a as object).map(([k, v]) => [k, lerp(v, (b as Record<string, unknown>)[k], t)]));
-  return Array.from({ length: STEPS + 1 }, (_, i) => { const t = i / STEPS, l = lerp(LOOK, DEEP, t) as Look; l.fog.density = LOOK.fog.density * Math.pow(DEEP.fog.density / LOOK.fog.density, t); return l; });
+  return Array.from({ length: STEPS + 1 }, (_, i) => { const t = i / STEPS, l = lerp(A, B, t) as Look; l.fog.density = A.fog.density * Math.pow(B.fog.density / A.fog.density, t); return l; });
 }
 const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export function makeLookAt(T: TrackRuntime, tube0: number, tube1: number) {
-  const L = table();
-  return (s: number, out: Look): Look => { const q = T.wrap(s), w = smooth(tube0 + 6, tube0 + 66, q) * (1 - smooth(tube1 - 62, tube1 - 8, q)); return Object.assign(out, L[Math.round(w * STEPS)]); };
+export function makeLookAt(T: TrackRuntime, tube0: number, tube1: number, shell0: number, shell1: number) {
+  const L = table(LOOK, DEEP), P = table(LOOK, PEARL);
+  return (s: number, out: Look): Look => { const q = T.wrap(s), w = smooth(tube0 - 14, tube0 + 44, q) * (1 - smooth(tube1 - 112, tube1 - 48, q)); if (w > 0) return Object.assign(out, L[Math.round(w * STEPS)]); const p = smooth(shell0, shell0 + 90, q) * (1 - smooth(shell1 - 70, shell1 + 20, q)); return Object.assign(out, P[Math.round(p * STEPS)]); };
 }

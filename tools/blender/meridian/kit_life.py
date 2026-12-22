@@ -395,7 +395,7 @@ def coral_branch():
     return join(m)
 
 
-@piece('coral_plate', reach=1.5, lods=(1.0, .4), ground=.3)
+@piece('coral_plate', reach=1.5, lods=(1.0, .6), ground=.3)
 def coral_plate():
     """Table coral: ruffled tiers."""
     m = []
@@ -530,14 +530,4 @@ def gull():
         G = np.array([[(.05 * s, .10, .03), (.05 * s, -.08, .03)], [(.40 * s, .16, .07), (.40 * s, -.06, .06)], [(.78 * s, .02, .05), (.76 * s, -.06, .05)]])
         for fl in (False, True):
             m.append(grid(G, mat=HULL, tag=100, flip=fl))
-    return join(m)
-
-
-@piece('person', reach=.6, lods=(1.0,), ground=.3)
-def person():
-    """Spectator, 1.7 m, faces +Y. Arms up; the shader bobs and colours them (tag = body part)."""
-    m = [revolve([(.13, 0), (.15, .45), (.17, .85)], 6, SKIN, 10), revolve([(.17, .85), (.21, 1.15), (.19, 1.38), (.07, 1.46)], 6, SKIN, 20), revolve([(.02, 1.45), (.10, 1.50), (.115, 1.60), (.09, 1.70), (0, 1.74)], 6, SKIN, 30)]
-    for s in (-1, 1):
-        p = np.array([(.19 * s, 0, 1.36), (.32 * s, .10, 1.52), (.27 * s, .16, 1.86)])
-        m.append(rib(p, .045, .045, n=5, mat=SKIN, tag=40))
     return join(m)
