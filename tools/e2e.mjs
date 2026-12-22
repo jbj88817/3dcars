@@ -40,20 +40,20 @@ try {
 
   // the keyboard bot: looks at the state like a person looks at the screen, 25 times a second, and only presses keys
   const held = new Set(); const set = async (k, on) => { if (on && !held.has(k)) { held.add(k); await page.keyboard.down(k); } else if (!on && held.has(k)) { held.delete(k); await page.keyboard.up(k); } };
-  const t0 = Date.now(); let top = 0, shots = 0, driftSeen = 0;
+  const t0 = Date.now(); let top = 0, shots = 0, driftSeen = 0, got = null, held1 = false;
   while (Date.now() - t0 < drive * 1000) {
     const q = await page.evaluate(() => { const r = window.__ag.race, c = r.cars[r.playerIndex], T = r.track, V = Math.max(15, c.V); const phi = c.yaw - c.beta, L = T.line(c.s + V * 0.35, 200).x, w = Math.atan((L - (c.x + V * 0.12 * Math.sin(phi))) / (V * 0.6)); const om = T.lineCurvature(c.s + V * 0.18) * V + (w - phi) * 4; const lim = Math.min(...[0.1, 0.4, 0.7, 1].map((k) => T.line(c.s + V * k, 200).speed + k * 22)); let turn = 0; for (let i = 0; i < 6; i++) turn += T.lineCurvature(c.s + V * (0.2 + i * 0.16)) / 6; return { need: (om * V) / 60, turn: (turn * V * V) / 60, brake: V > lim * 1.06, V, drift: c.drift, charge: c.driftCharge, item: c.item, boost: c.boostTime, straight: Math.abs(turn) * V * V < 14 }; });
-    top = Math.max(top, q.V); const go = q.need, dead = q.drift ? 0.0 : 0.22; if (q.drift) driftSeen++;
+    top = Math.max(top, q.V); held1 ||= !!q.item; const go = q.need, dead = q.drift ? 0.0 : 0.22; if (q.drift) driftSeen++;
     const steer = q.drift ? (go * q.drift > 0.95 ? q.drift : go * q.drift < 0.5 ? -q.drift : 0) : go > dead ? 1 : go < -dead ? -1 : 0;
     await set('KeyD', steer > 0); await set('KeyA', steer < 0); await set('KeyS', q.brake); await set('KeyW', !q.brake);
     const dr = q.drift ? Math.abs(q.turn) > 0.22 || (q.charge < 1 && go * q.drift > 0.1) : Math.abs(q.turn) > 0.45 && Math.sign(q.turn) === Math.sign(go) && q.V > 40; await set('ShiftLeft', dr);
-    if (q.item && q.straight && q.boost < 0.1) await page.keyboard.press('KeyE');
+    if (q.item) { got ??= Date.now(); if ((q.straight && q.boost < 0.1) || Date.now() - got > 1500) { await page.keyboard.press('KeyE'); got = null; } }
     if (has('shots') && q.drift && q.charge > 1.2 && shots < 2) { shots++; await shot('drift'); }
     await page.waitForTimeout(30);
   }
   for (const k of [...held]) await set(k, false);
   s = await st(); console.log(`     keyboard bot: ${Math.round(s.progress)} m in ${(s.time).toFixed(1)} s, top ${Math.round(top * 3.6)} km/h, drifts ${s.tiers.join('/')}, walls ${s.walls}, falls ${s.falls}, items used ${s.items}, place ${s.rank}`);
-  ok(s.progress > drive * 45, 'the car covers ground'); ok(s.tiers[0] + s.tiers[1] + s.tiers[2] > 0 || drive < 15, 'drift boosts by keyboard'); ok(s.falls < 3, 'stays on the road'); await shot('racing');
+  ok(s.progress > drive * 45, 'the car covers ground'); ok(s.tiers[0] + s.tiers[1] + s.tiers[2] > 0 || drive < 15, 'drift boosts by keyboard'); ok(s.falls < 3, 'stays on the road'); if (drive >= 20) { ok(held1, 'picks up an item'); ok(s.items > 0, `uses items with E (${s.items})`); } await shot('racing');
   await press('Escape', 500); ok((await st()).screen === 'pause', 'Esc pauses'); const p1 = (await st()).time; await page.waitForTimeout(500); ok((await st()).time === p1, 'time stands still while paused'); await shot('pause');
   await page.evaluate(() => window.__ag.app.go('photo')); await page.waitForTimeout(500); ok((await st()).screen === 'photo', 'photo mode'); await page.keyboard.down('KeyW'); await page.waitForTimeout(250); await page.keyboard.up('KeyW'); await shot('photo'); await press('Escape', 500); ok((await st()).screen === 'pause', 'back to pause');
   await press('Escape', 500); ok((await st()).screen === 'race', 'Esc again resumes');
@@ -62,7 +62,11 @@ try {
   await page.keyboard.down('KeyW'); s = await until((q) => q.finished, 15000, 'finish line'); await page.keyboard.up('KeyW'); ok(s.finished, 'crosses the line'); await page.waitForTimeout(1500); await shot('finish');
   s = await until((q) => q.screen === 'results', 12000, 'results'); await page.waitForTimeout(1500); await shot('results');
   const res = await page.evaluate(() => { const r = window.__ag.app.results; return r && { rows: r.rows.length, me: r.rows.find((q) => q.isPlayer), medal: r.medal, stars: r.starsEarned, gp: r.gp }; }); ok(res?.me, `results: ${JSON.stringify(res)}`);
-  if (mode === 'gp') { ok(res.gp?.round === 1, 'grand prix round 1 counted'); }
+  if (mode === 'gp') {
+    ok(res.gp?.round === 1, 'grand prix round 1 counted'); const rounds = res.gp?.total ?? res.gp?.rounds ?? 1; console.log('     rounds', rounds);
+    if (await page.evaluate(() => { const g = window.__ag.app.gp; return g.round >= g.order.length - 1; })) { await page.waitForTimeout(2500); await press('Enter', 1500); s = await until((q) => q.screen === 'podium', 8000, 'podium'); ok(s.screen === 'podium', 'last round → podium'); await page.waitForTimeout(2500); await shot('podium'); }
+    else { await page.waitForTimeout(2500); await press('Enter', 1500); s = await until((q) => q.screen === 'race' || q.screen === 'loading', 9000, 'round 2'); ok(true, 'next round starts'); s = await until((q) => q.screen === 'race', 60000, 'round 2 race'); await page.waitForTimeout(1500); await shot('round2'); }
+  }
   await page.evaluate(() => window.__ag.app.quit()); await page.waitForTimeout(1500); s = await until((q) => q.mode === 'attract' && q.screen === 'menu', 8000, 'menu again'); ok(s.screen === 'menu', 'back in the menu with the attract race'); await shot('menu-again');
   const saved = await page.evaluate(() => localStorage.getItem('afterglow.save')); ok(saved && JSON.parse(saved).version >= 1, 'progress is saved');
   ok(errors.length === 0, `no console errors${errors.length ? `: ${[...new Set(errors)].slice(0, 5).join('\n     ').slice(0, 1500)}` : ''}`);

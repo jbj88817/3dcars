@@ -119,13 +119,13 @@ export class CameraRig {
 
   private hood(dt: number, c: Car, k: number, set: RigSettings) {
     const { track } = this, cam = this.state.camera, v = c.view, flip = set.lookBack ? -1 : 1;
-    const H = Math.min(1.25, c.spec.size[1] * 0.98) + this.dip * 0.35;
-    track.toWorld(v.s + 0.35, v.x, v.h + H, a, n, r);
+    const H = Math.min(1.5, c.spec.size[1] * 1.0 + 0.1) + this.dip * 0.35, ahead = c.spec.size[2] * 0.2; // above the front of the cockpit: a strip of bonnet stays in view
+    track.toWorld(v.s + ahead * Math.cos(v.yaw), v.x + ahead * Math.sin(v.yaw), v.h + H, a, n, r);
     track.frameAt(v.s, this.f);
     const yaw = v.yaw * 0.85 + v.phi * 0.15; this.yaw = this.fresh ? yaw : this.yaw + wrapPi(yaw - this.yaw) * damp(18, dt);
     // forward on the surface, a little of the bend ahead
     b.copy(this.f.t).multiplyScalar(Math.cos(this.yaw)).addScaledVector(r, Math.sin(this.yaw)).multiplyScalar(flip * 18).add(a);
-    if (flip > 0) { track.toWorld(v.s + 18, v.x + Math.sin(this.yaw) * 18, v.h + H * 0.8, this.look); b.lerp(this.look, 0.55); }
+    if (flip > 0) { track.toWorld(v.s + 18, v.x + Math.sin(this.yaw) * 18, v.h + H * 0.86, this.look); b.lerp(this.look, 0.55); }
     if (this.fresh) this.up.copy(n); else this.up.lerp(n, damp(20, dt)).normalize();
     cam.position.copy(a); cam.up.copy(this.up); cam.lookAt(b); cam.rotateZ(c.roll * 0.5);
     const fovT = set.fov + 8 + 9 * k * k + c.boostVis * 9; this.fov = this.fresh ? fovT : this.fov + (fovT - this.fov) * damp(6, dt); cam.fov = this.fov;

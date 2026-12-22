@@ -43,13 +43,13 @@ export interface Race extends RaceState {
 const ITEMS: ItemId[] = ['surge', 'surge3', 'missile', 'mine', 'aegis', 'emp', 'comet'];
 const ODDS: number[][] = [
   [10, 0, 8, 45, 37, 0, 0],
-  [25, 2, 28, 22, 21, 2, 0],
-  [32, 6, 32, 12, 13, 5, 0],
-  [32, 14, 30, 6, 9, 9, 0],
-  [28, 24, 26, 3, 6, 12, 1],
-  [20, 36, 19, 0, 3, 16, 6],
-  [12, 42, 10, 0, 1, 17, 18],
-  [6, 40, 4, 0, 0, 14, 36],
+  [25, 2, 28, 22, 22, 1, 0],
+  [33, 7, 32, 12, 13, 3, 0],
+  [33, 16, 30, 6, 9, 6, 0],
+  [30, 26, 26, 3, 6, 8, 1],
+  [22, 39, 19, 0, 3, 11, 6],
+  [14, 45, 10, 0, 1, 12, 18],
+  [8, 42, 4, 0, 0, 10, 36],
 ];
 const LEN = 4.3;
 
@@ -66,6 +66,7 @@ export function createRace(o: RaceOptions): Race {
   const missiles: Missile[] = Array.from({ length: 12 }, (_, i) => ({ id: i, alive: false, owner: 0, target: -1, pos: V(), quat: new THREE.Quaternion(), s: 0, x: 0, h: 0, life: 0, back: false, V: 0 }));
   const mines: Mine[] = Array.from({ length: 16 }, (_, i) => ({ id: i, alive: false, owner: 0, pos: V(), up: V(), armed: false, age: 0, s: 0, x: 0 }));
   const emps: EmpState[] = Array.from({ length: 4 }, (_, i) => ({ id: i, alive: false, owner: 0, s: 0, age: 0 }));
+  let empOk = 0; // no new EMP is dealt before this time
   const empHit = emps.map(() => new Uint8Array(cars.length));
   const mPrev = missiles.map(() => new Float64Array(3));
   const pads = F.boosts.map(() => new Float32Array(cars.length));
@@ -205,7 +206,7 @@ export function createRace(o: RaceOptions): Race {
     for (let b = 0; b < boxes.length; b++) {
       const bx = boxes[b]; if (bx.cooldown > 0) continue;
       const d = track.delta(bx.s, c.s); if (d < -2.8 || d > 2.8 || Math.abs(bx.x - c.x) > 1.75 || c.h > 3.2) continue;
-      bx.cooldown = 1.6; bus.emit('itemBox', { car: i, index: b });
+      bx.cooldown = 0.55; bus.emit('itemBox', { car: i, index: b });
       if (!c.item && c.itemRoll <= 0 && c.cometTime <= 0 && !c.finished) c.itemRoll = 1.35;
       break;
     }
@@ -227,7 +228,7 @@ export function createRace(o: RaceOptions): Race {
     // far behind counts as a worse place, close behind as a better one
     const eff = clamp(pos + clamp((lead - 260 - pos * 30) / 300, -1.2, 1.5) * (c.rank > 1 ? 1 : 0), c.rank > 1 ? 1 : 0, 7), a = Math.floor(eff), f = eff - a, r0 = ODDS[a], r1 = ODDS[Math.min(7, a + 1)];
     const early = race.time < 14, comet = cars.some((q) => q.cometTime > 0 || q.item === 'comet');
-    let sum = 0; const w = ITEMS.map((id, k) => { let v = r0[k] * (1 - f) + r1[k] * f; if (id === 'comet' && (early || comet)) v = 0; if (id === 'emp' && (early || emps.some((e) => e.alive))) v = 0; sum += v; return v; });
+    let sum = 0; const w = ITEMS.map((id, k) => { let v = r0[k] * (1 - f) + r1[k] * f; if (id === 'comet' && (early || comet)) v = 0; if (id === 'emp' && (early || race.time < empOk || cars.some((q) => q.item === 'emp'))) v = 0; sum += v; return v; });
     let r = rng() * sum; for (let k = 0; k < w.length; k++) { r -= w[k]; if (r <= 0) return ITEMS[k]; }
     return 'surge';
   }
@@ -250,7 +251,7 @@ export function createRace(o: RaceOptions): Race {
         if (!back && c.rank > 1) { const t = order[order.indexOf(i) - 1]; if (t !== undefined && !cars[t].finished) m.target = t; }
         mPrev[m.id].set([m.s, m.x, m.h]); poseMissile(m); break;
       }
-      case 'emp': { const k = emps.findIndex((q) => !q.alive); if (k < 0) break; const e = emps[k]; e.alive = true; e.owner = i; e.s = c.s; e.age = 0; empHit[k].fill(0); empHit[k][i] = 1; break; }
+      case 'emp': { const k = emps.findIndex((q) => !q.alive); if (k < 0) break; const e = emps[k]; e.alive = true; e.owner = i; e.s = c.s; e.age = 0; empOk = race.time + 12; empHit[k].fill(0); empHit[k][i] = 1; break; }
     }
   }
 

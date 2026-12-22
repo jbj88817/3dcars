@@ -419,9 +419,12 @@ export class App implements AppApi {
     const race = this.race; if (!race) return;
     while (race.phase === 'intro' || race.phase === 'countdown') race.step();
     const me = race.playerIndex, off = [0, 17, 34, -24, 58, 88, -42, 130], lead = 0.7;
-    s -= lead * (speed ?? race.track.line(s, race.cars[me].p.top).speed * 0.96); // still rolling when the picture is taken at s
+    const want = race.track.wrap(s), T = race.track;
+    s -= lead * (speed ?? T.line(s, race.cars[me].p.top).speed * 0.96); // still rolling when the picture is taken at s
+    for (const z of T.features.zones) if (z.kind === 'gap' && T.delta(z.s0 - 4, s) > 0 && T.delta(s, z.s1 + 4) > 0) s = z.s0 - 45; // never dropped into a gap: take the ramp and fly there
     race.cars.forEach((c, i) => { const q = race.track.wrap(s + (i === me ? 0 : off[i % off.length])), v = speed ?? race.track.line(q, c.p.top).speed * 0.96, L = race.track.line(q, 90).x; race.place(i, q, v, i === me ? L : clamp(L + (i % 2 ? 3.4 : -3.4), -race.track.widthAt(q) / 2 + 2.5, race.track.widthAt(q) / 2 - 2.5)); });
     this.stage!.rig.snap(); if (this.stage!.rig.mode === 'intro') this.stage!.rig.setMode(this.camMode); this.applyCamParam(); this.acc = 0; race.interpolate(1); this.advance(0.7);
+    for (let i = 0; i < 180 && T.delta(race.cars[me].s, want) > 1.5 && T.delta(race.cars[me].s, want) < 200; i++) this.advance(1 / 60);
   }
 }
 const MEDAL_SCALE: Record<Difficulty, number> = { cadet: 1.26, pro: 1, apex: 0.83 };
