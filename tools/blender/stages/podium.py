@@ -1,4 +1,4 @@
-"""The podium: a round sky deck above the clouds, three drums of light, the ring with its afterglow, two banks of stands and the cup.
+"""The podium: a round sky deck above the clouds, three drums of light, the ring with its afterglow, two banks of stands and two big screens. The cup is in the hands of the winner (driver.py).
   .venv/bin/python tools/blender/stages/podium.py [--spp 256]
 """
 import os, sys
@@ -11,7 +11,7 @@ SPP = int(sys.argv[sys.argv.index('--spp') + 1]) if '--spp' in sys.argv else 256
 M = Table(); A = M.add
 # light groups: 0 key floods, 1 the ring, 2 sky, stand ribbons and city, 3 edge light of the drums (livery colours)
 A('graph', .040, .42, .5); A('graph2', .085, .4, .5); A('black', .010, .30); A('steel', .52, .28, .9); A('pale', (.50, .49, .47), .34, .15); A('panel', .060, .38, .35); A('fin', .10, .5, .3)
-A('gold', (1.0, .66, .26), .20, 1., pat=8); A('goldS', (.95, .60, .22), .34, 1., pat=8); A('onyx', .012, .08); A('seat', (.030, .036, .050), .6); A('conc', .11, .7)
+A('seat', (.030, .036, .050), .6); A('conc', .11, .7)
 A('halo', pat=6, emi=1, group=1, power=16); A('trail', pat=7, emi=2, group=1, power=7); A('flood', emi=3, group=0, power=60); A('ribbon', emi=4, group=2, power=5); A('rib', emi=9, group=2, power=9); A('gline', emi=2, group=-1); A('line', emi=8, group=2, power=3)
 A('edge1', emi=5, group=3, power=10); A('edge2', emi=6, group=3, power=10); A('edge3', emi=7, group=3, power=10)
 A('floor', .022, .2)
@@ -106,21 +106,6 @@ def ribs():
     return join(o)
 
 
-def cup():
-    """Two blades that spiral up and hold a ring."""
-    o = [lathe([(.31, 0), (.31, .30), (.305, .31), (0, .31)], 48, M['onyx'], 30), lathe([(.313, .03), (.313, .045)], 48, M['line'], 40), lathe([(.24, .31), (.24, .335), (.20, .35), (.11, .375), (.075, .42), (0, .42)], 48, M['gold'], 40)]
-    for s in range(5):
-        S = []
-        for t in np.linspace(0, 1, 34):
-            a = s * 2 * PI / 5 + t * 1.5; r = .040 + .195 * t ** 1.9; w, d = .030 + .062 * math.sin(PI * min(1, t * .82 + .10)), .010 + .010 * (1 - t); c, n = math.cos(a), math.sin(a); q = sec(w * 2, d * 2, 18, 2.6); ta = a + PI / 2 + .25
-            S.append(np.c_[c * r + q[:, 0] * math.cos(ta) + q[:, 1] * math.cos(ta - PI / 2), np.full(18, .40 + .64 * t), n * r + q[:, 0] * math.sin(ta) + q[:, 1] * math.sin(ta - PI / 2)])
-        o.append(loft(S, M['gold' if s % 2 else 'goldS'], 60))
-    a = np.linspace(0, 2 * PI, 73)[:-1]; P = np.stack([np.cos(a) * .245, 0 * a + 1.06, np.sin(a) * .245], 1)
-    o.append(sweep(rrect(.030, .10, .012, 3), P, (0, 1, 0), M['gold'], closed_path=True, ang=50)); o.append(sweep(rrect(.012, .014, .004, 1), P * [.93, 1, .93], (0, 1, 0), M['gline'], closed_path=True, ang=50))
-    o.append(lathe([(0, .98), (.10, 1.0), (.18, 1.06), (.21, 1.10), (.20, 1.10), (.09, 1.03), (0, 1.02)], 48, M['goldS'], 60))
-    return join(o)
-
-
 def fence():
     """Front rail between the stage and the pit, and the rim of the deck."""
     o = []; a = np.radians(np.linspace(-46, 46, 41)); D = np.stack([np.sin(a), 0 * a, np.cos(a)], 1)
@@ -132,24 +117,28 @@ def fence():
     return join(o)
 
 
+SCREEN = (8.35, 4.95, -9.5, 6.6, 3.3, 24)    # x, y, z of the centre, width, height, degrees turned towards the stage; podium.ts places the LED face with the same numbers
+
+
 def frames_led():
-    """Frames of the two tall name boards."""
-    o = []
-    for x in (-6.9, 6.9): o += [rbox(1.94, 5.9, .16, .04, M['graph']).move(x, 3.05, -9.4), rbox(2.3, .14, .8, .03, M['graph2']).move(x, .07, -9.4), rbox(.12, 5.6, .30, .03, M['graph2']).move(x, 2.8, -9.56)]
-    return join(o)
+    """Two big screens left and right of the ring, on slim masts."""
+    x, y, z, w, h, a = SCREEN; q = [rbox(w + .20, h + .20, .22, .05, M['graph']).move(0, 0, -.13), rbox(w + .34, .09, .34, .03, M['steel']).move(0, h / 2 + .14, -.12), rbox(w + .34, .09, .34, .03, M['steel']).move(0, -h / 2 - .14, -.12), rbox(w * .96, .025, .03, .008, M['ribbon']).move(0, -h / 2 - .20, .02)]
+    for i in range(7): q.append(rbox(.10, h - .1, .20, .02, M['graph2']).move((i - 3) * w / 7, 0, -.32))
+    for s in (-1, 1): q += [rbox(.16, y + h / 2 + .1, .26, .03, M['graph2']).move(s * w * .32, -(y - h / 2 - .1) / 2 - .05, -.46), rbox(.62, .08, .9, .03, M['graph2']).move(s * w * .32, -y + .04, -.46)]
+    b = join(q); return join([b.copy().rot('y', a).move(-x, y, z), b.copy().rot('y', -a).move(x, y, z)])
 
 
 def main():
     r = np.r_[np.linspace(0, 13.5, 50), np.linspace(13.9, 23, 20)]; a = np.linspace(0, 2 * PI, 121)[:-1]
     fl = grid(np.stack([np.cos(a)[:, None] * r[None], np.zeros((120, len(r))), np.sin(a)[:, None] * r[None]], -1), M['floor'], closed_u=True).weld(1e-6); p = fl.v[fl.t]
     if np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])[:, 1].sum() < 0: fl.flip()
-    parts = dict(drums=join([drum(i) for i in range(3)]).tess(.45), ring=ring(), stands=stands().tess(1.1), ribs=ribs(), fence=fence(), boards=frames_led(), cup=cup().scale(1.06).move(2.42, 0, 5.3), floor=fl)
+    parts = dict(drums=join([drum(i) for i in range(3)]).tess(.45), ring=ring(), stands=stands().tess(1.1), ribs=ribs(), fence=fence(), boards=frames_led(), floor=fl)
     # key light comes from the front, high on both sides; it is stronger in the bake than the visible lamp heads
     ex = []
     for s, x, y, z in ((-1, -8.5, 8.5, 9), (1, 8.5, 9.5, 8)):
         d = unit(np.array([0, .8, -1.2]) - np.array([x, y, z])); xx = unit(np.cross([0, 1, 0], d)); yy = np.cross(d, xx); c = np.array([x, y, z]); q = [c + xx * u * 1.1 + yy * v * .45 for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; ex.append(Mesh(q, [[0, 1, 2], [0, 2, 3]], M['x_key']))
     dome = lathe([(60, -8), (58, 14), (42, 40), (0, 60)], 24, M['x_sky']).flip(); ex.append(dome)
-    export('podium', parts, M, ex, SPP, dict(drums=[list(d) for d in DRUMS], ring=[RING_C, RING_R, RING_Z], stand=[R0, ROWS, DR, DY]))
+    export('podium', parts, M, ex, SPP, dict(drums=[list(d) for d in DRUMS], ring=[RING_C, RING_R, RING_Z], stand=[R0, ROWS, DR, DY], screen=list(SCREEN)))
 
 
 main()

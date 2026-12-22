@@ -34,7 +34,13 @@ export const SET_PARS = /* glsl */`
 #include <ag_env>
 varying vec3 vP; varying vec3 vN; varying vec4 vCol; varying vec4 vMat; varying vec4 vLit; varying vec2 vUv;
 uniform vec3 uLight[4]; uniform vec3 uEmi[${EMI}]; uniform vec4 uSweep; uniform vec3 uBoxMin; uniform vec3 uBoxMax; uniform vec3 uProbe; uniform float uCube;
+#ifdef SET_SUN
+#include <ag_sun>
+// what moves on the set (cars, people) takes the sun's share of the key light away
+vec3 setLight() { vec4 l = vLit * vLit; if (agCam.w < 0.5) l.x *= mix(1.0, agSunShadow(vP, normalize(vN)), 0.62); return uLight[0] * l.x + uLight[1] * l.y + uLight[2] * l.z + uLight[3] * l.w; }
+#else
 vec3 setLight() { vec4 l = vLit * vLit; return uLight[0] * l.x + uLight[1] * l.y + uLight[2] * l.z + uLight[3] * l.w; }
+#endif
 // reflection direction corrected for the size of the room
 vec3 boxDir(vec3 p, vec3 r) { vec3 k = (mix(uBoxMin, uBoxMax, step(0.0, r)) - p) / (abs(r) + 1e-5) * sign(r + 1e-9); k = abs(k); float t = min(k.x, min(k.y, k.z)); return p + r * t - uProbe; }
 `;
@@ -84,12 +90,15 @@ void main() {
   gl_FragColor = vec4(c, 0.0);
 }
 `;
+/** Live shadows of the sun on a baked set: pass as `extra`, and add `sunUniforms(engine)` to the uniforms. */
+export const SUN_ON = { defines: { SET_SUN: '1' } };
+export const sunUniforms = (e: RenderEngine): Record<string, THREE.IUniform> => ({ agShadow0: e.shared.agShadow0, agShadow1: e.shared.agShadow1, agShadow2: e.shared.agShadow2 });
 export function setMaterial(u: SetUniforms, name = 'stage-set', extra: THREE.ShaderMaterialParameters = {}): THREE.ShaderMaterial { return new THREE.ShaderMaterial({ name, uniforms: u, vertexShader: VERT, fragmentShader: FRAG, ...extra }); }
 
 /** Polished floor. Reflections come from a mirrored render (mirror.ts): sharp where things touch the floor, softer the further away they are. */
-export function floorMaterial(u: SetUniforms, m: { tMirror: THREE.IUniform; tMirrorZ: THREE.IUniform; uMirrorVP: THREE.IUniform; uMirrorPZ: THREE.IUniform; uMirrorCam: THREE.IUniform }, /** GLSL: void floorDetail(...) and float farFade(vec3 p, float metres) */ detail: string, own: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
+export function floorMaterial(u: SetUniforms, m: { tMirror: THREE.IUniform; tMirrorZ: THREE.IUniform; uMirrorVP: THREE.IUniform; uMirrorPZ: THREE.IUniform; uMirrorCam: THREE.IUniform }, /** GLSL: void floorDetail(...) and float farFade(vec3 p, float metres) */ detail: string, own: Record<string, THREE.IUniform>, extra: THREE.ShaderMaterialParameters = {}): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    name: 'stage-floor', uniforms: { ...u, ...m, ...own }, vertexShader: VERT,
+    name: 'stage-floor', ...extra, uniforms: { ...u, ...m, ...own }, vertexShader: VERT,
     fragmentShader: SET_PARS + /* glsl */`
 uniform sampler2D tMirror; uniform highp sampler2D tMirrorZ; uniform mat4 uMirrorVP; uniform vec2 uMirrorPZ; uniform vec3 uMirrorCam;
 float mirrorDist(vec2 uv) {

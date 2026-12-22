@@ -32,7 +32,7 @@ export interface CrowdUniforms { uCheer: THREE.IUniform; uKey: THREE.IUniform; u
 
 export function crowd(places: Place[], u: CrowdUniforms, fine = false, seed = 3): THREE.Group {
   const rng = createRng(seed), n = places.length, src = person(fine), g = new THREE.InstancedBufferGeometry(); for (const k of Object.keys(src.attributes)) g.setAttribute(k, src.attributes[k]);
-  const a = new Float32Array(n * 4), b = new Float32Array(n * 4); places.forEach((p, i) => { a.set([p.x, p.y, p.z, p.yaw + (rng() - 0.5) * 0.5], i * 4); b.set([rng(), rng() < 0.62 ? 0.6 + 0.4 * rng() : 0.1, rng() < 0.24 ? 1 : 0, 0.92 + 0.16 * rng()], i * 4); });
+  const a = new Float32Array(n * 4), b = new Float32Array(n * 4); places.forEach((p, i) => { a.set([p.x, p.y, p.z, p.yaw + (rng() - 0.5) * 0.5], i * 4); b.set([rng(), rng() < 0.62 ? 0.6 + 0.4 * rng() : 0.1, rng() < 0.36 ? 1 : 0, 0.92 + 0.16 * rng()], i * 4); });
   const ia = new THREE.InstancedBufferAttribute(a, 4), ib = new THREE.InstancedBufferAttribute(b, 4); g.setAttribute('aI', ia); g.setAttribute('aJ', ib); g.instanceCount = n;
   const body = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'stage-crowd', uniforms: { ...u },
     vertexShader: `#include <ag_common>
@@ -58,12 +58,15 @@ void main() {
   const h = new THREE.InstancedBufferGeometry(); h.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); h.setIndex([0, 1, 2, 0, 2, 3]);
   const keep = places.map((_, i) => i).filter((i) => b[i * 4 + 2] > 0.5), a2 = new Float32Array(keep.length * 4), b2 = new Float32Array(keep.length * 4); keep.forEach((k, i) => { a2.set(a.subarray(k * 4, k * 4 + 4), i * 4); b2.set(b.subarray(k * 4, k * 4 + 4), i * 4); });
   h.setAttribute('aI', new THREE.InstancedBufferAttribute(a2, 4)); h.setAttribute('aJ', new THREE.InstancedBufferAttribute(b2, 4)); h.instanceCount = keep.length;
-  const lamp = new THREE.Mesh(h, new THREE.ShaderMaterial({ ...PREMULT, name: 'stage-phones', uniforms: { uCheer: u.uCheer },
+  const lamp = new THREE.Mesh(h, new THREE.ShaderMaterial({ ...PREMULT, name: 'stage-phones', uniforms: { uCheer: u.uCheer, uTeam: u.uTeam },
     vertexShader: `#include <ag_common>
-varying vec2 vQ; varying float vK;
+varying vec2 vQ; varying vec3 vK; uniform vec3 uTeam[3];
 ${POSE}
-void main() { vec3 w = place(armPose(vec3(0.215, 0.70, 0.05), 1.0, aJ) + bob(aJ)); vec4 v = viewMatrix * vec4(w, 1.0); float d = -v.z, s = max(0.10, d * 0.0042); float f = step(0.996, agHash21(vec2(floor(agTime.x * 7.0), floor(aJ.x * 4096.0)))); vK = (0.55 + 0.45 * sin(agTime.x * 1.3 + aJ.x * 60.0)) * smoothstep(3.0, 7.0, d) * (1.0 + f * 7.0); v.xy += position.xy * s * (1.0 + f * 1.4); vQ = position.xy; gl_Position = projectionMatrix * v; }`,
-    fragmentShader: 'varying vec2 vQ; varying float vK; void main() { float r = dot(vQ, vQ); if (r > 1.0) discard; float k = (exp(-r * 26.0) * 3.4 + exp(-r * 5.0) * 0.16 * (1.0 - r)) * vK; gl_FragColor = vec4(vec3(0.86, 0.94, 1.0) * k, 0.0); }' }));
+void main() { bool band = fract(aJ.x * 31.0) < 0.45; vec3 w = place(armPose(vec3(0.215, 0.70, 0.05), 1.0, aJ) + bob(aJ)); vec4 v = viewMatrix * vec4(w, 1.0); float d = -v.z, s = max(0.10, d * 0.0042); float f = step(0.996, agHash21(vec2(floor(agTime.x * 7.0), floor(aJ.x * 4096.0)))); 
+  if (band) { // a band on the wrist: the stands breathe in the colour of the winner, one wave after the other
+    f = 0.0; float a = atan(aI.x, aI.z), w0 = 0.5 + 0.5 * sin(a * 5.0 + agTime.x * 2.6), w1 = 0.5 + 0.5 * sin(a * 2.0 - agTime.x * 1.1 + 1.7); vec3 c = uTeam[0] / max(max(uTeam[0].r, max(uTeam[0].g, uTeam[0].b)), 0.05); vK = mix(vec3(1.0, 0.50, 0.20), c, 0.25 + 0.75 * w1) * (0.15 + 1.25 * w0 * w0) * smoothstep(2.5, 6.0, d) * (0.4 + 0.6 * uCheer); s *= 0.95;
+  } else vK = vec3(0.86, 0.94, 1.0) * (0.6 + 0.4 * sin(agTime.x * 1.3 + aJ.x * 60.0)) * smoothstep(3.0, 7.0, d) * (1.0 + f * 7.0); v.xy += position.xy * s * (1.0 + f * 1.4); vQ = position.xy; gl_Position = projectionMatrix * v; }`,
+    fragmentShader: 'varying vec2 vQ; varying vec3 vK; void main() { float r = dot(vQ, vQ); if (r > 1.0) discard; float k = exp(-r * 26.0) * 3.6 + exp(-r * 5.0) * 0.20 * (1.0 - r); gl_FragColor = vec4(vK * k, 0.0); }' }));
   lamp.frustumCulled = false; lamp.layers.set(1); lamp.renderOrder = 6; lamp.name = 'phones'; const out = new THREE.Group(); out.add(body, lamp); return out;
 }
 
@@ -74,20 +77,20 @@ export function confetti(n: number, u: { uTeam: THREE.IUniform; uBurst: THREE.IU
   g.setAttribute('aA', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('aB', new THREE.InstancedBufferAttribute(b, 4)); g.instanceCount = n;
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'stage-confetti', side: THREE.DoubleSide, uniforms: { ...u },
     vertexShader: `#include <ag_common>
-attribute vec4 aA; attribute vec4 aB; uniform vec3 uTeam[3]; uniform float uBurst; uniform float uAmount; varying vec3 vC; varying vec3 vN; varying vec3 vP;
+attribute vec4 aA; attribute vec4 aB; uniform vec3 uTeam[3]; uniform float uBurst; uniform float uAmount; varying vec3 vC; varying vec3 vN; varying vec3 vP; varying float vF;
 void main() {
   float s = aA.w, t = agTime.x; vec3 c, X; float fall = mix(0.55, 0.95, aB.x);
-  if (aB.w < 0.45) { // cannons left and right of the winner
+  if (aB.w < 0.55) { // cannons left and right of the winner
     float side = s < 0.5 ? -1.0 : 1.0, q = uBurst - aB.y * 0.35; vec3 v = vec3(-side * mix(0.2, 4.6, aA.x), mix(7.0, 13.0, aA.y), mix(-2.0, 4.2, aA.z)); float k = 1.35, e = (1.0 - exp(-k * max(q, 0.0))) / k;
     c = vec3(side * 3.6, 0.6, 1.2) + v * e; c.y -= fall * max(q, 0.0) * 0.95; if (q < 0.0 || c.y < 0.012) c.y = -9.0;
   } else { float y = fract(aA.y - t * fall / 11.0); c = vec3(mix(-9.0, 9.0, aA.x), y * 11.0, mix(-7.0, 8.5, aA.z)); if (aB.y > uAmount) c.y = -9.0; }
   float w = t * mix(1.6, 4.4, aB.z) + s * 40.0; c.x += 0.28 * sin(w * 0.7 + s * 9.0); c.z += 0.22 * cos(w * 0.6 + s * 5.0);
   vec3 r = normalize(vec3(cos(s * 50.0), sin(w * 0.31), sin(s * 50.0))), u0 = normalize(cross(r, vec3(0.13, 1.0, 0.27))); float cs = cos(w * 1.7), sn = sin(w * 1.7); vec3 v0 = cross(r, u0), U = u0 * cs + v0 * sn;
-  vec3 p = c + (r * position.x * mix(0.018, 0.034, aB.x) + U * position.y * 0.017); vN = cross(r, U); vP = p; float h = aB.z; vC = h < 0.34 ? uTeam[0] : h < 0.58 ? vec3(0.95, 0.62, 0.22) : h < 0.82 ? vec3(0.85, 0.84, 0.80) : h < 0.91 ? uTeam[1] : uTeam[2]; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  vec3 p = c + (r * position.x * mix(0.018, 0.034, aB.x) + U * position.y * 0.017); vN = cross(r, U); vP = p; vF = step(0.55, fract(s * 71.0)); float h = aB.z; vC = h < 0.34 ? uTeam[0] : h < 0.58 ? vec3(0.95, 0.62, 0.22) : h < 0.82 ? vec3(0.85, 0.84, 0.80) : h < 0.91 ? uTeam[1] : uTeam[2]; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`,
     fragmentShader: `#include <ag_common>
-varying vec3 vC; varying vec3 vN; varying vec3 vP;
-void main() { vec3 V = normalize(cameraPosition - vP), N = normalize(vN); N *= sign(dot(N, V)); vec3 L = normalize(vec3(-0.45, 0.75, 0.6)), L2 = normalize(vec3(0.6, 0.5, -0.7)); float d = 0.18 + 0.85 * max(dot(N, L), 0.0) + 0.45 * abs(dot(N, L2)), g = pow(max(dot(reflect(-L, N), V), 0.0), 24.0) + pow(max(dot(reflect(-L2, N), V), 0.0), 24.0); gl_FragColor = vec4(vC * d * 0.95 + g * vec3(2.4, 2.1, 1.7), 0.0); }` }));
+varying vec3 vC; varying vec3 vN; varying vec3 vP; varying float vF; // vF: 0 paper, 1 foil
+void main() { vec3 V = normalize(cameraPosition - vP), N = normalize(vN); N *= sign(dot(N, V)); vec3 L = normalize(vec3(-0.45, 0.75, 0.6)), L2 = normalize(vec3(0.6, 0.5, -0.7)); float d = 0.18 + 0.85 * max(dot(N, L), 0.0) + 0.45 * abs(dot(N, L2)), e = mix(14.0, 46.0, vF), g = pow(max(dot(reflect(-L, N), V), 0.0), e) + pow(max(dot(reflect(-L2, N), V), 0.0), e) * 1.4; vec3 pap = vC * d * 0.95 + g * 0.35, foil = (0.08 + vC) * (0.16 + 0.35 * d) + (0.35 + vC) * g * 7.0; gl_FragColor = vec4(mix(pap, foil, vF), 0.0); }` }));
   m.frustumCulled = false; m.layers.set(1); m.name = 'confetti'; return m;
 }
 
