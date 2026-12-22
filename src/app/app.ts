@@ -133,7 +133,7 @@ export class App implements AppApi {
       const n = seat(e.car), m = seat(e.by);
       if (n >= 0) {
         rig(n).kick(e.blocked ? 0.35 : 0.9); In.pattern(e.blocked ? RUMBLE.blocked : RUMBLE.hit, n);
-        if (!e.blocked) { fx(n).glitch = e.item === 'emp' ? 1 : 0.55; this.flash(e.item === 'emp' ? '#9fd8ff' : '#ffd9a0', 0.15, fx(n)); if (e.item !== 'emp') this.warp(0.2, 0.05, 0.22); }
+        if (!e.blocked) { fx(n).glitch = (e.item === 'emp' ? 1 : 0.55) * (this.save.settings.reduceFlash ? 0.3 : 1); this.flash(e.item === 'emp' ? '#9fd8ff' : '#ffd9a0', 0.15, fx(n)); if (e.item !== 'emp') this.warp(0.2, 0.05, 0.22); }
       } else if (m >= 0 && !e.blocked && e.item === 'missile') { In.pattern(RUMBLE.scored, m); this.warp(0.5, 0.04, 0.16); }
     });
     b.on('boost', (e) => {
