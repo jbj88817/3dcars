@@ -6,14 +6,14 @@ const pen = new TrackPen({ p: [0, 62, 0], heading: 0 }, { w: 24 });
 // gate plaza, heading north
 pen.straight(150).mark('start').straight(200).mark('gate');
 // the street falls away under the gate and tightens into the market
-pen.straight(190, { climb: -22, w: 18.5 }).mark('market');
-pen.turn(48, 128, { bank: 9, climb: -3 }).mark('e1').turn(-80, 100, { bank: 11 }).mark('e2').turn(76, 94, { bank: 11, climb: -2 }).mark('e3').turn(-80, 96, { bank: 11 }).mark('e4').turn(36, 118, { bank: 8 }).mark('e5');
+pen.straight(190, { climb: -22, w: 21.5 }).mark('market');
+pen.turn(48, 128, { bank: 9, climb: -3, w: 20 }).mark('e1').turn(-80, 100, { bank: 11 }).mark('e2').turn(76, 94, { bank: 11, climb: -2 }).mark('e3').turn(-80, 96, { bank: 11 }).mark('e4').turn(36, 118, { bank: 8 }).mark('e5');
 pen.straight(140, { w: 20 }).mark('shrineIn');
 // ninety degrees at the shrine, uphill out of it
 pen.turn(94, 50, { bank: 10, ease: 0.6 }).mark('shrineOut');
 pen.straight(150, { climb: 17, slope: 0.07, w: 22 }).turn(-20, 240, { climb: 5, bank: 5 }).mark('exp');
 // expressway beside the trains
-pen.straight(500, { w: 26 }).mark('expMid').turn(16, 300, { bank: 3 }).straight(160, { w: 24 }).mark('sweepIn');
+pen.straight(500, { w: 28 }).mark('expMid').turn(16, 300, { bank: 3 }).straight(160, { w: 24 }).mark('sweepIn');
 // long banked sweeper around the hologram plaza
 pen.turn(176, 126, { bank: 18, ease: 0.34 }).mark('sweepOut');
 pen.straight(100, { climb: 3, w: 22 });
@@ -24,12 +24,12 @@ pen.wallRide({ side: 'left', len: 360, ease: 125, angle: 84, turn: -80, climb: 5
 pen.straight(60, { climb: 3 }).mark('roof').turn(-46, 145, { bank: 10, climb: 3 }).mark('r1').straight(150).turn(66, 118, { bank: 13 }).mark('r2').straight(140).turn(-10, 260, { bank: 3 }).straight(230, { w: 22 }).mark('r3');
 // the drop: the street falls away under the cars, the landing slopes with them
 pen.mark('drop.lip').straight(76, { climb: -15.5, slope: -0.4 }).mark('drop.land').straight(230, { climb: -52, slope: -0.08, w: 20 }).mark('canyon2');
-pen.straight(60, { climb: -2 }).turn(-34, 118, { bank: 8, climb: -1 }).mark('c2x').turn(40, 118, { bank: 8 }).straight(90).turn(70, 80, { bank: 13, climb: -4 }).mark('under');
+pen.straight(110, { climb: -2, w: 21 }).turn(-34, 118, { bank: 8, climb: -1 }).mark('c2x').turn(40, 118, { bank: 8 }).straight(90).turn(70, 80, { bank: 13, climb: -4 }).mark('under');
 // flooded underpass
-pen.straight(80, { climb: -3 }).turn(-20, 180, { bank: 4 }).turn(22, 180, { bank: 4 }).straight(50, { climb: 5, slope: 0.08 }).mark('underX');
-pen.turn(86, 58, { bank: 12, climb: 11, slope: 0.05, w: 19 }).mark('home');
+pen.straight(28, { climb: -3, w: 22 }).turn(-20, 180, { bank: 4 }).turn(22, 180, { bank: 4 }).straight(84, { climb: 5, slope: 0.08 }).mark('underX');
+pen.turn(86, 68, { bank: 13, climb: 11, slope: 0.05, w: 22 }).mark('home');
 // chicane between the last blocks, then the plaza
-pen.straight(110, { climb: 5 }).mark('alley').turn(44, 84, { bank: 7, climb: 2 }).turn(-84, 74, { bank: 9, climb: 3 }).turn(40, 88, { bank: 7, climb: 1 }).mark('chicaneX').straight(50);
+pen.straight(96, { climb: 5, w: 20 }).mark('alley').turn(44, 92, { bank: 7, climb: 2, ease: 0.62 }).turn(-84, 84, { bank: 9, climb: 3, ease: 0.55 }).turn(40, 96, { bank: 7, climb: 1, ease: 0.62 }).mark('chicaneX').straight(50);
 pen.close({ tension: 1.0 });
 if ((globalThis as { process?: { env: Record<string, string> } }).process?.env.MARKS) for (const k in pen.marks) console.log(k.padEnd(10), pen.marks[k], pen.nodes[pen.marks[k]].p.map(Math.round).join(' '), 'd', Math.round(pen.dist[pen.marks[k]]));
 
@@ -65,7 +65,7 @@ export const def: TrackDef = {
     { from: a('wallIn', 180), to: a('wallIn', 300), count: 7, x: 5, x2: -5 }, { from: a('r1', 30), to: a('r1', 130), count: 6, x: -7, x2: 5 }, { from: a('under', -130), to: a('under', -20), count: 6, x: 6, x2: 6 },
   ],
   ramps: [{ at: a('jump.lip'), len: 22, h: 1.9 }, { at: a('drop.lip'), len: 20, h: 1.1 }],
-  islands: [{ from: a('exp', 130), to: a('exp', 310), x: 3.9, w: 2.4 }, { from: a('r2', 130), to: a('r2', 270), x: 0, w: 3.6 }],
+  islands: [{ from: a('exp', 130), to: a('exp', 310), x: 2.9, w: 2.4 }, { from: a('r2', 130), to: a('r2', 270), x: 0, w: 3.6 }],
   medals: [240, 250, 264, 288],
   music: 'shinkai',
 };
