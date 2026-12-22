@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { TrackFlag, type BoostKind, type CarSpec, type Difficulty, type EventBus, type RacerInfo, type Threats, type TrackFrame, type VehicleState } from '../core/types';
 import { clamp, clamp01, damp, lerp, primeNumbers } from '../core/math';
 import type { TrackRuntimeEx } from './track';
-import { ACCEL_REF, BRAKE_REF, CLASS_TOP, FEEL, GRAVITY, gripScale, latScale, STEP } from './tuning';
+import { ACCEL_REF, BRAKE_REF, CLASS_TOP, FEEL, GRAVITY, gripScale, latScale, STEP, TOP_REF } from './tuning';
 
 export interface CarParams { /** class speed */ cls: number; top: number; accel: number; lat: number; response: number; charge: number; drift: number; mass: number; halfW: number; halfL: number; brake: number; /** grip and boost scale of the class */ ls: number; kIn: number; kOut: number; kYaw: number; kBeta: number }
 
@@ -299,7 +299,7 @@ export function stepCar(w: World, c: Car, dt: number) {
 
   // ── unrailed edge: a slow slide is caught, a fast one goes over ──
   if (c.grounded && flags & TrackFlag.NoRail && !(flags & TrackFlag.Gap)) {
-    const out = Math.abs(c.x) - (F.width * 0.5 - FEEL.edgeReach); if (out > 0) { const sd = Math.sign(c.x), vOut = V * Math.sin(phi) * sd; if (vOut > -1) { const dv = Math.min(vOut + 1, FEEL.edgePull * Math.min(1, out / 1.6) * dt), dp = (dv * sd) / Math.max(20, aV); phi -= dp; c.yaw -= dp; } }
+    const fast = Math.max(1, aV / TOP_REF), out = Math.abs(c.x) - (F.width * 0.5 - FEEL.edgeReach * fast); if (out > 0) { const sd = Math.sign(c.x), vOut = V * Math.sin(phi) * sd; if (vOut > -1) { const dv = Math.min(vOut + 1, FEEL.edgePull * fast * fast * Math.min(1, out / 1.6) * dt), dp = (dv * sd) / Math.max(20, aV); phi -= dp; c.yaw -= dp; } }
   }
 
   // ── move ──

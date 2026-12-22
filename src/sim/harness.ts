@@ -2,7 +2,7 @@
 import { createBus } from '../core/bus';
 import type { CarSpec, Difficulty, TrackDef } from '../core/types';
 import { FALLBACK_LIVERIES, FALLBACK_SPECS } from './fallbackSpecs';
-import { createRace, DIRECTOR, type Entry, type Race } from './race';
+import { createRace, DIRECTOR, FINALE, type Entry, type Race } from './race';
 import { ROSTER } from './roster';
 import { createTrack, type TrackRuntimeEx } from './track';
 import { CLASS_TOP, FEEL, STEP } from './tuning';
@@ -10,7 +10,7 @@ import type { Car } from './vehicle';
 import { createRecorder, loadGhost } from './ghost';
 import { createHuman, HUMANS, type HumanStyle } from './human';
 
-export { CLASS_TOP, createTrack, DIRECTOR, FEEL, STEP, FALLBACK_SPECS, ROSTER };
+export { CLASS_TOP, createTrack, DIRECTOR, FINALE, FEEL, STEP, FALLBACK_SPECS, ROSTER };
 export { lintTrack } from './lint';
 export { HUMANS };
 
@@ -113,9 +113,10 @@ export function runHuman(def: TrackDef, difficulty: Difficulty, seed: number, sp
   const race = createRace({ track, bus, mode: o.solo ? 'trial' : 'single', difficulty, laps: o.laps ?? def.laps, entries: e, seed }), me = race.cars[0]; race.cars.forEach((_, i) => race.setAuto(i, i > 0));
   const h = createHuman(race, 0, style, seed), rivals = race.cars.slice(1); let n = 0, co2 = 0, lead150 = 0, lead150b = 0, nb = 0, sumLead = 0, lastLead = 0, lead = -1, leadChanges = 0, vMe = 0, vAi = 0, vAiFree = 0, alone = 0, hits = 0, dealt = 0, d4 = 0; const ranks: number[] = [], prog: number[] = [], hitLog: { t: number; item: string; by: number }[] = [];
   bus.on('hit', (q) => { if (!q.blocked) { if (q.car === 0) { hits++; hitLog.push({ t: race.time, item: q.item, by: q.by }); } else if (q.by === 0) dealt++; } }); bus.on('lap', (q) => { if (q.car === 0) ranks.push(me.rank); });
+  const fallLog: { s: number; x: number; V: number; why: string }[] = []; let edge = { s: 0, x: 0, V: 0, why: '' }; bus.on('respawn', (q) => { if (q.car === 0) fallLog.push(edge); });
   for (let k = 0; k < 120 * 60 * 9 && !(me.finished && (o.solo || race.cars.every((c) => c.finished))); k++) {
     if (!(k & 1) && !me.finished) { h.frame(); if (o.noSteer) { me.input.steer = 0; me.input.drift = false; me.input.brake = 0; } }
-    race.step(); if (race.time < 0) continue; if (!d4 && race.time >= 4) d4 = me.progress;
+    race.step(); if (race.time < 0) continue; if (me.grounded) edge = { s: me.s, x: me.x, V: me.V, why: me.stunTime > 0 ? 'hit' : me.empTime > 0 ? 'emp' : me.drift ? 'drift' : me.boostTime > 0 ? 'boost' : '-' }; if (!d4 && race.time >= 4) d4 = me.progress;
     if (k % 120 === 0) prog.push(Math.round(me.progress));
     if (o.solo) continue;
     for (const c of rivals) { if (c.V > vAi) vAi = c.V; if (c.boostTime <= 0 && c.slipstream < 0.05 && c.grounded && c.topSpeed > vAiFree) vAiFree = c.topSpeed; } if (me.V > vMe) vMe = me.V;
@@ -126,7 +127,7 @@ export function runHuman(def: TrackDef, difficulty: Difficulty, seed: number, sp
   }
   const f = race.cars.map((c) => c.finishTime), t = [...f].sort((a, b) => a - b);
   return { seed, rank: me.rank, time: me.finishTime, laps: me.lapTimes, win: t[0], margin: o.solo ? 0 : t[1] - t[0], toWin: me.finishTime - t[0], spread: t[t.length - 1] - t[0], near2: co2 / n, alone: alone / n, lead150: lead150 / n, lead150b: lead150b / Math.max(1, nb), meanLead: sumLead / n, lastLead, leadChanges, vMe, vAi, vAiFree, hits, dealt, d4,
-    walls: me.stat.wall, scrape: me.stat.scrape, falls: me.stat.fall, tiers: me.stat.tiers, drifts: h.log, ranks, prog, car: me.spec.id, pace: race.pace, hitLog, field: f };
+    walls: me.stat.wall, scrape: me.stat.scrape, falls: me.stat.fall, tiers: me.stat.tiers, drifts: h.log, ranks, prog, car: me.spec.id, pace: race.pace, hitLog, fallLog, field: f };
 }
 
 /** Launch: metres covered 4 s after GO on an empty road, throttle down `hold` seconds before GO (negative: late). */

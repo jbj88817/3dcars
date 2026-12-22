@@ -9,7 +9,7 @@ import { autopilot, createDriver, drive, SKILL, type Driver } from './ai';
 import type { Ghost, GhostRecorder } from './ghost';
 import { ROSTER, type Racer } from './roster';
 import type { TrackRuntimeEx } from './track';
-import { FEEL, GRAVITY, STEP } from './tuning';
+import { FEEL, GRAVITY, STEP, TOP_REF } from './tuning';
 import { createCar, giveBoost, interpolateCar, poseAt, record, snap, spinOut, startRespawn, stepCar, type Car, type World } from './vehicle';
 
 export interface Entry { spec: CarSpec; livery: Livery; racer: Racer | null; isPlayer: boolean; name: string; code: string }
@@ -71,6 +71,12 @@ export const DIRECTOR: Record<Difficulty, Direction> = {
   pro: { slots: [24, 10, -6, -20], pull: 0.75, soft: 70, talent: [0, 0, -0.03, -0.06, -0.28, -0.42, -0.65], form: [-0.25, 0.42], ease: 0.17, motor: 0.055, wait: 25 },
   apex: { slots: [30, 12, -6, -24], pull: 0.6, soft: 80, talent: [0, 0, -0.03, -0.06, -0.25, -0.35, -0.5], form: [-0.6, 0.1], ease: 0.18, motor: 0.06, wait: 28 },
 };
+
+/**
+ * Metres (at Pro speed) the front group lets the person gain on it before the last third of the final lap, where nobody waits for anybody any more. Rivals drive the closing
+ * corners of some circuits better than people do; without this the same places would come out every time.
+ */
+export const FINALE: Record<string, number> = { other: 8, boreal: 16, meridian: 30, perihelion: 75 };
 
 export function createRace(o: RaceOptions): Race {
   const { track, bus } = o, rng = createRng(o.seed), L = track.length, laps = o.laps;
@@ -190,10 +196,10 @@ export function createRace(o: RaceOptions): Race {
   let pace = 0;
   function direct() {
     if (o.mode === 'attract' || solo || race.time < 4) return;
-    const q = DIRECTOR[o.difficulty], base = SKILL[o.difficulty].top, at = people(), late = at / L - (laps - 1), own = smoothstep(0.62, 0.72, late), form = clamp(pace, q.form[0], q.form[1]); let sum = 0, m = 0;
+    const q = DIRECTOR[o.difficulty], base = SKILL[o.difficulty].top, at = people(), late = at / L - (laps - 1), own = smoothstep(0.62, 0.72, late), form = clamp(pace, q.form[0], q.form[1]), back = (FINALE[track.def.id] ?? FINALE.other) * (cars[playerIndex].p.cls / TOP_REF) * smoothstep(-0.4, 0.2, late); let sum = 0, m = 0;
     for (let i = 0; i < n; i++) {
       const c = cars[i], j = talent[i]; if (c.info.isPlayer || c.finished) continue; let u = 0;
-      if (j < 4) { const e = c.progress - at - q.slots[j]; sum += clamp(e, -200, 200); m++; u = clamp(-e / q.soft, -1, 1) * q.pull; }
+      if (j < 4) { const e = c.progress - at - q.slots[j] + back; sum += clamp(e, -200, 200); m++; u = clamp(-e / q.soft, -1, 1) * q.pull; }
       // alone in front: no reason to push
       if (order[0] === i) { const gap = c.progress - cars[order[1]].progress; if (gap > q.wait) u = Math.min(u, -(gap - q.wait) / 90); }
       const d = drivers[i], want = clamp(form + q.talent[j] + u * (1 - 0.85 * own), -1, 1); d.effort += (want - d.effort) * 0.012; const e = d.effort;
