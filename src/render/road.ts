@@ -178,7 +178,7 @@ export class Road implements RoadView {
     const T = this.track, L = T.length, st = this.style, hard = st.kind === 'hardlight', LEN = 56;
     // cut the lap into chunks at every change of construction
     const cuts = new Set<number>([0]);
-    for (const z of T.features.zones) if (z.kind === 'gap' || z.kind === 'norail' || z.kind === 'glass') { cuts.add(T.wrap(z.s0)); cuts.add(T.wrap(z.s1)); }
+    for (const z of T.features.zones) if (z.kind === 'gap' || z.kind === 'norail' || z.kind === 'glass' || (hard && z.tag === 'deck')) { cuts.add(T.wrap(z.s0)); cuts.add(T.wrap(z.s1)); }
     const fr = T.makeFrame(); let wasTube = false;
     for (let s = 0; s < L; s += 1) { T.frameAt(s, fr); const tube = fr.curl * fr.width > TAU * 0.985; if (tube !== wasTube && s > 0) cuts.add(s); wasTube = tube; }
     const list = [...cuts].sort((a, b) => a - b).filter((v, i, a) => i === 0 || v - a[i - 1] > 0.6); list.push(L);
@@ -187,7 +187,9 @@ export class Road implements RoadView {
       const a = list[i], b = list[i + 1]; if (b - a < 0.05) continue;
       const mid = T.frameAt((a + b) / 2, T.makeFrame()), fl = mid.flags;
       if (fl & TrackFlag.Gap) continue;
-      const tube = mid.curl * mid.width > TAU * 0.985, norail = !!(fl & TrackFlag.NoRail), clear = hard || !!(fl & TrackFlag.Glass);
+      const tube = mid.curl * mid.width > TAU * 0.985, norail = !!(fl & TrackFlag.NoRail);
+      // hard-light roads may contain solid sections: `custom` zones tagged 'deck'
+      const deck = T.features.zones.some((z) => z.kind === 'custom' && z.tag === 'deck' && T.wrap(mid.s - z.s0) < z.s1 - z.s0), clear = (hard && !deck) || !!(fl & TrackFlag.Glass);
       const n = Math.max(1, Math.round((b - a) / LEN));
       for (let k = 0; k < n; k++) {
         const s0 = a + ((b - a) * k) / n, s1 = a + ((b - a) * (k + 1)) / n;
