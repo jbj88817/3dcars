@@ -24,7 +24,7 @@ export function readKit(root: THREE.Object3D): Kit {
 const _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _p = new THREE.Vector3();
 /** BatchedMesh with its own culling loop: about ten times cheaper than the stock one, which matters with four passes a frame. */
 export class Batch extends THREE.BatchedMesh {
-  count = 0; private sph: Float32Array; private gid: Uint16Array; private near: Uint16Array; private far: Uint16Array; private min: Uint16Array; private sw: Float32Array; private order: Uint32Array; private keys: Uint32Array; private starts: number[] = []; private counts: number[] = []; private spheres: THREE.Sphere[] = []; private tick = 0; private bytes = 4;
+  count = 0; private sph: Float32Array; private gid: Uint16Array; private near: Uint16Array; private far: Uint16Array; private min: Uint16Array; private sw: Float32Array; private order: Uint32Array; private keys: Uint32Array; private starts: number[] = []; private counts: number[] = []; private spheres: THREE.Sphere[] = []; private tick = 0; private live: Uint32Array = new Uint32Array(0); private bytes = 4;
   /** Smallest radius / distance that is drawn in the main view. */
   tiny = 0.0021;
   constructor(n: number, nv: number, ni: number, mat: THREE.Material, private lodScale: number) {
@@ -46,7 +46,7 @@ export class Batch extends THREE.BatchedMesh {
   update(cam: THREE.Vector3, force = false) {
     if (!force && this.tick++ % 5) return; const { sph, keys, order } = this, n = this.count;
     for (let i = 0; i < n; i++) { const o = i * 4, dx = sph[o] - cam.x, dy = sph[o + 1] - cam.y, dz = sph[o + 2] - cam.z, r = sph[o + 3], d = Math.max(Math.sqrt(dx * dx + dy * dy + dz * dz) - r, 0); const w = this.sw[i] * this.lodScale, was = this.gid[i]; this.gid[i] = d < w * (was === this.near[i] ? 1.06 : 1) ? this.near[i] : d < w * (was === this.min[i] ? 3.4 : 3.6) ? this.far[i] : this.min[i]; keys[i] = (Math.min(d >> 2, 4095) << 14) | i; }
-    keys.subarray(0, n).sort(); for (let i = 0; i < n; i++) order[i] = keys[i] & 16383;
+    if (this.live.length !== n) this.live = keys.subarray(0, n); this.live.sort(); for (let i = 0; i < n; i++) order[i] = keys[i] & 16383;
   }
   private cull(cam: THREE.Camera, tiny: number, flat: number) {
     _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _f.setFromProjectionMatrix(_m, cam.coordinateSystem, (cam as THREE.PerspectiveCamera).reversedDepth); _p.setFromMatrixPosition(cam.matrixWorld);

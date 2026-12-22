@@ -11,4 +11,4 @@ export const PLANET_R = rad(37);
 /** Ring plane normal: the plane goes through the planet's centre and is rolled so the rings climb in the west. */
 export const RING_N = (() => { const n = new THREE.Vector3(0, 1, 0).applyAxisAngle(PLANET, rad(15)); return n.normalize(); })();
 /** Dust lit by the star: light per cosine of the angle to it. The sky adds all of it, scenery fades into it with distance. */
-export const HAZE = '#define HAZE(s) (vec3(1.0, 0.36, 0.10) * (0.12 * pow(s, 5.0) + 0.010 * s) + vec3(1.0, 0.56, 0.22) * 0.42 * pow(s, 30.0))\n';
+export const HAZE = '#define HAZE(s) (vec3(1.0, 0.36, 0.10) * (0.125 * pow(s, 8.0) + 0.006 * s) + vec3(1.0, 0.56, 0.22) * 0.42 * pow(s, 30.0))\n';
