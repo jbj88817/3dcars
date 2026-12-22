@@ -27,6 +27,8 @@ export function centreline(def: TrackDef, per = 14): Line3 {
   cache.set(def, out);
   return out;
 }
+/** Lap length as it is written everywhere. One curve and one rounding, so no two screens disagree. */
+export const trackKm = (def: TrackDef) => (centreline(def).length / 1000).toFixed(2) + ' km';
 
 export interface Projection {
   w: number; h: number;

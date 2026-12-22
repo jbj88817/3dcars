@@ -1,14 +1,9 @@
 /** The live circuit map: one for the race HUD, one shared by both players in split screen. */
-import type { RaceState, VehicleState } from '../core/types';
+import type { RaceState } from '../core/types';
+import { driverColours } from './colours';
 import { drawPlan, project, type Projection } from './trackmap';
 
 export interface MapColours { accent: string; hot: string; paper: string; ink: string }
-
-/** The chip has to be told apart on a dark tower and on the map, so very dark paint falls back to the accent or glow. */
-export function chipColor(c: VehicleState): string {
-  const l = c.info.livery, y = (h: string) => { const n = parseInt(h.replace('#', ''), 16); return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11; };
-  return y(l.base) > 70 ? l.base : y(l.accent) > 70 ? l.accent : l.glow;
-}
 
 export class MiniMap {
   private c: HTMLCanvasElement; private x: CanvasRenderingContext2D; private bg = document.createElement('canvas');
@@ -24,9 +19,9 @@ export class MiniMap {
     drawPlan(race.track.def, this.bg.getContext('2d')!, this.proj, col.paper, `rgb(${getComputedStyle(this.host).getPropertyValue('--ink-rgb')} / .82)`, col.accent, w * dpr * 0.0155);
   }
 
-  /** `mine`: cars drawn as arrows, the first one on top. `tint` colours them, default the accent. */
-  draw(race: RaceState, mine: readonly number[], tint?: readonly string[]) {
-    const { x, proj: P, p: a, col } = this, W = this.c.width;
+  /** Everybody in their own colour. `mine`: cars drawn as arrows with a light rim, the first one on top. */
+  draw(race: RaceState, mine: readonly number[]) {
+    const { x, proj: P, p: a, col } = this, W = this.c.width, paint = driverColours(race);
     if (!P) return;
     x.clearRect(0, 0, W, this.c.height);
     x.drawImage(this.bg, 0, 0);
@@ -36,7 +31,7 @@ export class MiniMap {
       const i = race.order[k], c = race.cars[i];
       if (!c || mine.includes(i)) continue;
       P.to(c.pos.x, c.pos.y, c.pos.z, a);
-      x.beginPath(); x.arc(a.x, a.y, R, 0, 7); x.fillStyle = chipColor(c); x.fill();
+      x.beginPath(); x.arc(a.x, a.y, R, 0, 7); x.fillStyle = paint[i]; x.fill();
       x.lineWidth = R * 0.5; x.strokeStyle = col.ink; x.stroke();
     }
     const c = Math.cos(P.yaw), s = Math.sin(P.yaw);
@@ -49,7 +44,7 @@ export class MiniMap {
       if (vx * vx + vy * vy > 4) this.head[k] = Math.atan2(vy, vx);
       x.save(); x.translate(a.x, a.y); x.rotate(this.head[k] ?? 0);
       x.beginPath(); x.moveTo(R * 2.5, 0); x.lineTo(-R * 1.5, R * 1.6); x.lineTo(-R * 0.7, 0); x.lineTo(-R * 1.5, -R * 1.6); x.closePath();
-      x.lineJoin = 'round'; x.lineWidth = R * 1.1; x.strokeStyle = tint ? col.paper : col.ink; x.stroke(); x.fillStyle = tint?.[k] ?? col.accent; x.fill();
+      x.lineJoin = 'round'; x.lineWidth = R * 1.1; x.strokeStyle = col.paper; x.stroke(); x.fillStyle = paint[mine[k]]; x.fill();
       x.restore();
     }
   }

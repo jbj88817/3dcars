@@ -79,7 +79,6 @@ export const medalTimes = (def: TrackDef, d: Difficulty) => def.medals.map((t) =
 /** Track names are set in mixed case everywhere, also when the data shouts. */
 export const trackName = (def: TrackDef | undefined) => (!def ? '' : /[a-z]/.test(def.name) ? def.name : def.name.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase()));
 
-export const km = (m: number) => (m / 1000).toFixed(2) + ' km';
 export const diffPips = (n: number) => `<span class="pipd" role="img" aria-label="Difficulty ${n} of 3">${[1, 2, 3].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
 
 /** Best data for a track at a difficulty. Medals may be stored with or without the difficulty suffix. */

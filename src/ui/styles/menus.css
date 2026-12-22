@@ -279,7 +279,7 @@
 @keyframes row-in { from { opacity: 0; transform: translate(-5rem, calc(var(--y) * var(--rh))); } }
 .rr .num { font-size: 2.6rem; line-height: 1; }
 .rr-p { text-align: center; font-size: 3rem !important; }
-.rr > i { width: .6rem; height: 2.6rem; }
+.rr > i { width: .6rem; height: 2.6rem; } .rr.me > i, .pd-list .me > i { box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / .7); }
 .rr .fast { color: var(--accent); }
 .rr.me { color: var(--ink); background: var(--paper); right: -2.2rem; padding-right: 5.2rem; clip-path: polygon(0 0, 100% 0, calc(100% - 1.21rem) 100%, 0 100%); z-index: 1; }
 .rr.me .rr-n { font: 400 2.1rem/1 var(--display); }

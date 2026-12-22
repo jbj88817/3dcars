@@ -2,9 +2,9 @@
 import type { TrackDef } from '../../core/types';
 import { Num, Txt, clamp, fmtTime, kick, ordinal, tpl } from '../dom';
 import { medalName, medalSVG } from '../icons';
-import { centreline, emblem, mapSVG } from '../trackmap';
+import { emblem, mapSVG, trackKm } from '../trackmap';
 import { themeOf } from '../theme';
-import { DIFF, MODE_NAME, diffPips, foot, km, medalTimes, record, trackName, type Ctx, type View } from '../view';
+import { DIFF, MODE_NAME, diffPips, foot, medalTimes, record, trackName, type Ctx, type View } from '../view';
 
 export const posterVars = (t: TrackDef) => { const c = themeOf(t); return `--p:${c.accent};--pi:${c.ink};--pp:${c.paper};--on:${c.onAccent};--ps:${c.second}`; };
 
@@ -25,7 +25,7 @@ ${foot([['ok', 'Start race', 'ok'], ['leftright', 'Circuit'], ['back', 'Back', '
   const facts = (t: TrackDef) => {
     const d = app.setup.difficulty, rec = record(app, t.id, d), trial = app.setup.mode === 'trial';
     const next = rec.medal < 4 ? medalTimes(t, d)[4 - (rec.medal + 1)] : null;
-    const rows: [string, string][] = [['Length', `<b class="num">${km(centreline(t).length)}</b>`], ['Laps', `<b class="num">${app.setup.laps ?? t.laps}</b>`], ['Best lap', `<b class="num">${fmtTime(rec.lap)}</b>`], ['Best race', `<b class="num">${fmtTime(rec.total)}</b>`]];
+    const rows: [string, string][] = [['Length', `<b class="num">${trackKm(t)}</b>`], ['Laps', `<b class="num">${app.setup.laps ?? t.laps}</b>`], ['Best lap', `<b class="num">${fmtTime(rec.lap)}</b>`], ['Best race', `<b class="num">${fmtTime(rec.total)}</b>`]];
     const foot = trial
       ? `<div class="po-md">${medalSVG(rec.medal)}<p>${rec.medal ? medalName(rec.medal) + ' medal' : 'No medal yet'}${next ? `<br><span>${medalName(rec.medal + 1)} at <b class="num">${fmtTime(next)}</b></span>` : ''}</p></div>`
       : `<div class="po-md">${rec.rank ? `<b class="po-rk num">${rec.rank}<sup>${ordinal(rec.rank)}</sup></b><p>Best finish<br><span>${DIFF[d].name} class</span></p>` : `<p>Not raced yet<br><span>${DIFF[d].name} class</span></p>`}</div>`;

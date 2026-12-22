@@ -3,7 +3,8 @@ import type { RaceState } from '../core/types';
 import { Num, esc, tpl } from './dom';
 import { ARROWS, glyphSet, keycaps } from './device';
 import { Hud } from './hud';
-import { MiniMap, chipColor } from './minimap';
+import { driverColours } from './colours';
+import { MiniMap } from './minimap';
 import { contrast, parseHex } from './theme';
 import type { Ctx, View } from './view';
 
@@ -24,7 +25,7 @@ export function splitView(cx: Ctx): View {
   el.prepend(huds[0].el, huds[1].el);
   const map = new MiniMap(r.plan), cut = document.createElement('i');
   cut.className = 'sp-cut'; cx.root.prepend(cut);
-  let race: RaceState | null = null, stamps: Float32Array[] = [], at = [0, 0], sized = false, clock = 0, tint: string[] = [], ranks: number[] = [], cells: HTMLElement[] = [], help = false, side = true;
+  let race: RaceState | null = null, stamps: Float32Array[] = [], at = [0, 0], sized = false, clock = 0, ranks: number[] = [], cells: HTMLElement[] = [], help = false, side = true;
   const fade = new Num(r.map, 'opacity', 0.05);
   addEventListener('resize', () => { sized = false; });
   const layout = () => {
@@ -35,10 +36,10 @@ export function splitView(cx: Ctx): View {
     race = rc; at = [-1, -1]; clock = 0; sized = false; help = false;
     const n = Math.ceil((rc.track.length * (rc.laps + 1)) / STEP) + 8;
     stamps = [new Float32Array(n).fill(-1), new Float32Array(n).fill(-1)];
-    tint = [chipColor(rc.cars[0]), chipColor(rc.cars[1])];
+    const paint = driverColours(rc);
     // The whole field in one line, leader on the left: a colour per car, a number for the two that matter.
     ranks = rc.cars.map(() => 0); r.order.style.setProperty('--n', String(rc.cars.length));
-    cells = rc.cars.map((c, i) => { const e = document.createElement('i'); e.style.background = chipColor(c); if (i < 2) { e.className = 'me num'; e.textContent = String(i + 1); e.style.color = contrast(parseHex(chipColor(c)), [12, 14, 17]) > 4.5 ? 'var(--ink)' : 'var(--paper)'; } return e; });
+    cells = rc.cars.map((_, i) => { const e = document.createElement('i'); e.style.background = paint[i]; if (i < 2) { e.className = 'me num'; e.textContent = String(i + 1); e.style.color = contrast(parseHex(paint[i]), [12, 14, 17]) > 4.5 ? 'var(--ink)' : 'var(--paper)'; } return e; });
     r.order.replaceChildren(...cells);
   };
   /** Seconds between the two, read at the last timing point the one behind has passed. */
@@ -78,7 +79,7 @@ export function splitView(cx: Ctx): View {
       gap(rc, dt);
       for (let i = 0; i < cells.length; i++) { const k = rc.cars[i].rank; if (k !== ranks[i]) { ranks[i] = k; cells[i].style.transform = `translateX(${(k - 1) * 100}%)`; } }
       fade.set(rc.cars[0].finished && rc.cars[1].finished ? 0 : 1);
-      map.draw(rc, [0, 1], tint);
+      map.draw(rc, [0, 1]);
     },
   };
 }

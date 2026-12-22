@@ -3,11 +3,13 @@ import type { AppApi, BoostKind, GameEvents, ItemId, RaceState, ThreatKind, Vehi
 import { Flag, Num, Txt, clamp, esc, fmtClock, fmtDelta, fmtTime, kick, ordinal, tpl } from './dom';
 import { glyph } from './device';
 import { CHEV, ITEMS, ITEM_IDS, PHOTON, UTURN, itemDisc, itemMark, medalName, medalSVG } from './icons';
-import { MiniMap, chipColor } from './minimap';
+import { driverColours } from './colours';
+import { MiniMap } from './minimap';
 import { store } from './store';
 import { THREAT_LEAD, THREAT_TEXT, ThreatWatch } from './threat';
 import { touchInput } from './touch';
-import { DIFF, MODE_NAME, km, medalTimes, trackName } from './view';
+import { trackKm } from './trackmap';
+import { DIFF, MODE_NAME, medalTimes, trackName } from './view';
 
 const SPLITS = 48;
 const GAP_STEP = 25; // metres between timing points
@@ -53,7 +55,7 @@ export class Hud {
     const { el, r } = tpl(`<section class="${this.half ? 'hud half' : 'scr hud'}" data-seat="${seat}" aria-label="Race">
 <i class="scrim s-tl"></i><i class="scrim s-tr"></i><i class="scrim s-bl"></i><i class="scrim s-br"></i>
 ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div>' : ''}<div class="h-time"><div class="h-lap"><span class="lab">Lap</span><span class="num big"><b data-r="lap">1</b><i data-r="laps"></i></span></div>
-<div class="h-clocks"><span class="lab">Race</span><span class="num" data-r="clock"></span><span class="lab">This lap</span><span class="num" data-r="lapClock"></span><span class="num h-delta" data-r="delta"></span></div></div>
+<div class="h-clocks" data-r="clocks"><span class="lab">Race</span><span class="num" data-r="clock"></span><span class="lab">This lap</span><span class="num" data-r="lapClock"></span><span class="num h-delta" data-r="delta"></span></div></div>
 <div class="tower" data-r="tower"><div class="tw-n num" data-r="towerN"></div><div class="tw-rows" data-r="towerR"></div></div>
 <div class="targets" data-r="targets"></div>
 <div class="h-pos"><div class="pos-c"><span class="pos-n" data-r="pos"></span></div><span class="pos-s" data-r="suf"></span><span class="pos-g" data-r="rival"></span><span class="pos-p" data-r="passed"></span></div>
@@ -89,7 +91,7 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     this.threatWave = new Num(r.thWave, 'transform', 0.1, (v) => `translateY(${v}rem)`);
     for (const k of ['drift', 'slipBox', 'threat', 'item', 'photBox', 'tower', 'targets', 'fps', 'lights']) this.fShow[k] = new Flag(r[k], 'on');
     this.fRoll = new Flag(r.item, 'roll'); this.fHave = new Flag(r.item, 'have'); this.fStatus = new Flag(r.item, 'status');
-    this.fEmp = new Flag(el, 'emp'); this.fDone = new Flag(el, 'done'); this.fNeg = new Flag(r.delta, 'neg'); this.fPos = new Flag(r.delta, 'pos');
+    this.fFirst = new Flag(r.clocks, 'first'); this.fEmp = new Flag(el, 'emp'); this.fDone = new Flag(el, 'done'); this.fNeg = new Flag(r.delta, 'neg'); this.fPos = new Flag(r.delta, 'pos');
     this.map = new MiniMap(r.map);
     this.dialC = el.querySelector('.h-speed canvas')!; this.dialX = this.dialC.getContext('2d')!;
     this.pips = [...el.querySelectorAll<HTMLElement>('.pips i')];
@@ -107,7 +109,7 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     addEventListener('resize', () => { this.sized = false; });
   }
   private fps: Txt; private pips: HTMLElement[];
-  private fRoll: Flag; private fHave: Flag; private fStatus: Flag; private fEmp: Flag; private fDone: Flag; private fNeg: Flag; private fPos: Flag;
+  private fRoll: Flag; private fHave: Flag; private fStatus: Flag; private fEmp: Flag; private fFirst: Flag; private fDone: Flag; private fNeg: Flag; private fPos: Flag;
   private sized = false;
 
   /** Called when the race screen appears, and again whenever app.race changed identity. */
@@ -120,7 +122,7 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     this.col = { accent: g('--accent') || '#fff', hot: g('--hot') || '#fff', paper: g('--paper') || '#fff', ink: g('--ink') || '#000' };
     const n = race.cars.length, bus = this.app.bus, me = this.me = this.half ? this.seat : race.playerIndex;
     this.mine = [me]; this.solo = race.mode === 'trial' || n < 2;
-    if (this.half) { const c = race.cars[me]; this.r.who.textContent = c?.info.name ?? ''; if (c) this.r.whoC.style.background = chipColor(c); }
+    if (this.half) { const c = race.cars[me]; this.r.who.textContent = c?.info.name ?? ''; if (c) this.r.whoC.style.background = driverColours(race)[me]; }
     this.lapStart = 0; this.lapN = 0; this.splitI = -1; this.cur.fill(0); this.lastPos = 0; this.lastItem = ''; this.lastLap = -1; this.lastPhot = -1; this.lastSpd = -1; this.dialKey = -1;
     this.wrong = false; this.respawning = false; this.msg = null; this.queue = []; this.hint = null; this.throttleT = 0; this.medalNext = -1;
     this.r.lane.replaceChildren(); this.r.feed.replaceChildren(); this.r.fin.replaceChildren(); this.r.fin.classList.remove('on'); this.r.hint.classList.remove('on'); this.r.call.replaceChildren(); this.r.passed.replaceChildren();
@@ -169,7 +171,7 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     const d = race.track.def, i = this.app.tracks.findIndex((t) => t.id === d.id);
     this.r.inEv.textContent = `${race.mode === 'gp' ? `Grand Prix, round ${i + 1} of ${this.app.tracks.length}` : MODE_NAME[race.mode]}, ${DIFF[race.difficulty].name} class`;
     this.r.inName.textContent = trackName(d);
-    this.r.inSub.innerHTML = `<span>${esc(d.subtitle)}</span><span><b class="num">${race.laps}</b> ${race.laps === 1 ? 'lap' : 'laps'}</span><span><b class="num">${km(race.track.length)}</b></span>`;
+    this.r.inSub.innerHTML = `<span>${esc(d.subtitle)}</span><span><b class="num">${race.laps}</b> ${race.laps === 1 ? 'lap' : 'laps'}</span><span><b class="num">${trackKm(d)}</b></span>`;
   }
 
   // ───────── tower ─────────
@@ -188,7 +190,7 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     if (!this.half) race.cars.forEach((c, i) => {
       const num = document.createElement('span'); num.textContent = String(i + 1); this.r.towerN.append(num);
       const { el, r } = tpl(`<div class="tw-row${c.info.isPlayer ? ' me' : ''}"><i data-r="chip"></i><b data-r="code"></b><span class="num" data-r="gap"></span></div>`);
-      r.chip.style.background = chipColor(c);
+      r.chip.style.background = driverColours(race)[i];
       this.r.towerR.append(el);
       const row: Row = { el, chip: r.chip, code: new Txt(r.code, c.info.code), gap: new Txt(r.gap), car: i, rank: 0 };
       this.rows.push(row);
@@ -370,11 +372,11 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     else if (slot === (this.half ? 3 : 0)) {
       if (v.lapTimes.length !== this.lapN) { this.lapN = v.lapTimes.length; this.lapStart = 0; for (const l of v.lapTimes) this.lapStart += l; this.splitI = -1; this.cur.fill(0); }
       const lt = v.finished ? v.lapTimes[v.lapTimes.length - 1] ?? 0 : Math.max(0, race.time - this.lapStart);
-      this.lapClock.set(fmtClock(lt));
+      if (v.lap > 1) this.lapClock.set(fmtClock(lt));
       if (!v.finished && v.lap >= 1) this.updateDelta(v, race, lt);
     }
     const lap = clamp(v.lap, 1, race.laps);
-    if (lap !== this.lastLap) { if (this.lastLap > 0) kick(this.r.lap, 'tick'); this.lastLap = lap; this.lap.set(String(lap)); }
+    if (lap !== this.lastLap) { if (this.lastLap > 0) kick(this.r.lap, 'tick'); this.lastLap = lap; this.lap.set(String(lap)); this.fFirst.set(lap < 2); if (lap > 1) this.lapClock.set(fmtClock(0)); } // on lap one both clocks would say the same
 
     // speed
     const k = s.units === 'mph' ? 2.23694 : 3.6, sp = Math.max(0, Math.round(Math.abs(v.speed) * k));
