@@ -289,15 +289,17 @@ export class Engine implements RenderEngine {
   }
 
   /**
-   * three shares one depth material between all shadow casters. Its program depends on the kind of mesh, so mixing plain, skinned,
-   * instanced and batched casters rebuilds the program key on every switch (~30 KB of garbage per frame). One material per kind avoids it.
+   * three shares one depth material between all shadow casters. Its program depends on the kind of mesh, instance colours, sidedness and
+   * colour map of whatever is drawn, so a mixed scene rebuilds the program key on every switch (~30 KB of garbage per frame) and links new
+   * combinations mid-race. One material per combination makes the set of programs a property of the scene, which warmup can build.
    */
   private splitDepth(root: THREE.Object3D) {
     root.traverse((o) => {
-      const m = o as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; isBatchedMesh?: boolean }; if (!m.isMesh || !m.castShadow || m.customDepthMaterial || Array.isArray(m.material)) return;
-      const kind = m.isSkinnedMesh ? 'skinned' : m.isBatchedMesh ? 'batched' : m.isInstancedMesh ? 'instanced' : ''; if (!kind) return;
+      const m = o as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; isBatchedMesh?: boolean; instanceColor?: unknown; _colorsTexture?: unknown }; if (!m.isMesh || !m.castShadow || m.customDepthMaterial || Array.isArray(m.material)) return;
       const x = m.material as THREE.MeshStandardMaterial; if (x.alphaTest > 0 || x.alphaToCoverage || x.displacementMap || x.clippingPlanes) return; // three clones a depth material for these
-      m.customDepthMaterial = this.depthMats[kind] ??= new THREE.MeshDepthMaterial();
+      const kind = m.isSkinnedMesh ? 'skinned' : m.isBatchedMesh ? 'batched' : m.isInstancedMesh ? 'instanced' : 'plain';
+      const key = `${kind}|${x.shadowSide ?? x.side}|${m.instanceColor || m._colorsTexture ? 'c' : ''}|${x.map ? 'm' : ''}|${m.geometry.morphAttributes.position ? 'p' : ''}|${m.geometry.attributes.normal ? 'n' : ''}`;
+      m.customDepthMaterial = this.depthMats[key] ??= new THREE.MeshDepthMaterial({ name: `depth ${key}` });
     });
   }
   private depthMats: Record<string, THREE.MeshDepthMaterial> = {};
@@ -333,30 +335,32 @@ export class Engine implements RenderEngine {
   }
   private _hidden: THREE.Object3D[] = [];
 
+  /**
+   * Links every program and draws everything once, hidden objects included. The app keeps running while the driver compiles and its
+   * updates hide pooled effects again, so visibility is only forced inside the two synchronous parts, never across the `await`.
+   */
   async warmup(camera: THREE.Camera): Promise<void> {
-    const r = this.renderer, cam = camera as THREE.PerspectiveCamera;
-    this.warmers.forEach((f) => f(true)); this.splitDepth(this.scene);
-    this.snapLook();
-    r.setRenderTarget(this.rtMain);
-    const all: THREE.Object3D[] = [];
-    this.scene.traverse((o) => { if (!o.visible && !o.userData.agKeepHidden) { all.push(o); o.visible = true; } });
-    this.setHooks(true);
-    try { await r.compileAsync(this.scene, cam); } catch (e) { console.warn('render: warmup compile', e); }
-    r.setRenderTarget(null);
+    const r = this.renderer, cam = camera as THREE.PerspectiveCamera, hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = [];
+    const reveal = (on: boolean) => {
+      if (on) {
+        for (const root of [this.scene, this.distort]) root.traverse((o) => { if (!o.visible && !o.userData.agKeepHidden) { hidden.push(o); o.visible = true; } if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
+      } else { for (const o of hidden) o.visible = false; for (const o of culled) o.frustumCulled = true; hidden.length = culled.length = 0; }
+      this.warmers.forEach((f) => f(on)); this.setHooks(on);
+    };
+    this.splitDepth(this.scene); this.snapLook();
+    reveal(true); r.setRenderTarget(this.rtMain);
+    const jobs = [r.compileAsync(this.scene, cam)]; r.setRenderTarget(this.rtDistort); jobs.push(r.compileAsync(this.distort, cam));
+    r.setRenderTarget(null); reveal(false);
+    try { await Promise.all(jobs); } catch (e) { console.warn('render: warmup compile', e); }
     // draw everything once: uploads buffers and textures, and makes the driver build its pipelines
-    const culled: THREE.Object3D[] = [];
-    this.scene.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
     const fx: FrameFx = { speedFx: 1, boost: 1, flash: 0, flashColor: '#ffffff', fade: 0, glitch: 0.5, focus: null, dof: { enabled: true, focusDistance: 8, aperture: 0.5 }, motionBlur: 1, exposureBias: 0, filter: null };
-    this.distortActive = true;
     const hist = this.dynamicScale; this.dynamicScale = false;
-    for (let i = 0; i < 2; i++) { this.updateReflections(cam.position); this.render(cam, fx, 1 / 60, 0.1 * i); }
+    this.splitDepth(this.scene); reveal(true); this.distortActive = true;
+    for (let i = 0; i < 2; i++) { this.snapLook(); this.updateReflections(cam.position); this.render(cam, fx, 1 / 60, 0.1 * i); }
     // programs nothing drew in these two frames (fade variants, rare effects) are resolved here, or their first use blocks a frame mid-race
     for (const p of (r.info.programs ?? []) as unknown as { getUniforms(): unknown }[]) p.getUniforms();
     this.gl.finish();
-    this.dynamicScale = hist; this.distortActive = false;
-    for (const o of culled) o.frustumCulled = true;
-    for (const o of all) o.visible = false;
-    this.warmers.forEach((f) => f(false));
+    reveal(false); this.distortActive = false; this.dynamicScale = hist;
     this.histValid = false; this.gpuAvg = 0; this.probe?.invalidate();
   }
 
