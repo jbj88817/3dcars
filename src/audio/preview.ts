@@ -70,7 +70,7 @@ const FULL: [number, (m: Mock) => void][] = [
   [38, (m) => { m.p.slipstream = 0.3; }], [38.5, (m) => { m.p.slipstream = 0.6; }], [39, (m) => { m.p.slipstream = 1; }], [39.5, (m) => { m.p.slipstream = 0; m.boost('slip', 1.2); }],
   [41, (m) => { m.p.shieldTime = 4; bus.emit('itemUse', { car: 0, item: 'aegis' }); }], [43, (m) => { m.p.shieldTime = 0; bus.emit('hit', { car: 0, by: 1, item: 'missile', blocked: true, pos: m.p.pos.clone() }); }],
   [45, ev('itemUse', { car: 0, item: 'emp' })], [47.5, (m) => { m.p.empTime = 1.6; bus.emit('hit', { car: 0, by: 1, item: 'emp', blocked: false, pos: m.p.pos.clone() }); }],
-  [51, (m) => { m.p.lap = 3; bus.emit('lap', { car: 0, lap: 2, time: 80, best: true }); bus.emit('finalLap', { car: 0 }); audio.setIntensity(0.9); }],
+  [20, (m) => { m.p.lap = 2; }], [51, (m) => { m.p.lap = 3; bus.emit('lap', { car: 0, lap: 2, time: 80, best: true }); bus.emit('finalLap', { car: 0 }); audio.setIntensity(0.9); }],
   [55, (m) => m.boost('pad', 1)], [57, (m) => m.boost('surge', 1.6)], [60, (m) => { m.p.cometTime = 2.5; bus.emit('itemUse', { car: 0, item: 'comet' }); }],
   [66, (m) => { m.race.phase = 'finished'; m.p.finished = true; bus.emit('finish', { car: 0, rank: 1, time: 240 }); }],
 ];

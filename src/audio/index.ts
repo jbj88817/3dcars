@@ -154,6 +154,7 @@ class Engine implements AudioEngine {
     // charge tone sits on the root of the key, somewhere between E3 and D#4
     this.cars.update(dt, race, sh.listener, 164.81 * semis(((this.mus.meta.root + 8) % 12) + (this.mus.lifted ? 1 : 0)), id.startsWith('shinkai'));
     this.mix.tunnel(this.cars.tunnel);
+    if (race.laps > 1 && p.lap === race.laps - 1 && race.time > 8) this.mus.prepareLift();
     if (this.lapPending) { sh.play(this.lapPending === 2 ? 'lapbest' : 'lap', { prio: 3 }); this.lapPending = 0; this.mix.duck(0.7, 0.2, 0.6); }
 
     // incoming missile: beeps close up, then a solid tone

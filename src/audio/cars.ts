@@ -38,7 +38,7 @@ class Gearbox {
       if (!c.grounded) { target += 0.13; load *= 0.55; tau = 0.14; }
       if (c.stunTime > 0) { target = 0.22 + 0.06 * Math.sin(this.wob * 31); load = 0.1; tau = 0.2; }
       if (c.empTime > 0) { target *= 0.62 + 0.1 * Math.sin(this.wob * 47); load *= 0.3; tau = 0.09; }
-      target += 0.05 * c.boostVis;
+      target += 0.05 * c.boostVis + 0.1 * clamp01((v - 1.3) / 0.7);
       // the road is never flat and the wheel never still: a cruising engine breathes with both
       const work = Math.sin(this.wob * 0.83) * 0.5 + Math.sin(this.wob * 0.37 + 1.3) * 0.5;
       target += 0.022 * work - 0.03 * Math.abs(c.steerVis); load *= 0.86 + 0.14 * work - 0.12 * Math.abs(c.steerVis);
@@ -94,7 +94,7 @@ export class Cars {
 
     this.scrape = Math.max(0, this.scrape - dt * 5.5);
     const f = this.foley.p, slide = p.grounded && p.respawnTime <= 0 ? clamp01(Math.abs(p.slip) / 16) : 0;
-    f.speed.value = v; f.ground.value = p.grounded ? 1 : 0; f.wet.value = this.wet; f.slip.value = p.drift ? 0.3 + 0.6 * slide : slide > 0.22 ? slide * 0.7 : 0;
+    f.speed.value = v < 1 ? v : 1.4 - 0.4 * Math.exp((1 - v) * 1.5); f.ground.value = p.grounded ? 1 : 0; f.wet.value = this.wet; f.slip.value = p.drift ? 0.3 + 0.6 * slide : slide > 0.22 ? slide * 0.7 : 0;
     f.charge.value = p.driftCharge; f.drift.value = p.drift && p.grounded ? 1 : 0; f.note.value = noteHz; f.grav.value = p.gravLock; f.scrape.value = clamp01(this.scrape);
     f.stream.value = p.slipstream; f.boost.value = p.boostVis; f.emp.value = p.empTime > 0 ? 1 : 0; f.gain.value = 0.27 * (p.finished ? 0.7 : 1);
 

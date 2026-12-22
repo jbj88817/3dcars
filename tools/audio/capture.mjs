@@ -7,6 +7,7 @@ const url = process.env.AG_URL ?? 'http://127.0.0.1:5331/src/audio/preview.html'
 const browser = await chromium.launch({ channel: process.env.AG_CHANNEL ?? 'chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output', '--use-angle=metal', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] });
 const page = await browser.newPage(); const errs = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.text()); }); page.on('pageerror', (e) => errs.push(String(e)));
+await page.routeWebSocket(/./, () => {}); // no hot reload in the middle of a take
 await page.goto(url); await page.waitForFunction(() => window.__desk);
 const info = await page.evaluate(async () => { const t = performance.now(); await window.__desk.audio.unlock(); return { unlock: Math.round(performance.now() - t), offset: window.__desk.audio.debug.shots.offset, sr: window.__desk.audio.debug.ctx.sampleRate }; });
 console.log('unlock', info.unlock, 'ms, codec offset', (info.offset * 1000).toFixed(3), 'ms, rate', info.sr);
