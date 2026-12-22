@@ -404,15 +404,23 @@ void main() {
 
 /** Hologram look for ghost cars and projections. */
 export const HOLO_VERT = /* glsl */`
+#include <skinning_pars_vertex>
 varying vec3 vN; varying vec3 vW; varying float vY;
-void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vY = position.y; gl_Position = projectionMatrix * viewMatrix * w; }
+void main() {
+  #include <skinbase_vertex>
+  #include <beginnormal_vertex>
+  #include <skinnormal_vertex>
+  #include <begin_vertex>
+  #include <skinning_vertex>
+  vec4 w = modelMatrix * vec4(transformed, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * objectNormal); vY = transformed.y; gl_Position = projectionMatrix * viewMatrix * w;
+}
 `;
 export const HOLO_FRAG = /* glsl */`
 #include <ag_common>
 uniform vec3 uColor; uniform float uAmount; varying vec3 vN; varying vec3 vW; varying float vY;
 void main() {
   vec3 V = normalize(cameraPosition - vW); float d = length(cameraPosition - vW), fr = pow(1.0 - abs(dot(normalize(vN), V)), 2.2), scan = 0.65 + 0.35 * sin(vY * 95.0 - agTime.x * 9.0), roll = pow(fract(vY * 0.5 - agTime.x * 0.6), 12.0);
-  float flick = 0.9 + 0.1 * sin(agTime.x * 47.0) * sin(agTime.x * 31.0); vec3 c = uColor * (0.05 + fr * 1.5 + roll * 0.7) * mix(1.0, scan, smoothstep(40.0, 5.0, d)) * flick * uAmount * smoothstep(1.5, 6.0, d);
-  gl_FragColor = vec4(agApplyFogAdd(c, vW), clamp(agLuma(c), 0.0, 0.5));
+  float flick = 0.9 + 0.1 * sin(agTime.x * 47.0) * sin(agTime.x * 31.0); vec3 c = uColor * (0.10 + fr * 1.7 + roll * 0.6) * mix(1.0, scan, smoothstep(40.0, 5.0, d)) * flick * uAmount * smoothstep(1.5, 6.0, d);
+  gl_FragColor = vec4(agApplyFogAdd(c, vW), 0.35);
 }
 `;

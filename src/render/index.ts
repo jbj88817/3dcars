@@ -10,5 +10,5 @@ export function createVfx(engine: RenderEngine): VfxSystem { return new Vfx(engi
 export { Engine } from './engine';
 export { FILTERS } from './glsl/grade';
 export { DEFAULT_LOOK } from './look';
-export { createHologramMaterial, TIER as DRIFT_TIER_COLORS } from './vfx';
+export { createHologramMaterial, makeHologram, TIER as DRIFT_TIER_COLORS } from './vfx';
 export { PREMULT } from './vfx/pools';

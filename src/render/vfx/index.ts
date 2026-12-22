@@ -332,3 +332,20 @@ const _one = new THREE.Vector3(1, 1, 1), _big = new THREE.Vector3(1.25, 1.25, 1.
 export function createHologramMaterial(color: THREE.ColorRepresentation = '#8fd0ff', amount = 1): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({ ...PREMULT, side: THREE.FrontSide, vertexShader: G.HOLO_VERT, fragmentShader: G.HOLO_FRAG, uniforms: { uColor: { value: new THREE.Color(color) }, uAmount: { value: amount } } });
 }
+
+/**
+ * Turns a whole car into a hologram (ghost car). A depth-only copy of every mesh is drawn first, so exactly one layer of light
+ * shows however complex the model is, and motion blur knows where the car is. Also pass the object to `engine.setMovers`, or it
+ * is blurred like the road behind it. Returns the materials to dispose.
+ */
+export function makeHologram(root: THREE.Object3D, color: THREE.ColorRepresentation = '#8fd0ff', amount = 1): THREE.Material[] {
+  const holo = createHologramMaterial(color, amount), depth = new THREE.ShaderMaterial({ name: 'hologram-depth', transparent: true, colorWrite: false, depthWrite: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2, vertexShader: G.HOLO_VERT, fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }' }) /* same vertex shader: equal depths */, list: THREE.Mesh[] = [];
+  root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) list.push(m); });
+  for (const m of list) {
+    const mat = Array.isArray(m.material) ? m.material[0] : m.material; m.castShadow = m.receiveShadow = false;
+    if (mat.blending !== THREE.NormalBlending && mat.transparent) { m.layers.mask = 0; continue; } // flames and light pools: a ghost has none (hidden by layer, cars toggle `visible`)
+    const pre = m.clone(false) as THREE.Mesh; pre.material = depth; pre.renderOrder = 4; pre.name = `${m.name}-depth`; m.parent!.add(pre);
+    m.material = holo; m.renderOrder = 5;
+  }
+  return [holo, depth];
+}

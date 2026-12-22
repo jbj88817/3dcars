@@ -81,6 +81,9 @@ Use `PREMULT` from `src/render`: `new ShaderMaterial({ ...PREMULT, ... })` and w
 - Transparent things are not in SSR, AO or shadows, and are blurred like the background behind them.
 - Avoid large overlapping layers. Prefer alpha-tested opaque for foliage and fences.
 
+**Ghost cars:** `makeHologram(visual.group, color)` from `src/render` converts a whole car. Add the object to the `setMovers` list too, or motion
+blur smears it. Anything else that keeps pace with the camera needs the same: only the 8 movers have their own motion vectors.
+
 ## Sky
 
 Pass one object to `engine.setSky` (the app does it with your `TrackEnvironment.sky`). It is drawn last, centred on the camera and forced to the far
