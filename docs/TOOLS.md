@@ -46,10 +46,18 @@ node tools/shot.mjs --track proving --s 900 --params "car=aurelle&livery=x&plain
 ## Races without graphics: `npm run sim`
 AI races on every registered track with lap times, spread, overtakes, wall hits, falls, stuck cars, items; then novice / average / no-drift / expert
 time trials with medal suggestions. Exit code 1 if a check fails. `-- --track <id> --races 8 --class pro`, `-- --study`, `-- --feel --png`.
+- `-- --human [--races 25]`: a person at the keyboard (`src/sim/human.ts`: beginner, decent, expert) against the field, per circuit: winning margin, rivals near, last-lap lead
+  changes, place, gaps from 1st to 8th. Fails when a target is missed. How rivals pace themselves is in `DIRECTOR` and `FINALE` in `src/sim/race.ts`.
+- `-- --rules`: launch by throttle timing, cost of a hit, full throttle without steering, what drifting is worth, corners where tier 3 is reached; per circuit and class.
+- Medals: bronze a first evening, silver somebody who plays racing games, gold halfway to the scripted expert, author the expert. After a change to a circuit or the handling, set the
+  suggested `medals` in the layouts and raise `TIMES` in `src/app/save.ts`, which drops old best times and ghosts.
+
+## The real game, driven like a person: `node tools/drive.mjs --track boreal --shots`
+The same driver at the real keyboard of the real page, in real time (a race takes four minutes). Prints the same measures as `--human`, pictures go to `shots/drive`.
 
 ## Is the car in the picture? `node tools/camera.mjs`
 Races one lap with every car, without a browser, and prints where the player's car sits on screen per kind of road (loop, tube, hairpin, landing …) and how
-often it is cropped. `--track <id>`, `--cam far`, `--diff apex`, `--verbose` (worst moments). Run it when a layout has tight loops, tubes or crests.
+often it is cropped or leaves the middle half of the width (a drift must not slide it under the speedometer). `--track <id>`, `--cam far`, `--diff apex`, `--verbose` (worst moments). Run it when a layout has tight loops, tubes or crests.
 
 ## Garbage per frame: `node tools/alloc.mjs`
 Runs the real game with AI at the wheel and prints KB per frame by file and function, collected objects included. `--track`, `--frames 600`, `--warm 60`
@@ -59,7 +67,8 @@ Runs the real game with AI at the wheel and prints KB per frame by file and func
 - `node tools/e2e.mjs [--shots] [--mode single|trial|gp]` goes title → menu → garage → circuit → race → pause → photo → finish → results → menu with real key
   presses. A small bot drives by keyboard for 25 s; the last 260 m of the race are reached by moving the car, not by driving all laps.
 - `node tools/e2e-devices.mjs [--shots] [--only touch]` covers gamepad (dead zone, rumble, unplugging), touch, blur, quality switching, settings after a reload,
-  photo capture, a full time trial and its ghost, a broken save and missing WebGL. Pictures land in `shots/e2e` and `shots/devices`.
+  photo capture, key remapping, the countdown after a pause, a full time trial and its ghost, a whole championship with the same eight names from grid to podium, old and broken
+  saves and missing WebGL. Pictures land in `shots/e2e` and `shots/devices`.
 
 ## Contracts worth knowing
 - `VehicleState.quat` already contains road surface, ramp slope, air attitude, trick spins and hit spins. `roll`, `pitch`, `heave` are only the body on its

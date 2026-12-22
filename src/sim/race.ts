@@ -209,29 +209,32 @@ export function createRace(o: RaceOptions): Race {
   }
 
   // ── laps, pads, pickups ──
+  /** Over the line. Its own function: the closures in here would cost every car a heap context in every step. */
+  function newLap(c: Car, lapNow: number) {
+    const i = c.info.id;
+    const over = c.progress - (lapNow - 1) * L, tCross = race.time - (c.V > 1 ? over / c.V : 0);
+    if (c.maxLap > 0) {
+      const lt = tCross - c.lapStart, best = c.lapTimes.every((q) => lt < q);
+      c.lapTimes.push(lt);
+      if (c.info.isPlayer) bestLap = Math.min(bestLap, lt);
+      bus.emit('lap', { car: i, lap: c.maxLap, time: lt, best });
+      c.lapStart = tCross;
+    } else c.lapStart = 0;                       // the clock starts at GO
+    c.maxLap = lapNow; c.lap = Math.min(laps, lapNow);
+    if (lapNow === laps && laps > 1) bus.emit('finalLap', { car: i });
+    if (lapNow > laps && o.mode !== 'attract') {
+      c.finished = true; c.finishTime = tCross; c.lap = laps;
+      c.rank = 1 + cars.filter((q) => q !== c && q.finished && q.finishTime < tCross).length;
+      bus.emit('finish', { car: i, rank: c.rank, time: tCross });
+      if (i === playerIndex) race.phase = 'finished';
+    }
+  }
   function afterMove(c: Car, dt: number) {
     const i = c.info.id;
     if (!world.live) return;
     // laps
     const lapNow = Math.floor(c.progress / L) + 1;
-    if (lapNow > c.maxLap && !c.finished) {
-      const over = c.progress - (lapNow - 1) * L, tCross = race.time - (c.V > 1 ? over / c.V : 0);
-      if (c.maxLap > 0) {
-        const lt = tCross - c.lapStart, best = c.lapTimes.every((q) => lt < q);
-        c.lapTimes.push(lt);
-        if (c.info.isPlayer) bestLap = Math.min(bestLap, lt);
-        bus.emit('lap', { car: i, lap: c.maxLap, time: lt, best });
-        c.lapStart = tCross;
-      } else c.lapStart = 0;                       // the clock starts at GO
-      c.maxLap = lapNow; c.lap = Math.min(laps, lapNow);
-      if (lapNow === laps && laps > 1) bus.emit('finalLap', { car: i });
-      if (lapNow > laps && o.mode !== 'attract') {
-        c.finished = true; c.finishTime = tCross; c.lap = laps;
-        c.rank = 1 + cars.filter((q) => q !== c && q.finished && q.finishTime < tCross).length;
-        bus.emit('finish', { car: i, rank: c.rank, time: tCross });
-        if (i === playerIndex) race.phase = 'finished';
-      }
-    }
+    if (lapNow > c.maxLap && !c.finished) newLap(c, lapNow);
     // boost pads
     if (c.grounded || c.h < 0.8) for (let b = 0; b < F.boosts.length; b++) {
       const pd = F.boosts[b]; if (pads[b][i] > 0) { pads[b][i] -= dt; continue; }
