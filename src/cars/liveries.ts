@@ -40,7 +40,7 @@ const DESIGNS: Record<string, Design> = {
     layers: [spine(0.17, 1), spine(0.018, 1, 0.20), { dir: [0, 1, 0.10], lo: -1, hi: 0.20, color: 2 }],
   },
   pelagic: {
-    ink: '#062129', num: { color: 'accent', plate: 'disc', plateColor: 'ink' }, print: 'accent', sponsors: ['PELAGIC', 'KITE FREIGHT', 'AXIOM COFFEE'],
+    ink: '#062129', num: { color: 'accent', plate: 'disc', plateColor: 'ink' }, print: 'ink', sponsors: ['PELAGIC', 'KITE FREIGHT', 'AXIOM COFFEE'],
     layers: [{ dir: [0, -0.75, 1], lo: 0.34, hi: 0.44, color: 1 }, { dir: [0, -0.75, 1], lo: 0.265, hi: 0.305, color: 1 }, { dir: [0, -0.75, 1], lo: 0.22, hi: 0.234, color: 1 }, { dir: [0, 1, 0.05], lo: -1, hi: 0.17, color: 2 }],
   },
   marshal: {
@@ -80,7 +80,7 @@ const DESIGNS: Record<string, Design> = {
     layers: [{ dir: X, lo: 0.0, hi: 0.045, color: 1, ny: [0.18, 2] }, { dir: [0, -0.6, 1], lo: 0.70, hi: 0.735, color: 2 }, { dir: [0, -0.6, 1], lo: 0.75, hi: 0.765, color: 2 }],
   },
   scarab: {
-    ink: '#07140f', shift: '#5a3bb0', num: { color: 'accent', plate: 'none' }, print: 'accent', sponsors: ['LUMEN & SONS', 'FERN & FORGE', 'MIDNIGHT OIL'],
+    ink: '#07140f', shift: '#7f9a1a', num: { color: 'accent', plate: 'none' }, print: 'accent', sponsors: ['LUMEN & SONS', 'FERN & FORGE', 'MIDNIGHT OIL'],
     layers: [{ dir: X, lo: 0.17, hi: 0.19, color: 1, ny: [0.18, 2] }, { dir: [0, 1, 0.10], lo: -1, hi: 0.21, color: 3 }, { dir: [0, 1, 0.10], lo: 0.21, hi: 0.225, color: 1 }],
   },
   quicksilver: {
@@ -117,7 +117,7 @@ export const liveries: Livery[] = [
   { id: 'ochre', name: 'Ochre Works', base: '#f0b400', accent: '#17150f', glow: '#ffc800', finish: 'gloss', number: 22 },
   { id: 'hazard', name: 'Hazard Crew', base: '#ff6a00', accent: '#f4f1ea', glow: '#ff8a14', finish: 'satin', number: 66 },
   { id: 'midnight', name: 'Midnight Oil', base: '#1838a8', accent: '#c8d3e2', glow: '#4672ff', finish: 'metallic', number: 12 },
-  { id: 'coral', name: 'Coral Bay', base: '#f58398', accent: '#fff1dd', glow: '#ff6fa6', finish: 'pearl', number: 51 },
+  { id: 'coral', name: 'Coral Bay', base: '#f58398', accent: '#fff1dd', glow: '#ffb4c2', finish: 'pearl', number: 51 },
   { id: 'greenflash', name: 'Green Flash', base: '#a4dc12', accent: '#12150d', glow: '#b4ff24', finish: 'gloss', number: 40, unlock: { stars: 3 } },
   { id: 'verdigris', name: 'Verdigris', base: '#74ab96', accent: '#f1ead8', glow: '#ff9c62', finish: 'satin', number: 9, unlock: { stars: 8 } },
   { id: 'oxblood', name: 'Oxblood', base: '#4c0820', accent: '#d58a52', glow: '#ffc45e', finish: 'pearl', number: 88, unlock: { stars: 10 } },

@@ -26,7 +26,7 @@ export const layouts: Record<string, DecalLayout> = {
   selkie: {
     top: [{ x: 0, z: -2.16, size: 0.17, dir: -1 }],
     side: [{ z: 0.36, y: 0.43, size: 0.19 }],
-    sideText: [{ z: 1.86, y: 0.50, size: 0.050, s: 0 }, { z: -0.72, y: 0.335, size: 0.045, s: 2 }],
+    sideText: [{ z: 1.86, y: 0.50, size: 0.050, s: 0 }],
     sideFrom: 0.5,
   },
   shrike: {
