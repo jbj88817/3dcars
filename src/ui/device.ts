@@ -1,3 +1,4 @@
+import type { KeyAction, KeyBindings } from '../core/types';
 /** Which device did the player touch last? Every button prompt follows it. CSS shows the right glyph, nothing is re-rendered. */
 export type Device = 'kbd' | 'xbox' | 'ps' | 'touch';
 
@@ -52,7 +53,42 @@ const G: Record<Btn, [kbd: string, xbox: string, ps: string]> = {
   leftright: [`<kbd>${LR}</kbd><kbd>${RR}</kbd>`, pad(STICK, 'stk'), pad(STICK, 'stk')],
   move: [key('W', 'A', 'S', 'D'), pad(STICK, 'stk'), pad(STICK, 'stk')],
 };
-/** Inline prompt for an action, in every device's language. */
-export const glyph = (b: Btn) => `<span class="gl" aria-hidden="true"><span class="g-k">${G[b][0]}</span><span class="g-x">${G[b][1]}</span><span class="g-p">${G[b][2]}</span></span>`;
+/** Prompts that follow the player's own keys. */
+const BOUND: Partial<Record<Btn, KeyAction[]>> = { drift: ['drift'], item: ['item'], accel: ['gas'], brake: ['brake'], steer: ['left', 'right'], look: ['look'], respawn: ['respawn'] };
+const UA = '<svg class="arr" viewBox="0 0 16 16"><path d="M3 10.5L8 5.5l5 5"/></svg>', DA = '<svg class="arr" viewBox="0 0 16 16"><path d="M3 5.5l5 5 5-5"/></svg>';
+export const ARROWS = { up: UA, down: DA, left: LR, right: RR };
+const NAMED: Record<string, string> = {
+  ArrowUp: UA, ArrowDown: DA, ArrowLeft: LR, ArrowRight: RR, ShiftLeft: 'Shift', ShiftRight: 'Right Shift', ControlLeft: 'Ctrl', ControlRight: 'Right Ctrl', AltLeft: 'Alt', AltRight: 'Right Alt', MetaLeft: 'Cmd', MetaRight: 'Right Cmd',
+  Space: 'Space', Enter: 'Enter', Backspace: 'Backspace', Tab: 'Tab', CapsLock: 'Caps', Escape: 'Esc', PageUp: 'Page Up', PageDown: 'Page Down', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`', Minus: '-', Equal: '=', IntlBackslash: '&lt;',
+  NumpadEnter: 'Num Enter', NumpadAdd: 'Num +', NumpadSubtract: 'Num -', NumpadMultiply: 'Num *', NumpadDivide: 'Num /', NumpadDecimal: 'Num .',
+};
+/** What is printed on the keys of this keyboard (AZERTY has Z where QWERTY has W). Chrome and Edge know, others fall back to QWERTY. */
+let printed: ReadonlyMap<string, string> | null = null;
+export const keyName = (code: string): string => {
+  const own = printed?.get(code);
+  if (own && own.trim().length === 1 && !code.startsWith('Numpad')) return own === '<' ? '&lt;' : own === '&' ? '&amp;' : own.toUpperCase();
+  return NAMED[code] ?? code.replace(/^Key|^Digit/, '').replace(/^Numpad/, 'Num ').replace(/([a-z])([A-Z])/g, '$1 $2');
+};
+/** All keys of an action as caps; both Shift keys count as one. */
+export const keyCaps = (codes: readonly string[], max = 9): string => {
+  const both = codes.includes('ShiftLeft') && codes.includes('ShiftRight');
+  return key(...codes.filter((c) => !(both && c === 'ShiftRight')).slice(0, max).map(keyName));
+};
+let keysNow: KeyBindings | undefined;
+/** Rewrites every key prompt on the page after the bindings or the keyboard layout changed. */
+export function syncKeys(root: HTMLElement, keys: KeyBindings | undefined): void {
+  keysNow = keys;
+  if (!keys) return;
+  for (const [b, as] of Object.entries(BOUND) as [Btn, KeyAction[]][]) G[b][0] = as.map((a) => keyCaps(keys.get(a), 1)).join('');
+  root.querySelectorAll<HTMLElement>('.g-k[data-b]').forEach((e) => { e.innerHTML = G[e.dataset.b as Btn][0]; });
+}
+type Layout = { getLayoutMap?(): Promise<ReadonlyMap<string, string>> };
+/** Ask once what the keys are called here. */
+export function watchLayout(root: HTMLElement): void {
+  void (navigator as Navigator & { keyboard?: Layout }).keyboard?.getLayoutMap?.().then((m) => { printed = m; syncKeys(root, keysNow); }, () => { /* not allowed here: QWERTY names stay */ });
+}
+
+/** Inline prompt for an action, in every device's language. Build it when it is shown: the keys can change. */
+export const glyph = (b: Btn) => `<span class="gl" aria-hidden="true"><span class="g-k"${b in BOUND ? ` data-b="${b}"` : ''}>${G[b][0]}</span><span class="g-x">${G[b][1]}</span><span class="g-p">${G[b][2]}</span></span>`;
 export const glyphSet = (b: Btn) => G[b];
 export { key as keycaps, pad as padcap };

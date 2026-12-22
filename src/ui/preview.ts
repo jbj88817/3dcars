@@ -8,7 +8,7 @@ import { createUI } from './index';
 import { centreline } from './trackmap';
 import { paint } from './preview-scenes';
 import { MOCK_CARS, MOCK_LIVERIES, MOCK_TRACKS } from './preview-data';
-import type { AppApi, EventBus, GameEvents, ItemId, RaceResults, RaceSetup, RaceState, Screen, TrackDef, TrackRuntime, VehicleState } from '../core/types';
+import type { AppApi, EventBus, GameEvents, ItemId, KeyAction, RaceResults, RaceSetup, RaceState, Screen, TrackDef, TrackRuntime, VehicleState } from '../core/types';
 
 const q = new URLSearchParams(location.search);
 if (q.has('fresh')) localStorage.removeItem('afterglow.ui');
@@ -27,7 +27,7 @@ function runtime(def: TrackDef): TrackRuntime {
   for (let i = 0; i < L.n; i++) { const j = (i + 1) % L.n; cum[i + 1] = cum[i] + Math.hypot(L.x[j] - L.x[i], L.y[j] - L.y[i], L.z[j] - L.z[i]); }
   const len = L.length, wrap = (s: number) => ((s % len) + len) % len;
   const at = (s: number, out: THREE.Vector3) => { s = wrap(s); let a = 0, b = L.n; while (b - a > 1) { const m = (a + b) >> 1; if (cum[m] <= s) a = m; else b = m; } const t = (s - cum[a]) / (cum[a + 1] - cum[a] || 1), j = (a + 1) % L.n; return out.set(L.x[a] + (L.x[j] - L.x[a]) * t, L.y[a] + (L.y[j] - L.y[a]) * t, L.z[a] + (L.z[j] - L.z[a]) * t); };
-  return { def, length: len, startS: cum[Math.round(def.start * L.per) % L.n], wrap, toWorld: (s: number, _x: number, _h: number, o: THREE.Vector3) => at(s, o), delta: (a: number, b: number) => { let d = wrap(b - a); if (d > len / 2) d -= len; return d; } } as unknown as TrackRuntime;
+  return { def, length: len, line: (s: number, v: number) => ({ x: 0, speed: wrap(s) % 900 < 120 ? v * 0.7 : v }), startS: cum[Math.round(def.start * L.per) % L.n], wrap, toWorld: (s: number, _x: number, _h: number, o: THREE.Vector3) => at(s, o), delta: (a: number, b: number) => { let d = wrap(b - a); if (d > len / 2) d -= len; return d; } } as unknown as TrackRuntime;
 }
 
 const NAMES: [string, string][] = [['Kade Orlov', 'KAD'], ['You', 'YOU'], ['Mira Sol', 'MIR'], ['Tamsin Vey', 'VEY'], ['Ito Ran', 'ITO'], ['Bruno Falk', 'FLK'], ['Juno Achebe', 'JUN'], ['Pascal Wren', 'WRN']];
@@ -95,6 +95,7 @@ class Sim {
     if (u > 18 && u < 21) me.slipstream = (u - 18) / 3; else me.slipstream = 0;
     on('sl', 21, () => { bus.emit('boost', { car: pi, kind: 'slip' }); me.boostVis = 1; });
     if (u > 23 && u < 26) { me.threat = 26 - u; this.race.missiles = [{ id: 1, alive: true, owner: 0, target: pi, pos: me.pos, quat: me.quat, s: this.race.track.wrap(me.s - me.threat * 40), x: me.x + 6 * Math.cos(u * 2), h: 1 }]; } else { me.threat = 0; this.race.missiles = []; }
+    me.threats = { missile: me.threat, emp: u > 26.6 && u < 28 ? 28 - u : 0, comet: u > 13 && u < 14.8 ? 14.8 - u : 0, mine: u > 4.2 && u < 5.6 ? 5.6 - u : 0, missileX: 6 * Math.cos(u * 2), cometX: 5 - (u - 13) * 3, mineX: (u - 4.2) * 3 };
     on('hitme', 26, () => { bus.emit('hit', { car: pi, by: 0, item: 'missile', blocked: false, pos: me.pos }); me.photons = Math.max(0, me.photons - 3); me.speed *= 0.3; });
     me.empTime = u > 28 && u < 29.5 ? 1 : 0;
     if (u > 30 && u < 32) me.wrongWay = true; else me.wrongWay = false;
@@ -142,12 +143,19 @@ const app: AppApi = {
   startRace(setup) { app.setup = { ...setup }; app.loading = 0; loadT = 0; sim = null; app.race = null; app.go('loading'); },
   nextRound() { round++; app.setup = { ...app.setup, trackId: tracks[(round - 1) % tracks.length].id }; app.startRace(app.setup); },
   restart() { app.startRace(app.setup); },
-  resume() { app.go('race'); },
+  resume() { app.resumeIn = 3; app.go('race'); },
   quit() { round = 1; sim = null; app.go('menu'); },
   setSetting(k, v) { save.settings[k] = v; },
   photo: { set(p) { photo.push(p); }, capture: () => new Promise((r) => setTimeout(r, 120)) },
+  keys: {
+    get: (a) => binds[a], capture(done) { listener = done; return () => { listener = null; }; }, reset() { binds = structuredClone(BASE); }, get changed() { return JSON.stringify(binds) !== JSON.stringify(BASE); },
+    set(a, code) { let lost: KeyAction | null = null; for (const k of Object.keys(binds) as KeyAction[]) if (k !== a && binds[k].includes(code)) { lost = k; binds[k] = binds[k].filter((c) => c !== code); if (!binds[k].length) binds[k] = [binds[a][0]]; } binds[a] = [code, ...binds[a].slice(1).filter((c) => c !== code)]; return lost; },
+  },
   unlocked(kind, id) { const x = (kind === 'car' ? cars : liveries).find((c) => c.id === id); return !x?.unlock || x.unlock.stars <= save.stars; },
 };
+// Remapping as the input module does it: the first listed key is the one in the prompts.
+const BASE: Record<KeyAction, string[]> = { gas: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], drift: ['ShiftLeft', 'ShiftRight', 'Space'], item: ['KeyE', 'Enter'], look: ['KeyQ'], respawn: ['KeyR'] };
+let binds = structuredClone(BASE), listener: ((c: string | null) => void) | null = null;
 const photo: unknown[] = [];
 let prev: [string, string] = [save.lastCar, save.lastLivery];
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -164,14 +172,15 @@ ui.show('boot'); backdrop();
 
 // The real app routes input; this does the same job for the harness.
 const KEYS: Record<string, Parameters<typeof ui.nav>[0]> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', Enter: 'ok', ' ': 'ok', Escape: 'back', Tab: 'alt' };
-addEventListener('keydown', (e) => { if (app.screen === 'race') { if (e.key === 'Escape') app.go('pause'); return; } const a = KEYS[e.key]; if (a) { e.preventDefault(); ui.nav(a); } });
+addEventListener('keydown', (e) => { if (listener) { e.preventDefault(); if (e.repeat) return; const f = listener; listener = null; f(e.code === 'Escape' ? null : e.code); return; } if (app.screen === 'race') { if (e.key === 'Escape') app.go('pause'); return; } const a = KEYS[e.key]; if (a) { e.preventDefault(); ui.nav(a); } });
 
 let last = performance.now(), cost = 0, frames = 0, worst = 0, timeScale = 1;
 const tick = (now: number) => {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (app.screen === 'boot' && !q.has('screen')) { app.loading = Math.min(1, app.loading + dt * 0.7); bootT += dt; if (bootT > 2.6) app.go('title'); }
   if (app.screen === 'loading' && !holdLoading) { loadT += dt; app.loading = Math.min(1, loadT / 2.4); if (loadT > 2.7) { const def = tracks.find((t) => t.id === app.setup.trackId) ?? tracks[0]; sim = new Sim(def, app.setup); app.race = sim.race; app.go('race'); } }
-  if (app.screen === 'race') for (let i = 0; i < timeScale; i++) sim?.step(dt);
+  if (app.screen === 'race' && app.resumeIn) app.resumeIn = Math.max(0, app.resumeIn - dt);
+  else if (app.screen === 'race') for (let i = 0; i < timeScale; i++) sim?.step(dt);
   if (app.screen === 'title' || app.screen === 'menu') attract?.step(dt);
   if (app.screen === 'race' && sim?.race.phase === 'finished') { finT += dt; if (finT > 3.4) { finT = 0; app.results = results(app.setup.mode, app.setup.mode === 'gp' ? { round, rounds: 3, finished: round >= 3 } : null); app.go('results'); } }
   const a = performance.now(); ui.update(dt); const c = performance.now() - a;

@@ -104,8 +104,8 @@ ${foot([['ok', 'Select', 'ok']])}</section>`);
       el.classList.toggle('is-trial', isTrial); el.classList.toggle('is-vs', versus);
       const calls: string[] = [];
       if (versus && score[0] + score[1] > 1) calls.push(`<div class="cl"><span>Player 1</span><b class="num">${score[0]} : ${score[1]}</b><span>Player 2</span></div>`);
-      if (res.newBestTotal && me) calls.push(`<div class="cl"><span>New record</span><b class="num">${fmtTime(me.time)}</b></div>`);
-      if (res.newBestLap && me) calls.push(`<div class="cl"><span>Your fastest lap</span><b class="num">${fmtTime(me.bestLap)}</b></div>`);
+      if (res.newBestTotal && me) calls.push(`<div class="cl"><span>${cx.before.total ? 'New record' : 'First time set'}</span><b class="num">${fmtTime(me.time)}</b></div>`);
+      if (res.newBestLap && me) calls.push(`<div class="cl"><span>${cx.before.lap ? 'Your fastest lap' : 'Best lap'}</span><b class="num">${fmtTime(me.bestLap)}</b></div>`);
       if (res.starsEarned > 0) calls.push(`<div class="cl st"><span>${res.starsEarned === 1 ? 'Star earned' : 'Stars earned'}</span><b>${STAR.repeat(Math.min(5, res.starsEarned))}</b></div>`);
       if (cx.unlocks.length) { const u = cx.unlocks[cx.unlocks.length - 1]; calls.push(`<div class="cl new"><span>${u.kind === 'car' ? 'New car' : 'New paint'}</span><b>${esc(u.item.name)}</b></div>`); }
       r.calls.innerHTML = calls.slice(-4).map((c, i) => c.replace('class="cl', `style="--i:${i}" class="cl`)).join('');
@@ -147,11 +147,12 @@ ${foot([['ok', 'Select', 'ok']])}</section>`);
       if (!res) return r.go;
       r.goT.textContent = cx.unlocks.length ? 'Collect your reward' : 'Finish';
       const st = standings(res.rows), win = st[0], at = st.findIndex((x) => x.isPlayer), d = app.setup.difficulty;
-      r.ev.textContent = `Grand Prix, ${DIFF[d].name} class${at !== 0 ? '' : DIFFS.indexOf(d) < 2 ? `. ${DIFF[DIFFS[DIFFS.indexOf(d) + 1]].name} is waiting.` : '. There is no faster one.'}`;
+      const faster = DIFFS[DIFFS.indexOf(d) + 1];
+      r.ev.textContent = `Grand Prix, ${DIFF[d].name} class. ${at === 0 ? (faster ? `${DIFF[faster].name} is waiting.` : 'There is no faster one.') : at < 3 ? 'Gold goes to the winner.' : 'The top three take a cup.'}`;
       const mine = at === 0, big = win ? (/^(you)?$/i.test(win.name) ? 'Champion' : win.name) : '';
       const cup = at >= 0 && at < 3 ? 3 - at : 0, place = `You finished ${at + 1}${ordinal(at + 1)}`;
       r.cup.innerHTML = cup ? medalSVG(cup) : '';
-      r.line.textContent = mine ? 'The Grand Prix is yours' : `Champion. ${cup ? `${place} and take the ${cup === 2 ? 'silver' : 'bronze'} cup.` : at >= 0 ? `${place}. A cup takes a top three finish.` : ''}`;
+      r.line.textContent = mine ? 'The Grand Prix is yours' : `Champion. ${cup ? `You take the ${cup === 2 ? 'silver' : 'bronze'} cup.` : at >= 0 ? `${place}.` : ''}`;
       r.name.textContent = big; r.name.classList.toggle('long', big.length > 12);
       cancel.forEach((f) => f()); cancel = [];
       r.list.replaceChildren(...st.map((x, i) => {

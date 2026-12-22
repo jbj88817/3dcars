@@ -35,6 +35,9 @@ export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
 
 export const itemDisc = (id: ItemId) => `<span class="disc" style="--c:${ITEMS[id].color}"><svg viewBox="-2 -2 68 68" fill="currentColor" aria-hidden="true">${ITEMS[id].art}</svg></span>`;
 
+/** The silhouette alone, in the colour of the text around it. */
+export const itemMark = (id: ItemId) => `<svg viewBox="-2 -2 68 68" fill="currentColor" aria-hidden="true">${ITEMS[id].art}</svg>`;
+
 const svg = (vb: string, body: string, cls: string) => `<svg class="ic ${cls}" viewBox="${vb}" aria-hidden="true">${body}</svg>`;
 export const STAR = svg('0 0 24 24', '<path d="M12 1.8L15 9.2L22.8 9.7L16.8 14.8L18.7 22.4L12 18.2L5.3 22.4L7.2 14.8L1.2 9.7L9 9.2Z"/>', 'star');
 export const LOCK = svg('0 0 24 24', '<path fill-rule="evenodd" d="M6 10V7.5a6 6 0 0 1 12 0V10h2.5v12h-17V10ZM9 10h6V7.5a3 3 0 0 0-6 0Z"/>', 'lock');

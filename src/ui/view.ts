@@ -23,6 +23,8 @@ export interface Ctx {
   unlocks: Unlock[];
   /** While set, the garage shows the unveiling instead of the normal page. */
   reveal: Reveal | null;
+  /** Whether this circuit and class had a best lap and a best time before the current race. */
+  before: { lap: boolean; total: boolean };
   /** Do `then`, but unveil new cars and paints first if there are any. `label` names what `then` does. */
   leaveVia(label: string, toRace: boolean, then: () => void): void;
   /** Show the current screen again, for example after `reveal` changed. */

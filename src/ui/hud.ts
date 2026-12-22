@@ -1,10 +1,11 @@
 /** Race HUD. Reads RaceState every frame, listens to the bus for moments. Nothing here writes to the sim. */
-import type { AppApi, BoostKind, GameEvents, ItemId, RaceState, VehicleState } from '../core/types';
+import type { AppApi, BoostKind, GameEvents, ItemId, RaceState, ThreatKind, VehicleState } from '../core/types';
 import { Flag, Num, Txt, clamp, esc, fmtClock, fmtDelta, fmtTime, kick, ordinal, tpl } from './dom';
 import { glyph } from './device';
-import { CHEV, ITEMS, ITEM_IDS, PHOTON, UTURN, itemDisc, medalName, medalSVG } from './icons';
+import { CHEV, ITEMS, ITEM_IDS, PHOTON, UTURN, itemDisc, itemMark, medalName, medalSVG } from './icons';
 import { MiniMap, chipColor } from './minimap';
 import { store } from './store';
+import { THREAT_LEAD, THREAT_TEXT, ThreatWatch } from './threat';
 import { touchInput } from './touch';
 import { DIFF, MODE_NAME, km, medalTimes, trackName } from './view';
 
@@ -16,7 +17,7 @@ const BOOST_NAME: Partial<Record<BoostKind, string>> = {
 
 interface Row { el: HTMLElement; gap: Txt; code: Txt; chip: HTMLElement; car: number; rank: number }
 interface Msg { html: string; cls: string; ms: number; pri: number }
-interface Hint { id: string; html: string; now?: boolean; when: (v: VehicleState, r: RaceState) => boolean }
+interface Hint { id: string; html: () => string; now?: boolean; when: (v: VehicleState, r: RaceState) => boolean }
 
 export class Hud {
   readonly el: HTMLElement;
@@ -27,7 +28,7 @@ export class Hud {
   private spd: Txt; private unit: Txt; private pos: Txt; private suf: Txt; private phot: Txt; private count: Txt; private threatT: Txt;
   private rows: Row[] = []; private medals: number[] = []; private intro = false;
   private fShow: Record<string, Flag> = {};
-  private driftFill: Num[]; private slip: Num; private statusArc: Num; private boostBar: Num; private threatPos: Num; private threatClose: Num; private threatGlow: Num;
+  private driftFill: Num[]; private slip: Num; private statusArc: Num; private boostBar: Num; private threatPos: Num; private threatClose: Num; private threatGlow: Num; private threatWave: Num;
   private frame = 0;
   private lastSpd = -1; private lastPos = 0; private lastItem = ''; private lastPhot = -1; private lastTier = -1; private lastDir = 0; private lastLap = -1;
   private lapStart = 0; private lapN = 0;
@@ -60,13 +61,13 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
 <div class="h-lane" data-r="lane" aria-live="polite"></div>
 <div class="h-feed" data-r="feed"></div>
 <div class="h-lights" data-r="lights">${[3, 2, 1].map((n) => `<span class="lt" data-n="${n}"><b class="num">${n}</b></span>`).join('')}<span class="lt-go">Go</span><i class="lt-line"></i></div>
-<div class="h-car"><div class="h-call" data-r="call"></div>
+<div class="h-car"><div class="h-fol" data-r="follow"><div class="h-call" data-r="call"></div>
 <div class="h-drift" data-r="drift"><i><b data-r="d0"></b></i><i><b data-r="d1"></b></i><i><b data-r="d2"></b></i></div>
-<div class="h-slip" data-r="slipBox"><span>Slipstream</span><i><b data-r="slip"></b></i></div>
+<div class="h-slip" data-r="slipBox"><span>Slipstream</span><i><b data-r="slip"></b></i></div></div>
 <div class="h-hint" data-r="hint"></div></div>
-<div class="h-threat" data-r="threat"><i class="th-glow" data-r="thGlow"></i><div class="th-box" data-r="thBox"><i class="th-l"></i><i class="th-r"></i><span class="th-m" data-r="thMark">${CHEV('u')}</span></div><div class="th-t"><b>Missile behind</b><span class="num" data-r="thTime"></span></div></div>
+<div class="h-threat" data-r="threat"><i class="th-glow" data-r="thGlow"></i><i class="th-wave" data-r="thWave"></i><div class="th-box" data-r="thBox"><i class="th-l"></i><i class="th-r"></i><span class="th-m" data-r="thMark">${CHEV('u')}</span></div><div class="th-t"><span class="th-i" data-r="thIcon"></span><b data-r="thName"></b><span class="num" data-r="thTime"></span></div></div>
 <div class="h-item" data-r="item"><svg class="it-ring" viewBox="0 0 100 100"><circle class="it-bg" cx="50" cy="50" r="46"/><circle class="it-st" data-r="status" cx="50" cy="50" r="46" pathLength="100"/></svg>
-<div class="it-win"><div class="it-drum">${[...ITEM_IDS, ITEM_IDS[0]].map(itemDisc).join('')}</div><div class="it-cur" data-r="itemCur"></div></div><b class="it-n num" data-r="count"></b><span class="it-k">${glyph('item')}</span></div>
+<div class="it-win"><div class="it-drum">${[...ITEM_IDS, ITEM_IDS[0]].map(itemDisc).join('')}</div><div class="it-cur" data-r="itemCur"></div></div><b class="it-n num" data-r="count"></b><span class="it-k" data-r="itemKey">${glyph('item')}</span></div>
 <div class="h-speed"><canvas></canvas><div class="sp-n num" data-r="spd">0</div><div class="sp-u" data-r="unit"></div><i class="sp-b"><b data-r="boost"></b></i>
 <div class="sp-p" data-r="photBox">${PHOTON}<b class="num" data-r="phot">0</b><span class="pips">${'<i></i>'.repeat(10)}</span></div></div>
 <div class="h-help" data-r="help"></div>
@@ -85,6 +86,7 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     this.threatPos = new Num(r.thMark, 'transform', 0.1, (v) => `translateX(${v}rem)`);
     this.threatClose = new Num(r.thBox, '--gap', 0.1, (v) => `${v}rem`);
     this.threatGlow = new Num(r.thGlow, 'opacity', 0.05);
+    this.threatWave = new Num(r.thWave, 'transform', 0.1, (v) => `translateY(${v}rem)`);
     for (const k of ['drift', 'slipBox', 'threat', 'item', 'photBox', 'tower', 'targets', 'fps', 'lights']) this.fShow[k] = new Flag(r[k], 'on');
     this.fRoll = new Flag(r.item, 'roll'); this.fHave = new Flag(r.item, 'have'); this.fStatus = new Flag(r.item, 'status');
     this.fEmp = new Flag(el, 'emp'); this.fDone = new Flag(el, 'done'); this.fNeg = new Flag(r.delta, 'neg'); this.fPos = new Flag(r.delta, 'pos');
@@ -92,15 +94,15 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     this.dialC = el.querySelector('.h-speed canvas')!; this.dialX = this.dialC.getContext('2d')!;
     this.pips = [...el.querySelectorAll<HTMLElement>('.pips i')];
     // One line at a time, only when it can be used right now, never again once it has been done. The order is the priority.
-    const say = (keys: string, thumbs: string) => `<span class="hk">${keys}</span><span class="ht">${thumbs}</span>`, D = glyph('drift');
+    const say = (keys: () => string, thumbs: string) => () => `<span class="hk">${keys()}</span><span class="ht">${thumbs}</span>`;
     this.hints = [
-      { id: 'start', html: say(`Hold ${glyph('accel')} right after the third light`, ''), when: (_v, rc) => rc.phase === 'countdown' && !touchInput.active },
-      { id: 'steer', html: say('', 'Drag on the left to steer. The car accelerates by itself.'), when: (v, rc) => touchInput.active && rc.phase === 'racing' && rc.time < 14 && touchInput.steer === 0 && v.speed > 5 },
-      { id: 'accel', html: say(`${glyph('accel')} Accelerate ${glyph('steer')} Steer`, ''), when: (v, rc) => !touchInput.active && rc.phase === 'racing' && v.speed < 12 && rc.time > 1.2 && rc.time < 14 },
-      { id: 'release', now: true, html: say(`Let go of ${D} to boost`, 'Let go of Drift to boost'), when: (v) => v.drift !== 0 && v.driftCharge >= 1 },
-      { id: 'drift', html: say(`Steer and hold ${D} to drift`, 'Steer and hold Drift'), when: (v, rc) => rc.phase === 'racing' && rc.time > 5 && v.drift === 0 && v.grounded && v.speed > 35 && this.corner(v, rc) },
-      { id: 'item', html: say(`${glyph('item')} Use your item`, 'Tap the item to use it'), when: (v) => v.item != null && v.itemRoll <= 0 },
-      { id: 'trick', html: say(`In the air: tap ${D} with a direction`, 'In the air: tap Drift while steering'), when: (v) => store.known('release') && v.airTime > 0.3 && !v.grounded },
+      { id: 'start', html: say(() => `Hold ${glyph('accel')} right after the third light`, ''), when: (_v, rc) => rc.phase === 'countdown' && !touchInput.active },
+      { id: 'steer', html: say(() => '', 'Drag on the left to steer. The car accelerates by itself.'), when: (v, rc) => touchInput.active && rc.phase === 'racing' && rc.time < 14 && touchInput.steer === 0 && v.speed > 5 },
+      { id: 'accel', html: say(() => `${glyph('accel')} Accelerate ${glyph('steer')} Steer`, ''), when: (v, rc) => !touchInput.active && rc.phase === 'racing' && v.speed < 12 && rc.time > 1.2 && rc.time < 14 },
+      { id: 'release', now: true, html: say(() => `Let go of ${glyph('drift')} to boost`, 'Let go of Drift to boost'), when: (v) => v.drift !== 0 && v.driftCharge >= 1 },
+      { id: 'drift', html: say(() => `Steer and hold ${glyph('drift')} to drift`, 'Steer and hold Drift'), when: (v, rc) => rc.phase === 'racing' && rc.time > 5 && v.drift === 0 && v.grounded && v.speed > 35 && this.corner(v, rc) },
+      { id: 'item', html: say(() => `${glyph('item')} Use your item`, 'Tap the item to use it'), when: (v) => v.item != null && v.itemRoll <= 0 },
+      { id: 'trick', now: true, html: say(() => `In the air: tap ${glyph('drift')} with a direction`, 'In the air: tap Drift while steering'), when: (v, rc) => store.known('release') && (v.canTrick ?? (!v.grounded && v.trick === 0 && v.airTime > 0.15 && v.airTime < 0.9 && v.h > 0.4 && rc.time - this.jumped < 1)) },
     ];
     addEventListener('resize', () => { this.sized = false; });
   }
@@ -147,6 +149,7 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     on('nearMiss', (e) => { if (e.car === me) this.nearMiss(e.gap); });
     on('driftStart', (e) => { if (e.car === me) this.learned('drift'); });
     on('driftEnd', (e) => { if (e.car === me && e.tier > 0) this.learned('release'); });
+    on('jump', (e) => { if (e.car === me) this.jumped = race.time; });
     on('trick', (e) => { if (e.car === me) this.learned('trick'); });
     on('itemReady', (e) => { if (e.car === me) kick(this.r.item, 'pop'); });
     on('itemUse', (e) => { if (e.car === me) { kick(this.r.item, 'fire'); this.learned('item'); } });
@@ -239,7 +242,7 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     const d = isFinite(ref) ? time - ref : NaN;
     const total = race.laps;
     if (lap < total) {
-      const tag = best || d < 0 ? '<span class="tag">Best lap</span>' : '';
+      const tag = (best && lap > 1) || d < 0 ? '<span class="tag">Best lap</span>' : '';
       this.say({ html: `<span class="m-sub">Lap ${lap}</span><b class="num m-time">${fmtTime(time)}</b>${Number.isNaN(d) ? '' : `<span class="num m-delta ${d < 0 ? 'neg' : 'pos'}">${fmtDelta(d)}</span>`}${tag}`, cls: 'split', ms: 2800, pri: 1 });
     }
     if (!this.half && time < this.bestT && this.splitI > SPLITS * 0.8) {
@@ -285,7 +288,7 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
   }
   /** Side by side with a rival at speed: how close it was. Never over a boost that was just earned. */
   private nearMiss(gap: number) {
-    if (this.nearT > 0 || this.callT > 0.35 || this.race?.phase !== 'racing') return;
+    if (this.nearT > 0 || this.hint || this.callT > 0.35 || this.race?.phase !== 'racing') return;
     const c = this.r.call, feet = this.app.save.settings.units === 'mph';
     c.innerHTML = `Near miss<b class="num">${feet ? Math.max(1, Math.round(gap * 3.281)) + ' ft' : Math.max(0.1, gap).toFixed(1) + ' m'}</b>`;
     c.dataset.k = 'near'; kick(c, 'on'); this.callT = 1; this.nearT = 2.4;
@@ -323,7 +326,7 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
   private setHint(h: Hint | null) {
     if (h === this.hint) return;
     this.hint = h; this.hintT = 0;
-    if (h) this.r.hint.innerHTML = h.html;
+    if (h) this.r.hint.innerHTML = h.html();
     this.r.hint.classList.toggle('on', !!h);
   }
   /** A bend that asks for a drift is about a second away, or the player is already leaning into one. */
@@ -335,7 +338,8 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
   private updateHints(v: VehicleState, race: RaceState, dt: number) {
     if (race.phase === 'racing' && v.input.throttle > 0.5) { this.throttleT += dt; if (this.throttleT > 1 && v.speed > 12) this.learned('accel'); }
     if (touchInput.active && Math.abs(touchInput.steer) > 0.3) this.learned('steer');
-    if (v.finished) { this.setHint(null); return; }
+    // Spinning, falling, dazed, going the wrong way or about to be hit: that is not the moment for advice.
+    if (v.finished || this.resumeN || v.stunTime > 0 || v.empTime > 0 || v.respawnTime > 0 || v.wrongWay || this.threat.kind || (v.falling ?? v.h < -0.5) || (this.msg?.pri ?? 0) >= 2) { this.setHint(null); this.hintCool = Math.max(this.hintCool, 1.2); return; }
     if (this.hint) {
       this.hintT += dt;
       // The moment to let go is short, so that line may cut in.
@@ -346,7 +350,7 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     if ((this.hintCool -= dt) > 0 && !(v.drift !== 0 && v.driftCharge >= 1)) return;
     for (const h of this.hints) if (!store.known(h.id) && h.when(v, race)) { this.setHint(h); return; }
   }
-  private hintCool = 0;
+  private hintCool = 0; private jumped = -9;
 
   // ───────── per frame ─────────
   update(dt: number) {
@@ -359,10 +363,11 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     if ((race.phase === 'intro') !== this.intro) this.setIntro(race, race.phase === 'intro');
     const f = this.frame++, s = this.app.save.settings;
 
-    // clocks: race on even frames, lap on odd ones
+    // clocks: race on even frames, lap on odd ones; two displays share the same four slots, so split screen writes no more text than one HUD
+    const slot = this.half ? (f + this.seat * 2) & 3 : f & 1;
     const t = v.finished ? v.finishTime : Math.max(0, race.time);
-    if (f & 1) this.clock.set(fmtClock(t));
-    else {
+    if (slot === 1) this.clock.set(fmtClock(t));
+    else if (slot === (this.half ? 3 : 0)) {
       if (v.lapTimes.length !== this.lapN) { this.lapN = v.lapTimes.length; this.lapStart = 0; for (const l of v.lapTimes) this.lapStart += l; this.splitI = -1; this.cur.fill(0); }
       const lt = v.finished ? v.lapTimes[v.lapTimes.length - 1] ?? 0 : Math.max(0, race.time - this.lapStart);
       this.lapClock.set(fmtClock(lt));
@@ -412,17 +417,37 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
       if (tier !== this.lastTier) { if (tier > this.lastTier && tier > 0) kick(this.r.drift, 'tier'); this.lastTier = tier; this.r.drift.dataset.t = String(tier); }
       for (let i = 0; i < 3; i++) this.driftFill[i].set(clamp(v.driftCharge - i, 0, 1));
     } else this.lastTier = -1;
-    const slip = !drifting && v.slipstream > 0.08;
+    const slip = !drifting && !this.hint && v.slipstream > 0.08;
     this.fShow.slipBox.set(slip);
     if (slip) this.slip.set(clamp(v.slipstream, 0, 1));
 
-    this.updateThreat(v, race, f);
+    this.follow(dt, drifting || slip || this.callT > 0);
+    this.updateThreat(v, f, dt);
+    this.updateResume(race);
     this.fEmp.set(v.empTime > 0);
     this.updateLane(v, dt);
     if (!this.half) { if (race.mode !== 'attract') this.updateHints(v, race, dt); this.map.draw(race, this.mine); }
     this.fShow.fps.set(s.showFps);
     if (s.showFps && !(f % 20)) { const q = this.app.stats(); this.fps.set(`${q.fps.toFixed(0)} fps  ${q.gpuMs.toFixed(1)} ms  ${q.calls} calls  ${(q.tris / 1e6).toFixed(2)} M tris`); }
   }
+
+  // The drift meter, slipstream and boost names ride under the rear bumper instead of the middle of the screen.
+  private at = { x: 0, y: 0 }; private fx = 0; private fy = 0; private fOn = false; private vw = 1; private vh = 1; private rem = 10;
+  private follow(dt: number, on: boolean) {
+    if (!on) { this.fOn = false; return; }
+    let x = 0, y = 0;
+    if (!touchInput.active && this.app.carOnScreen?.(this.me, this.at)) {
+      // Offsets from the resting place, kept clear of the position number, the item and the edge of the road ahead.
+      x = clamp((this.at.x - 0.5) * this.vw, this.vw * -0.2, this.vw * 0.17);
+      y = clamp(this.at.y * this.vh + 5.4 * this.rem - (this.vh - 12.4 * this.rem), this.vh * -0.24, 0.6 * this.rem);
+    }
+    // Snap when it appears, then glide; steps below a pixel and a half are camera shake, not movement.
+    if (!this.fOn) { this.fOn = true; this.fx = x; this.fy = y; }
+    else { const k = 1 - Math.exp(-dt * 13); if (Math.abs(x - this.fx) > 1.5) this.fx += (x - this.fx) * k; if (Math.abs(y - this.fy) > 1.5) this.fy += (y - this.fy) * k; }
+    const q = `translate(${Math.round(this.fx * 2) / 2}px, ${Math.round(this.fy * 2) / 2}px)`;
+    if (q !== this.fT) { this.fT = q; this.r.follow.style.transform = q; }
+  }
+  private fT = '';
 
   private updateDelta(v: VehicleState, race: RaceState, lt: number) {
     const tr = race.track, u = tr.wrap(v.s - tr.startS) / tr.length, i = Math.min(SPLITS - 1, Math.floor(u * SPLITS));
@@ -438,26 +463,38 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     this.medalNext = next;
     this.r.targets.querySelectorAll<HTMLElement>('.tg').forEach((e) => { const l = +e.dataset.l!; e.classList.toggle('next', l === next); e.classList.toggle('gone', l > next); });
   }
-  private updateThreat(v: VehicleState, race: RaceState, f: number) {
-    const th = v.threat, on = th > 0 && !v.finished;
+  private threat = new ThreatWatch(); private threatK: ThreatKind | null = null; private threatHold = 0;
+  private updateThreat(v: VehicleState, f: number, dt: number) {
+    const w = this.threat; w.read(v);
+    this.threatHold = w.kind ? 0.18 : this.threatHold - dt;
+    const on = w.kind !== null || (this.threatHold > 0 && !v.finished);
     this.fShow.threat.set(on);
-    if (!on) return;
-    let rel = 0, bd = Infinity;
-    for (const m of race.missiles) if (m.alive && m.target === this.me) { const d = race.track.delta(m.s, v.s); if (d > -5 && d < bd) { bd = d; rel = m.x - v.x; } }
-    const urgency = clamp(1 - th / 3, 0, 1);
-    this.threatPos.set(clamp(rel * 1.3, -13, 13));
-    this.threatClose.set(3.2 + (1 - urgency) * 12);
-    if (f % 3 === 0) this.threatT.set(th.toFixed(1) + ' s');
-    const calm = this.app.save.settings.reduceFlash;
-    const pulse = calm ? 1 : 0.7 + 0.3 * Math.sin(performance.now() * (0.006 + urgency * 0.022));
+    if (!w.kind) return;
+    if (w.kind !== this.threatK) { this.threatK = w.kind; this.r.threat.dataset.kind = w.kind; this.r.thIcon.innerHTML = itemMark(w.kind); this.r.thName.innerHTML = THREAT_TEXT[w.kind]; }
+    const urgency = clamp(1 - w.time / THREAT_LEAD[w.kind], 0, 1);
+    this.threatPos.set(clamp(w.side * 1.3, -13, 13));
+    // A mine does not close in: the brackets are the width of the car, and the arrow leaves them once the line is clear.
+    this.threatClose.set(w.kind === 'mine' ? 3 : 3.2 + (1 - urgency) * 12);
+    this.threatWave.set((1 - urgency) * 15);
+    if (f % 3 === 0) this.threatT.set(w.time.toFixed(1) + ' s');
+    const pulse = this.app.save.settings.reduceFlash ? 1 : 0.7 + 0.3 * Math.sin(performance.now() * (0.006 + urgency * 0.022));
     this.threatGlow.set((0.25 + urgency * 0.75) * pulse);
+  }
+
+  /** Back from the pause menu: the same three lights count the player in before the world moves. */
+  private resumeN = 0;
+  private updateResume(race: RaceState) {
+    const n = race.phase === 'racing' || race.phase === 'finished' ? Math.ceil(clamp(this.app.resumeIn ?? 0, 0, 3)) : 0;
+    if (n === this.resumeN) return;
+    this.resumeN = n; this.r.lights.classList.toggle('again', n > 0);
+    if (n) this.light(n); else { this.fShow.lights.set(false); this.r.lights.querySelectorAll('.lt').forEach((e) => e.classList.remove('lit')); }
   }
 
   // ───────── split screen ─────────
   /** Called by the split view: distance to the other person, their name, and which controls this seat has. */
   setRival(text: string, ahead: boolean) { if (text !== this.rivalV) { this.rivalV = text; this.r.rival.innerHTML = text; this.r.rival.dataset.a = ahead ? '1' : ''; } }
   private rivalV = '';
-  setHelp(html: string | null) { if (html) this.r.help.innerHTML = html; this.r.help.classList.toggle('on', !!html); }
+  setHelp(html: string | null, item?: string) { if (html) this.r.help.innerHTML = html; if (item) this.r.itemKey.innerHTML = item; this.r.help.classList.toggle('on', !!html); }
   get colours() { return this.col; }
   resize() { this.sized = false; }
 
@@ -466,6 +503,7 @@ ${this.half ? '<div class="h-who"><i data-r="whoC"></i><b data-r="who"></b></div
     this.sized = true;
     const dpr = Math.min(2, devicePixelRatio || 1);
     if (!this.half) this.map.size(race, this.col);
+    this.vw = this.el.clientWidth; this.vh = this.el.clientHeight; this.rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const d = this.dialC.getBoundingClientRect();
     this.dialC.width = Math.round(d.width * dpr); this.dialC.height = Math.round(d.height * dpr);
     this.dialKey = -1;

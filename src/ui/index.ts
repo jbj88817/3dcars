@@ -5,8 +5,8 @@ import '@fontsource-variable/special-gothic/standard.css';
 import './styles/base.css';
 import './styles/menus.css';
 import './styles/hud.css';
-import type { AppApi, GameUI, Screen, TrackDef } from '../core/types';
-import { DeviceWatch } from './device';
+import type { AppApi, GameUI, RaceState, Screen, TrackDef } from '../core/types';
+import { DeviceWatch, syncKeys, watchLayout } from './device';
 import { Hud } from './hud';
 import { installFavicon } from './logo';
 import { Nav } from './nav';
@@ -31,13 +31,13 @@ export function createUI(root: HTMLElement, app: AppApi): GameUI {
   installFavicon();
   const nav = new Nav(app.bus);
   const device = new DeviceWatch(ui, () => syncTouch());
-  let cur: View | null = null, screen: Screen | null = null, lock = 0, shownTheme = '', backing = false, reduced = false, scene: TrackDef | null = null;
+  let cur: View | null = null, screen: Screen | null = null, lock = 0, shownTheme = '', backing = false, reduced = false, scene: TrackDef | null = null, entered: RaceState | null = null;
 
   const cx: Ctx = {
-    app, nav, device, root: ui, toRace: false, unlocks: [], reveal: null,
+    app, nav, device, root: ui, toRace: false, unlocks: [], reveal: null, before: { lap: false, total: false },
     leaveVia(label, toRace, then) {
       if (!cx.unlocks.length) { then(); return; }
-      cx.reveal = { items: cx.unlocks, label, toRace, then }; cx.unlocks = []; app.go('garage');
+      cx.reveal = { items: cx.unlocks, label, toRace, then }; cx.unlocks = []; cx.go('garage');
     },
     refresh() { if (screen) api.show(screen); },
     go(s) { if (!backing) app.bus.emit('uiSelect', {}); app.go(s); },
@@ -48,6 +48,7 @@ export function createUI(root: HTMLElement, app: AppApi): GameUI {
     track: (id = app.setup.trackId): TrackDef | undefined => app.tracks.find((t) => t.id === id) ?? app.tracks[0],
   };
   cx.theme(cx.track());
+  syncKeys(ui, app.keys); watchLayout(ui);
 
   const touch = new TouchControls(() => app.go('pause'));
   const hud = new Hud(app);
@@ -85,7 +86,9 @@ export function createUI(root: HTMLElement, app: AppApi): GameUI {
     show(s) {
       const next = view(face(s));
       if (s === screen && next === cur) { cur?.enter(s, s); return; }
-      const prev = screen, old = cur;
+      const prev = screen, old = cur, race = app.race;
+      // Was there anything to beat? Asked when a race starts, because afterwards the save already holds the new time.
+      if (s === 'race' && race && race !== entered) { entered = race; const k = `${race.track.def.id}:${race.difficulty}`; cx.before = { lap: k in app.save.bestLap, total: k in app.save.bestTotal }; }
       screen = s; cur = next;
       ui.dataset.screen = s;
       old?.leave?.(s);

@@ -38,7 +38,7 @@ ${foot([['ok', 'Start race', 'ok'], ['leftright', 'Circuit'], ['back', 'Back', '
     cards = app.tracks.map((t, i) => {
       const { el: c } = tpl(`<article class="poster" style="${posterVars(t)};--i:${i}" aria-label="${trackName(t)}">${emblem(t.id)}
 <div class="po-in"><p class="po-top">${app.setup.mode === 'gp' ? `<span>Round ${i + 1}</span>` : ''}${diffPips(t.difficulty)}</p>
-<h2>${trackName(t).split(' ').join('<br>')}</h2><p class="po-st">${t.subtitle}</p>
+<h2>${trackName(t).split(' ').join('<br>')}</h2><p class="po-st">${t.subtitle.replace(/(\d) (?=[ap]\.m\.)/g, '$1&nbsp;')}</p>
 <p class="po-bl">${t.blurb}</p><div class="po-more">${facts(t)}</div></div>
 <div class="po-map">${mapSVG(t, 500, 460, 24)}</div></article>`);
       nav.bind(c, {
