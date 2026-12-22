@@ -148,7 +148,8 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
     inp.drift = false;
     if (d.driftWait <= 0 && c.grounded && !c.drift && c.empTime === 0 && V > 30) {
       const turn = cornerAhead(track, c.s + V * 0.12, V, 1.1);
-      if (Math.abs(turn) > 0.34 && Math.sign(demand) === Math.sign(turn) && Math.abs(demand) > 0.3) {
+      // not before the bend asks for half the grip: a slide begun on the straight crosses the road and has to brake at the inside wall
+      if (Math.abs(turn) > 0.34 && Math.sign(demand) === Math.sign(turn) && Math.abs(demand) > 0.55) {
         if (d.rng() < d.cfg.drift + (d.effort > 0 ? d.effort * (1 - d.cfg.drift) * 0.85 : d.effort * d.cfg.drift * 0.85)) { d.drifting = true; d.driftDir = Math.sign(turn); d.stuck = 0; inp.drift = true; steer = d.driftDir * Math.max(0.4, Math.abs(steer)); }
         else d.driftWait = d.rng.range(0.8, 1.6);
       }

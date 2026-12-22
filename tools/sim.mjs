@@ -5,7 +5,8 @@
  *   npm run sim -- --track proving --races 8 --class pro
  *   npm run sim -- --study               only the average human / drift expert / no-drift comparison and medal check
  *   npm run sim -- --feel                step responses: launch, steering, drift, wall, jump (numbers; --png writes shots/sim/feel.png)
- *   npm run sim -- --human [--races 25]  a person at the keyboard (src/sim/human.ts) against the field: how close and how contested the races are, with the targets
+ *   npm run sim -- --human [--races 25]  a person at the keyboard (src/sim/human.ts) against the field: who wins, how close and how contested the races are, with the targets
+ *   npm run sim -- --par [--track <id>]  finds the par times of the rivals (PAR in src/sim/race.ts) after a change of handling, items or track
  *   npm run sim -- --rules               launch, cost of hits, walls without steering, drift tiers per corner, for a human driver, with the targets
  *   npm run sim -- --map --track <id>    where on the lap cars touch walls, bump, fall and overtake, per 100 m
  */
@@ -22,22 +23,48 @@ const fails = []; const check = (ok, msg) => { if (!ok) fails.push(msg); };
 
 if (arg('feel')) { const { feel } = await import('./lib/feel.mjs'); await feel(H, specs, arg('png')); process.exit(0); }
 
+/** Person races in parallel, one process per ten races: [{ t: circuit, d: class, w: person, n: races, s0: first seed, par? }] → results in the same order. */
+async function people(cells) {
+  const { spawn } = await import('node:child_process'), { cpus } = await import('node:os'), { fileURLToPath } = await import('node:url');
+  const jobs = cells.flatMap((c, i) => Array.from({ length: Math.ceil(c.n / 10) }, (_, k) => ({ ...c, i, n: Math.min(10, c.n - k * 10), s0: (c.s0 ?? 500) + k * 230 }))), out = cells.map(() => []); let next = 0;
+  const lane = async () => { while (next < jobs.length) { const j = jobs[next++]; await new Promise((ok, no) => { const p = spawn(process.execPath, [fileURLToPath(import.meta.url), '--cell', JSON.stringify(j)], { stdio: ['ignore', 'pipe', 'inherit'] }); let t = ''; p.stdout.on('data', (q) => (t += q)); p.on('close', (e) => { if (e) return no(new Error(`cell ${j.t} ${j.d} ${j.w} failed`)); out[j.i].push(...JSON.parse(t)); ok(); }); }); } };
+  await Promise.all(Array.from({ length: Math.max(1, cpus().length - 1) }, lane)); return out;
+}
+if (arg('cell')) {
+  const j = JSON.parse(arg('cell')), def = (await importTs(`src/tracks/${j.t}/layout.ts`)).def; if (j.par !== undefined) (H.PAR[j.t] ??= {})[j.d] = j.par;
+  const R = Array.from({ length: j.n }, (_, i) => { const r = H.runHuman(def, j.d, j.s0 + i * 23, specs, H.HUMANS[j.w]); return { ...r, prog: 0, drifts: 0, best: Math.min(...r.field.slice(1)) }; });
+  await new Promise((ok) => process.stdout.write(JSON.stringify(R), ok)); process.exit(0);
+} else if (arg('par')) {
+  // who the best rival is measured against, and how much earlier (seconds) that rival should be home on average
+  const aim = { cadet: ['decent', 0.1], pro: ['decent', 1.2], apex: ['expert', 0.3] }, n = +arg('races', 50), ks = klass ? [klass] : ['cadet', 'pro', 'apex'];
+  const cells = defs.flatMap((def) => ks.map((d) => ({ t: def.id, d, w: aim[d][0], n, par: H.PAR[def.id]?.[d] ?? Math.round(def.medals[2] * { cadet: 1.25, pro: 1, apex: 0.855 }[d]) })));
+  for (let round = 0; round < 4; round++) { cells.forEach((c) => (c.s0 = 3000 + round * 5000)); const R = await people(cells);
+    cells.forEach((c, i) => { const x = R[i].map((r) => r.time - r.best).sort((p, q) => p - q).slice(Math.floor(n * 0.1), Math.ceil(n * 0.9)), lead = mean(x); console.log(`round ${round + 1}  ${c.t.padEnd(11)} ${c.d.padEnd(5)} par ${c.par.toFixed(1)}: the best rival is home ${lead.toFixed(2)} s before the ${c.w} person (want ${aim[c.d][1]}), who wins ${Math.round(mean(R[i].map((r) => +(r.rank === 1))) * 100)}%`); (c.all ??= []).push(c.par + (lead - aim[c.d][1]) * 0.8); c.par = +c.all.at(-1).toFixed(1); }); }
+  console.log('\nPAR for src/sim/race.ts (mean of the last three rounds):'); for (const def of defs) console.log(`  ${def.id}: { ${cells.filter((c) => c.t === def.id).map((c) => `${c.d}: ${+mean(c.all.slice(1)).toFixed(1)}`).join(', ')} },`);
+  process.exit(0);
+}
+
 if (arg('human')) {
   const med = (a) => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; }, pct = (v) => `${Math.round(v * 100)}%`.padStart(4), who = arg('who');
-  // beginners may lose touch with the front above Cadet, and someone who drives well may run away on Cadet: only the pairs a class is made for have to meet the targets
-  const plan = [['beginner', 'cadet', true], ['decent', 'cadet'], ['beginner', 'pro'], ['decent', 'pro', true], ['expert', 'pro', true], ['decent', 'apex', true], ['expert', 'apex', true]].filter(([w, d]) => (!klass || d === klass) && (!who || w === who)), place = {};
-  for (const [w, d, goal] of plan) {
-    const rows = []; for (const def of defs.filter((q) => q.id !== 'proving' || only)) rows.push([def.id, Array.from({ length: races }, (_, i) => H.runHuman(def, d, 500 + i * 23, specs, H.HUMANS[w]))]);
-    console.log(`\n${w} on ${d}, ${races} races per circuit\n            margin   2+ in 40m  alone  leader<150m  last-lap lead change  place (wins, top 3)  behind winner   gaps to the winner, 2nd .. 8th             hits  falls  tiers/race    km/h me/AI (AI engine)`);
-    const sum = (R) => { const m = (f) => mean(R.map(f)); return { margin: med(R.map((r) => r.margin)), near2: m((r) => r.near2), alone: m((r) => r.alone), lead150: m((r) => r.lead150), last: m((r) => (r.lastLead > 0 ? 1 : 0)), changes: m((r) => r.leadChanges), rank: m((r) => r.rank), win: m((r) => (r.rank === 1 ? 1 : 0)), top3: m((r) => (r.rank <= 3 ? 1 : 0)), behind: med(R.map((r) => r.toWin)), gaps: [1, 2, 3, 4, 5, 6, 7].map((k) => med(R.map((r) => { const t = [...r.field].sort((a, b) => a - b); return t[k] - t[0]; }))), hits: m((r) => r.hits), falls: m((r) => r.falls), tiers: [0, 1, 2].map((k) => m((r) => r.tiers[k])), v: ['vMe', 'vAi', 'vAiFree'].map((k) => Math.round(Math.max(...R.map((r) => r[k])) * 3.6)) }; };
-    const line = (n, R) => { const q = sum(R); console.log(`${n.padEnd(11)} ${q.margin.toFixed(2).padStart(5)}s      ${pct(q.near2)}   ${pct(q.alone)}         ${pct(q.lead150)}         ${pct(q.last)} (${q.changes.toFixed(0)} in all)       ${q.rank.toFixed(1)} (${pct(q.win).trim()}, ${pct(q.top3).trim()})         ${q.behind.toFixed(1).padStart(5)}s   ${q.gaps.map((g) => g.toFixed(1).padStart(4)).join(' ')}   ${q.hits.toFixed(1).padStart(6)}   ${q.falls.toFixed(1)}   ${q.tiers.map((t) => t.toFixed(1)).join('/')}   ${q.v[0]}/${q.v[1]} (${q.v[2]})`); return q; };
-    for (const [n, R] of rows) line(n, R);
-    const q = line('ALL', rows.flatMap(([, R]) => R)); place[`${w}/${d}`] = q.rank;
-    if (goal) { check(q.margin < 1.5, `${w}/${d}: winning margin ${q.margin.toFixed(2)} s`); check(q.near2 > (w === 'expert' ? 0.38 : 0.45), `${w}/${d}: two rivals near for only ${pct(q.near2)}`); check(q.lead150 > 0.5, `${w}/${d}: leader in reach for only ${pct(q.lead150)}`); check(q.last > 0.4, `${w}/${d}: last-lap lead change in only ${pct(q.last)}`); }
-    if (d === 'pro') check(q.gaps[6] > 4 && q.gaps[6] < 10, `${w}/${d}: 1st to 8th ${q.gaps[6].toFixed(1)} s (want 4-10)`);
-    check(q.v[1] <= Math.max(q.v[0], H.FEEL.vCap * H.CLASS_TOP[d] * 3.6) * 1.02, `${w}/${d}: a rival does ${q.v[1]} km/h, the person ${q.v[0]}`);
+  const plan = [['beginner', 'cadet'], ['decent', 'cadet'], ['beginner', 'pro'], ['decent', 'pro'], ['expert', 'pro'], ['decent', 'apex'], ['expert', 'apex']].filter(([w, d]) => (!klass || d === klass) && (!who || w === who)), real = defs.filter((q) => q.id !== 'proving' || only);
+  const cells = plan.flatMap(([w, d]) => real.map((def) => ({ t: def.id, d, w, n: races }))), res = await people(cells);
+  /** Mean over all races inside lo..hi, give or take two standard errors. */
+  const want = (what, R, f, lo, hi, show = (v) => v.toFixed(2)) => { const v = R.map(f), m = mean(v), se = Math.sqrt(mean(v.map((q) => (q - m) ** 2)) / v.length); check(m + 2 * se >= lo && m - 2 * se <= hi, `${what} ${show(m)} (want ${show(lo)} to ${show(hi)})`); };
+  const win = (r) => +(r.rank === 1), last = (r) => +(r.lastLead > 0), own = (R) => med(R.filter(win).map((r) => r.margin));
+  for (const [w, d] of plan) {
+    console.log(`\n${w} on ${d}, ${races} races per circuit\n            place   wins  top 3   winning margin (own)  last-lap lead change   2+ in 40m  alone  leader<150m   behind winner   gaps to the winner, 2nd .. 8th             hits  falls  tiers/race    km/h me/AI (AI engine)`);
+    const line = (n, R) => { const m = (f) => mean(R.map(f)), gaps = [1, 2, 3, 4, 5, 6, 7].map((k) => med(R.map((r) => { const t = [...r.field].sort((a, b) => a - b); return t[k] - t[0]; }))), v = ['vMe', 'vAi', 'vAiFree'].map((k) => Math.round(Math.max(...R.map((r) => r[k])) * 3.6));
+      console.log(`${n.padEnd(11)} ${m((r) => r.rank).toFixed(2)}   ${pct(m(win))}   ${pct(m((r) => +(r.rank <= 3)))}   ${med(R.map((r) => r.margin)).toFixed(2).padStart(5)}s (${R.some(win) ? own(R).toFixed(1) + 's' : '-'})`.padEnd(56) + `${pct(m(last))} (${m((r) => r.leadChanges).toFixed(0)} in all)        ${pct(m((r) => r.near2))}   ${pct(m((r) => r.alone))}     ${pct(m((r) => r.lead150))}        ${med(R.map((r) => r.toWin)).toFixed(1).padStart(5)}s      ${gaps.map((g) => g.toFixed(1).padStart(4)).join(' ')}   ${m((r) => r.hits).toFixed(1).padStart(6)}   ${m((r) => r.falls).toFixed(1)}   ${[0, 1, 2].map((k) => m((r) => r.tiers[k]).toFixed(1)).join('/')}   ${v[0]}/${v[1]} (${v[2]})`); return { v, spread: gaps[6] }; };
+    real.forEach((def, i) => { const q = line(def.id, res[plan.findIndex(([a, b]) => a === w && b === d) * real.length + i]); if (w === 'decent' && d === 'pro') check(q.spread > 4 && q.spread < 10, `${def.id}/pro: 1st to 8th ${q.spread.toFixed(1)} s (want 4 to 10)`); });
+    const all = res.slice(plan.findIndex(([a, b]) => a === w && b === d) * real.length).slice(0, real.length).flat(), q = line('ALL', all), k = `${w} on ${d}:`, perc = (v) => `${Math.round(v * 100)}%`;
+    // driving well has to pay: an expert wins on Pro and is challenged on Apex, a decent player wins now and then on Pro and every other race on Cadet, a beginner is in the last group but not alone
+    if (d === 'pro') { if (w === 'beginner') want(`${k} place`, all, (r) => r.rank, 5, 6.5); else if (w === 'decent') { want(`${k} place`, all, (r) => r.rank, 2.5, 4); want(`${k} wins`, all, win, 0.15, 0.3, perc); want(`${k} lead changes on the last lap in`, all, last, 0.4, 0.65, perc); } else { want(`${k} place`, all, (r) => r.rank, 1, 1.5); want(`${k} wins`, all, win, 0.65, 1, perc); check(own(all) >= 1 && own(all) <= 4, `${k} wins by ${own(all).toFixed(1)} s (want 1 to 4)`); } }
+    if (w === 'decent' && d === 'cadet') { want(`${k} wins`, all, win, 0.35, 0.6, perc); check(med(all.map((r) => r.margin)) < 3, `${k} winning margin ${med(all.map((r) => r.margin)).toFixed(1)} s (want under 3)`); }
+    if (w === 'expert' && d === 'apex') want(`${k} wins`, all, win, 0.35, 0.5, perc);
+    // and nobody a class is made for should race alone
+    if ((w === 'beginner' && d === 'cadet') || (w === 'decent' && d !== 'cadet')) want(`${k} two rivals within 40 m`, all, (r) => r.near2, 0.45, 1, perc);
+    check(q.v[1] <= Math.max(q.v[0], H.FEEL.vCap * H.CLASS_TOP[d] * 3.6) * 1.02, `${k} a rival does ${q.v[1]} km/h, the person ${q.v[0]}`);
   }
-  if (place['beginner/pro'] && place['expert/pro']) check(place['beginner/pro'] - place['expert/pro'] > 1.5, `driving well gains too little on Pro: beginner ${f1(place['beginner/pro'])}, expert ${f1(place['expert/pro'])}`);
   console.log(fails.length ? `\nFAILED\n - ${fails.join('\n - ')}` : '\nALL TARGETS MET'); process.exit(fails.length ? 1 : 0);
 }
 

@@ -46,8 +46,9 @@ node tools/shot.mjs --track proving --s 900 --params "car=aurelle&livery=x&plain
 ## Races without graphics: `npm run sim`
 AI races on every registered track with lap times, spread, overtakes, wall hits, falls, stuck cars, items; then novice / average / no-drift / expert
 time trials with medal suggestions. Exit code 1 if a check fails. `-- --track <id> --races 8 --class pro`, `-- --study`, `-- --feel --png`.
-- `-- --human [--races 25]`: a person at the keyboard (`src/sim/human.ts`: beginner, decent, expert) against the field, per circuit: winning margin, rivals near, last-lap lead
-  changes, place, gaps from 1st to 8th. Fails when a target is missed. How rivals pace themselves is in `DIRECTOR` and `FINALE` in `src/sim/race.ts`.
+- `-- --human [--races 25]`: a person at the keyboard (`src/sim/human.ts`: beginner, decent, expert) against the field, per circuit: place, wins, winning margin, last-lap lead
+  changes, rivals near, gaps from 1st to 8th. Fails when a target is missed. How rivals pace themselves is in `DIRECTOR` and `PAR` in `src/sim/race.ts`. Uses all processor cores.
+- `-- --par [--track <id>]`: finds the par times of the rivals for `PAR`. Run it after every change of handling, items or layout: without it the wrong driver wins.
 - `-- --rules`: launch by throttle timing, cost of a hit, full throttle without steering, what drifting is worth, corners where tier 3 is reached; per circuit and class.
 - Medals: bronze a first evening, silver somebody who plays racing games, gold halfway to the scripted expert, author the expert. After a change to a circuit or the handling, set the
   suggested `medals` in the layouts and raise `TIMES` in `src/app/save.ts`, which drops old best times and ghosts.
