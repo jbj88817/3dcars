@@ -348,6 +348,8 @@ export class Engine implements RenderEngine {
     this.distortActive = true;
     const hist = this.dynamicScale; this.dynamicScale = false;
     for (let i = 0; i < 2; i++) { this.updateReflections(cam.position); this.render(cam, fx, 1 / 60, 0.1 * i); }
+    // programs nothing drew in these two frames (fade variants, rare effects) are resolved here, or their first use blocks a frame mid-race
+    for (const p of (r.info.programs ?? []) as unknown as { getUniforms(): unknown }[]) p.getUniforms();
     this.gl.finish();
     this.dynamicScale = hist; this.distortActive = false;
     for (const o of culled) o.frustumCulled = true;
