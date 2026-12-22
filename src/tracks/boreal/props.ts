@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { assetUrl } from '../../app/loader';
 import type { EnvContext } from '../../core/types';
-import type { Land } from './land';
+import { wide, type Land } from './land';
 
 export interface Sites { iceNames: string[]; ice: number[]; names: string[]; d: number[]; cable: number[][]; fires: number[][]; vents: number[][]; glow: number[][]; drift: number[][]; chimneys: number[][] }
 const STRIDE = 14, CELL = 420, DRONE_S = [60, 760, 3300, 4300, 7480] as const;
@@ -72,12 +72,33 @@ void main() {
 const _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _v4 = new THREE.Vector4();
 interface Priv { _multiDrawStarts: Int32Array; _multiDrawCounts: Int32Array; _multiDrawCount: number; _indirectTexture: THREE.DataTexture }
 
+const thin = new WeakMap<THREE.BufferGeometry, Uint32Array>(), CELLS = 15;
+/**
+ * A coarse index over the same vertices, for pieces that are a few pixels or shadow texels wide: vertices are gathered in a
+ * grid, each cell keeps its outermost point (silhouettes stay), hard edges keep their own normals.
+ */
+function coarse(g: THREE.BufferGeometry): Uint32Array {
+  let out = thin.get(g); if (out) return out;
+  const p = g.attributes.position, n = g.attributes.normal, ix = g.index!.array, V = p.count; if (ix.length < 1500) { out = new Uint32Array(0); thin.set(g, out); return out; }
+  const s = g.boundingSphere!, k = CELLS / (2 * s.radius), cell = new Int32Array(V), rep = new Int32Array(V), top = new Map<number, number>(), best = new Map<number, number>(), far = (i: number) => (p.getX(i) - s.center.x) ** 2 + (p.getY(i) - s.center.y) ** 2 + (p.getZ(i) - s.center.z) ** 2, gap = (a: number, b: number) => (p.getX(a) - p.getX(b)) ** 2 + (p.getY(a) - p.getY(b)) ** 2 + (p.getZ(a) - p.getZ(b)) ** 2;
+  const at = (v: number, c: number) => Math.min(CELLS, Math.max(0, Math.floor((v - c + s.radius) * k)));
+  const side = (i: number) => { if (!n) return 0; const x = n.getX(i), y = n.getY(i), z = n.getZ(i), ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z); return ax > ay && ax > az ? (x > 0 ? 0 : 1) : ay > az ? (y > 0 ? 2 : 3) : z > 0 ? 4 : 5; };
+  for (let i = 0; i < V; i++) { const c = cell[i] = at(p.getX(i), s.center.x) + 16 * (at(p.getY(i), s.center.y) + 16 * at(p.getZ(i), s.center.z)), t = top.get(c); if (t === undefined || far(i) > far(t)) top.set(c, i); }
+  for (let i = 0; i < V; i++) { const c = cell[i], q = c * 6 + side(i), t = top.get(c)!, b = best.get(q); if (b === undefined || gap(i, t) < gap(b, t)) best.set(q, i); rep[i] = q; }
+  const idx: number[] = []; for (let i = 0; i < ix.length; i += 3) { const a = ix[i], b = ix[i + 1], c = ix[i + 2]; if (cell[a] === cell[b] || cell[b] === cell[c] || cell[a] === cell[c]) continue; idx.push(best.get(rep[a])!, best.get(rep[b])!, best.get(rep[c])!); }
+  out = new Uint32Array(idx); thin.set(g, out); return out;
+}
+
 /** BatchedMesh with a lean culling loop: frustum and size on screen, no sorting, nothing allocated. */
 export class Batch extends THREE.BatchedMesh {
-  private n = 0; private sph: Float32Array; private gid: Uint16Array; private st: number[] = []; private ct: number[] = []; private gs: THREE.Sphere[] = []; private noShadow: Uint8Array; private ids = new Map<THREE.BufferGeometry, number>(); tiny = 0.0032; tinyShadow = 0.4;
+  private n = 0; private sph: Float32Array; private gid: Uint16Array; private st: number[] = []; private ct: number[] = []; private lt: number[] = []; private gs: THREE.Sphere[] = []; private noShadow: Uint8Array; private ids = new Map<THREE.BufferGeometry, number>(); tiny = 0.0032; tinyShadow = 0.4;
+  /** Coarse index below this radius over distance (about 13 px at 1080p), and below this share of the half width of a wide cascade. */
+  rough = 0.017; roughShadow = 0.026;
   constructor(max: number, geos: THREE.BufferGeometry[], mat: THREE.Material) {
-    let v = 0, i = 0; for (const g of geos) { v += g.attributes.position.count; i += g.index!.count; } super(max, v, i, mat); this.sph = new Float32Array(max * 4); this.gid = new Uint16Array(max); this.noShadow = new Uint8Array(max); this.sortObjects = false; this.perObjectFrustumCulled = false;
-    for (const g of geos) { const id = this.addGeometry(g), r = this.getGeometryRangeAt(id)!; this.ids.set(g, id); this.st[id] = r.start; this.ct[id] = r.count; if (!g.boundingSphere) g.computeBoundingSphere(); this.gs[id] = g.boundingSphere!; }
+    let v = 0, i = 0; for (const g of geos) { if (!g.boundingSphere) g.computeBoundingSphere(); v += g.attributes.position.count; i += g.index!.count + coarse(g).length; } super(max, v, i, mat); this.sph = new Float32Array(max * 4); this.gid = new Uint16Array(max); this.noShadow = new Uint8Array(max); this.sortObjects = false; this.perObjectFrustumCulled = false;
+    for (const g of geos) { // the coarse index sits right behind the full one
+      const lod = coarse(g), id = this.addGeometry(g, -1, g.index!.count + lod.length), r = this.getGeometryRangeAt(id)! as { start: number; count: number; vertexStart: number }, a = this.geometry.index!.array; this.ids.set(g, id); this.st[id] = r.start; this.ct[id] = r.count; this.lt[id] = lod.length; for (let q = 0; q < lod.length; q++) a[r.start + r.count + q] = lod[q] + r.vertexStart; this.gs[id] = g.boundingSphere!;
+    }
   }
   put(g: THREE.BufferGeometry, m: THREE.Matrix4, tint: number, seed: number, shadow = true) { const id = this.ids.get(g)!, i = this.addInstance(id); this.gid[i] = id; this.n = i + 1; this.noShadow[i] = shadow ? 0 : 1; this.setColorAt(i, _v4.set(tint, seed, 0, 1) as unknown as THREE.Color); this.move(i, m); return i; }
   move(i: number, m: THREE.Matrix4) { this.setMatrixAt(i, m); const e = m.elements, s = this.gs[this.gid[i]], c = s.center, o = i * 4; this.sph[o] = e[0] * c.x + e[4] * c.y + e[8] * c.z + e[12]; this.sph[o + 1] = e[1] * c.x + e[5] * c.y + e[9] * c.z + e[13]; this.sph[o + 2] = e[2] * c.x + e[6] * c.y + e[10] * c.z + e[14]; this.sph[o + 3] = s.radius * Math.sqrt(Math.max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2], e[4] * e[4] + e[5] * e[5] + e[6] * e[6], e[8] * e[8] + e[9] * e[9] + e[10] * e[10])); }
@@ -85,12 +106,14 @@ export class Batch extends THREE.BatchedMesh {
   seal() { const b = new THREE.Box3(), s = this.sph; for (let i = 0; i < this.n; i++) { const r = s[i * 4 + 3]; b.expandByPoint(_p.set(s[i * 4] - r, s[i * 4 + 1] - r, s[i * 4 + 2] - r)); b.expandByPoint(_p.set(s[i * 4] + r, s[i * 4 + 1] + r, s[i * 4 + 2] + r)); } this.boundingBox = b; this.boundingSphere = b.getBoundingSphere(new THREE.Sphere()); return this; }
   private cull(cam: THREE.Camera, shadow: boolean) {
     _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _f.setFromProjectionMatrix(_m, cam.coordinateSystem, (cam as THREE.PerspectiveCamera).reversedDepth); _p.setFromMatrixPosition(cam.matrixWorld);
-    const t = this as unknown as Priv, out = t._indirectTexture.image.data as Uint32Array, st = t._multiDrawStarts, ct = t._multiDrawCounts, { sph, gid } = this, P = _f.planes, bytes = this.geometry.index!.array.BYTES_PER_ELEMENT, k2 = (cam as THREE.PerspectiveCamera).fov === 90 && (cam as THREE.PerspectiveCamera).aspect === 1 ? 0.0049 : this.tiny * this.tiny; let k = 0;
+    const t = this as unknown as Priv, out = t._indirectTexture.image.data as Uint32Array, st = t._multiDrawStarts, ct = t._multiDrawCounts, { sph, gid } = this, P = _f.planes, bytes = this.geometry.index!.array.BYTES_PER_ELEMENT, cube = (cam as THREE.PerspectiveCamera).fov === 90 && (cam as THREE.PerspectiveCamera).aspect === 1;
+    // shadows: nothing under a few texels, coarse pieces in the wide cascade; views: by size on screen
+    const half = 1 / cam.projectionMatrix.elements[0], small = shadow ? Math.max(this.tinyShadow, half * 0.0045) : 0, rough = shadow ? (wide(cam) ? half * this.roughShadow : 0) : 0, k2 = cube ? 0.0049 : this.tiny * this.tiny, l2 = cube ? 1e9 : this.rough * this.rough; let k = 0;
     next: for (let i = 0; i < this.n; i++) {
-      const o = i * 4, x = sph[o], y = sph[o + 1], z = sph[o + 2], r = sph[o + 3];
-      if (shadow) { if (r < this.tinyShadow || this.noShadow[i]) continue; } else { const dx = x - _p.x, dy = y - _p.y, dz = z - _p.z; if (r * r < k2 * (this.noShadow[i] ? 6 : 1) * (dx * dx + dy * dy + dz * dz)) continue; }
+      const o = i * 4, x = sph[o], y = sph[o + 1], z = sph[o + 2], r = sph[o + 3]; let lod: boolean;
+      if (shadow) { if (r < small || this.noShadow[i]) continue; lod = r < rough; } else { const dx = x - _p.x, dy = y - _p.y, dz = z - _p.z, d2 = dx * dx + dy * dy + dz * dz; if (r * r < k2 * (this.noShadow[i] ? 6 : 1) * d2) continue; lod = r * r < l2 * d2; }
       for (let q = 0; q < 6; q++) { const pl = P[q], N = pl.normal; if (N.x * x + N.y * y + N.z * z + pl.constant < -r) continue next; }
-      const g = gid[i]; st[k] = this.st[g] * bytes; ct[k] = this.ct[g]; out[k++] = i;
+      const g = gid[i], l = lod ? this.lt[g] : 0; st[k] = (l ? this.st[g] + this.ct[g] : this.st[g]) * bytes; ct[k] = l || this.ct[g]; out[k++] = i;
     }
     t._multiDrawCount = k; t._indirectTexture.needsUpdate = true;
   }
@@ -113,7 +136,7 @@ export async function buildProps(ctx: EnvContext, land: Land, signs: THREE.Textu
   }
   // ── free-standing ice: same material as the glacier ──
   { const ig = new Map<string, THREE.BufferGeometry>(); serac.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const g = m.geometry; if (!(g.index!.array instanceof Uint32Array)) g.setIndex(new THREE.BufferAttribute(new Uint32Array(g.index!.array), 1)); g.computeBoundingSphere(); ig.set(m.name, g); });
-    const e = sites.ice, k = e.length / 9, b = new Batch(k, [...ig.values()], land.looseMat); b.name = 'seracs'; b.tiny = low ? 0.018 : 0.012;
+    const e = sites.ice, k = e.length / 9, b = new Batch(k, [...ig.values()], land.looseMat); b.name = 'seracs'; b.tiny = low ? 0.018 : 0.012; b.rough = 0.026; b.roughShadow = 0.045;
     for (let i = 0; i < k; i++) { const o = i * 9; b.put(ig.get(sites.iceNames[e[o]])!, M.compose(_p.set(e[o + 1], e[o + 2], e[o + 3]), _q.set(e[o + 4], e[o + 5], e[o + 6], e[o + 7]), _s.setScalar(e[o + 8])), 0, 0); }
     b.seal(); b.castShadow = true; group.add(b); batches.push(b); }
   // ── things that move: rotors, cable cars, drones, the airship ──

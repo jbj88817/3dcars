@@ -47,6 +47,9 @@ function unpack(r: THREE.WebGLRenderer, src: THREE.Texture, size: number): THREE
 
 export interface Land { group: THREE.Group; update(cam: THREE.Camera): void; uniforms: Record<string, THREE.IUniform>; iceMat: THREE.ShaderMaterial; looseMat: THREE.ShaderMaterial; dispose(): void }
 
+/** Shadow camera of a wide cascade: its texels are bigger than half a metre. */
+export const wide = (cam: THREE.Camera) => (cam as THREE.OrthographicCamera).isOrthographicCamera === true && cam.projectionMatrix.elements[0] < 1 / 200;
+
 function batch(meshes: THREE.Mesh[], mat: THREE.Material, name: string): THREE.BatchedMesh {
   let v = 0, i = 0; for (const m of meshes) { v += m.geometry.attributes.position.count; i += m.geometry.index!.count; }
   const b = new THREE.BatchedMesh(meshes.length, v, i, mat); b.name = name; b.sortObjects = true; b.perObjectFrustumCulled = true; b.frustumCulled = false; b.receiveShadow = false;
@@ -104,15 +107,18 @@ export async function buildLand(ctx: EnvContext): Promise<Land> {
   const tm: THREE.Mesh[] = [], im: THREE.Mesh[] = []; terrain.updateMatrixWorld(true);
   terrain.traverse((o) => { if ((o as THREE.Mesh).isMesh) tm.push(o as THREE.Mesh); }); ice.traverse((o) => { if ((o as THREE.Mesh).isMesh) im.push(o as THREE.Mesh); });
   const coarse = /^lo/, land = batch(tm.filter((m) => !coarse.test(m.name)), landMat, 'land'), iceB_ = batch(im.filter((m) => !coarse.test(m.name)), iceMat, 'ice'), landR = batch(tm.filter((m) => coarse.test(m.name)), landMat, 'landReflected'), iceR = batch(im.filter((m) => coarse.test(m.name)), iceMat, 'iceReflected'); iceB_.castShadow = true; land.layers.set(1); iceB_.layers.set(1); landR.layers.set(2); iceR.layers.set(2); group.add(land, iceB_, landR, iceR);
+  const sm = new THREE.MeshBasicMaterial();
   // far tiles of the glacier are drawn from their coarse twins
   const fine = im.filter((m) => !coarse.test(m.name)), twin = fine.map((m) => im.find((q) => q.name === 'low' + m.name) ?? null), lodAt: { x: number; z: number; near: number; far: number; on: boolean }[] = [], far = new THREE.BatchedMesh(Math.max(1, twin.length), twin.reduce((a, m) => a + (m ? m.geometry.attributes.position.count : 0), 3), twin.reduce((a, m) => a + (m ? m.geometry.index!.count : 0), 3), iceMat), at = new THREE.Vector3();
   far.name = 'iceFar'; far.frustumCulled = false; far.layers.set(1); group.add(far);
   fine.forEach((m, i) => { const t = twin[i]; if (!t) return; m.geometry.computeBoundingSphere(); const c = m.geometry.boundingSphere!.center, id = far.addInstance(far.addGeometry(t.geometry)); far.setVisibleAt(id, false); lodAt.push({ x: c.x, z: c.z, near: i, far: id, on: false }); });
+  // and so are the shadows of all tiles in the wide cascade
+  const cast = batch(fine.map((m, i) => twin[i] ?? m), sm, 'iceShadow'), draw = THREE.BatchedMesh.prototype.onBeforeShadow, only = (b: THREE.BatchedMesh, w: boolean) => { b.castShadow = true; b.onBeforeShadow = function (this: THREE.BatchedMesh, r, o, c, sc, g, m, gr) { if (wide(sc) === w) draw.call(this, r, o, c, sc, g, m, gr); else (this as unknown as { _multiDrawCount: number })._multiDrawCount = 0; }; }; cast.layers.set(3); group.add(cast); only(iceB_, false); only(cast, true);
   const update = (cam: THREE.Camera) => { at.setFromMatrixPosition(cam.matrixWorld); for (const q of lodAt) { const d2 = (q.x - at.x) ** 2 + (q.z - at.z) ** 2, on = d2 > (q.on ? 460 * 460 : 520 * 520); if (on !== q.on) { q.on = on; iceB_.setVisibleAt(q.near, !on); far.setVisibleAt(q.far, on); } } };
   // hills shade the road through a lowered copy that only exists for the shadow maps: no self-shadowing at this low sun
-  const near = tm.filter((m) => !m.name.startsWith('out')), sm = new THREE.MeshBasicMaterial(), sh = batch(near.filter((m) => m.name.startsWith('in')), sm, 'landShadow'); sh.position.y = -1.6; sh.castShadow = true; sh.layers.set(3); group.add(sh);
+  const near = tm.filter((m) => !m.name.startsWith('out')), sh = batch(near.filter((m) => m.name.startsWith('in')), sm, 'landShadow'); sh.position.y = -1.6; sh.castShadow = true; sh.layers.set(3); group.add(sh);
   group.add(makeWater(ctx, uniforms), makeFloor(uniforms));
-  return { group, uniforms, iceMat, looseMat, update, dispose() { looseMat.dispose(); [land, iceB_, landR, iceR, far, sh].forEach((b) => b.dispose()); landMat.dispose(); iceMat.dispose(); sm.dispose(); inRT.dispose(); outRT.dispose(); snow.dispose(); iceN.dispose(); iceB.dispose(); } };
+  return { group, uniforms, iceMat, looseMat, update, dispose() { looseMat.dispose(); [land, iceB_, landR, iceR, far, cast, sh].forEach((b) => b.dispose()); landMat.dispose(); iceMat.dispose(); sm.dispose(); inRT.dispose(); outRT.dispose(); snow.dispose(); iceN.dispose(); iceB.dispose(); } };
 }
 
 /** Proglacial lake and river: still black water between plates of young ice. */
