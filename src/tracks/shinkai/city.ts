@@ -1,6 +1,7 @@
 /** The one material of the city: kit pieces carry material ids per vertex, instances carry seed, style, sign cell and accent colour. */
 import * as THREE from 'three';
 import { VOLUME_GLSL } from './light';
+import { MIRROR_GLSL } from './mirror';
 
 export const hex = (s: string) => new THREE.Color(s);
 const V = (s: string, k = 1) => { const c = hex(s); return `vec3(${(c.r * k).toFixed(4)}, ${(c.g * k).toFixed(4)}, ${(c.b * k).toFixed(4)})`; };
@@ -82,7 +83,8 @@ const FRAG = /* glsl */`
 #include <ag_common>
 #include <ag_env>
 ${VOLUME_GLSL}
-uniform sampler2D agNoiseTex, agRipple, uSigns, uRooms; uniform float uFlash, uStart; uniform vec4 uBoard;
+${MIRROR_GLSL}
+uniform sampler2D agNoiseTex, agRipple, uSigns, uRooms; uniform float uFlash, uStart; uniform vec4 uPlaza;
 varying vec3 vP; varying vec3 vN; varying vec2 vUv; varying vec4 vM; varying vec4 vI; varying vec4 vC; varying vec4 vAlb;
 const vec3 ORANGE = ${V(PAL.orange)}, AMBER = ${V(PAL.amber)}, CANDLE = ${V(PAL.candle)}, IVORY = ${V(PAL.ivory)}, JADE = ${V(PAL.jade)}, MINT = ${V(PAL.mint)}, CRIMSON = ${V(PAL.crimson)}, STEEL = ${V(PAL.steel)};
 
@@ -133,7 +135,7 @@ vec3 grid(vec3 rd, vec3 T, vec3 N, int st, float br, float dist, inout vec3 alb,
   vec2 lo = st == 1 ? vec2(0.03, 0.22) : st == 2 ? vec2(0.27, 0.3) : st == 3 ? vec2(0.36, 0.1) : st == 8 ? vec2(0.08, 0.18) : vec2(0.14, 0.26), hi = st == 1 ? vec2(0.97, 0.86) : st == 2 ? vec2(0.73, 0.76) : st == 3 ? vec2(0.64, 0.9) : st == 8 ? vec2(0.92, 0.8) : vec2(0.86, 0.8);
   vec2 e = fw * 0.7 + 0.004; vec2 a = smoothstep(lo - e, lo + e, f) * (1.0 - smoothstep(hi - e, hi + e, f)); float win = a.x * a.y;
   vec2 bl = floor(id / (st == 8 ? vec2(3.0, 5.0) : vec2(3.0, 4.0))); float cl = agHash21(bl + bs), h = agHash21(id + bs * 3.1 + 11.0), floorOn = agHash21(vec2(id.y, bs + 5.0));
-  float dens = (st == 1 ? 0.16 + 0.75 * step(0.72, floorOn) : st == 8 ? 0.42 : st == 9 ? 0.85 : 0.26) * (0.35 + 1.3 * cl) * br * 1.7;
+  float dens = (st == 1 ? 0.16 + 0.75 * step(0.72, floorOn) : st == 8 ? 0.42 : st == 9 ? 0.85 : 0.26) * (0.10 + 1.9 * cl * cl) * br * 1.7;
   float on = step(h, dens), v = 0.45 + 1.1 * fract(h * 37.0);
   float tone = agHash21(id * 1.7 + bs); vec3 col = st == 1 ? mix(STEEL, IVORY, step(0.6, floorOn)) * 0.75 : tone < 0.6 ? CANDLE : tone < 0.82 ? IVORY : tone < 0.93 ? mix(MINT, STEEL, 0.6) : AMBER;
   float area = (hi.x - lo.x) * (hi.y - lo.y); vec3 avgCol = st == 1 ? mix(STEEL, IVORY, 0.4) * 0.7 : mix(CANDLE, STEEL, 0.18);
@@ -187,7 +189,7 @@ void main() {
         if (m == 4) { float c = sin(vUv.x * 38.0); N = normalize(N + T * c * 0.4 * nearF); alb = mix(alb, ${V('#5a2f18')} * 0.7, smoothstep(0.55, 0.8, n.a) * 0.6); }
       } else if (m == 12) { vec2 q = abs(fract(wu * vec2(3.3, 6.6)) - 0.5); alb *= 1.0 - 0.45 * nearF * smoothstep(0.42, 0.48, max(q.x, q.y)); alb *= 0.7 + 0.6 * n.g; }
       else if (m == 8 || m == 26) { if (m == 26) em += cityLight(vP - N * 3.0) * 0.03; }
-      if (m == 27) { vec2 rp = (texture2D(agRipple, vP.xz / 2.4).rg + texture2D(agRipple, vP.xz / 3.7 + 0.4).rg - 1.0) * nearF; N = normalize(vec3(rp.x * 0.45, 1.0, rp.y * 0.45)); alb = vec3(0.004, 0.009, 0.011); gloss = 0.98; out_ = gloss * smoothstep(260.0, 160.0, dist); }
+      if (m == 27) { vec2 rp = (texture2D(agRipple, vP.xz / 2.4).rg + texture2D(agRipple, vP.xz / 3.7 + 0.4).rg - 1.0) * nearF; N = normalize(vec3(rp.x * 0.45, 1.0, rp.y * 0.45)); alb = vec3(0.004, 0.009, 0.011); gloss = 0.98; out_ = gloss * smoothstep(260.0, 160.0, dist); em += holoMirror(vP, reflect(-Vd, N)) * (0.12 + 0.88 * pow(1.0 - max(dot(N, Vd), 0.0), 3.0)) * 1.3; float q = length(vP.xz - uPlaza.xz); for (int i = 0; i < 5; i++) { float R = 15.0 + 17.5 * float(i); em += mix(JADE, IVORY, 0.25) * smoothstep(0.22 + fwidth(q), 0.12, abs(q - R)) * (0.7 + 0.6 * sin(agTime.x * 1.1 - float(i) * 1.2)) * 1.6; } }
       else if (N.y > 0.6) {                                      // rain stands on everything flat
         float pud = smoothstep(0.45, 0.62, n.g * 0.75 + n2.g * 0.25 + (m == 15 ? 0.06 : -0.08)); vec2 rp = (texture2D(agRipple, vP.xz / 2.4).rg * 2.0 - 1.0) * nearF; vec2 joint = abs(fract(vP.xz * 0.5) - 0.5);
         if (m == 15) alb *= 1.0 - 0.35 * nearF * smoothstep(0.47, 0.49, max(joint.x, joint.y));
@@ -203,6 +205,7 @@ void main() {
     else c += cityLight(vP + R * 5.0) * 0.10 * mir;
     c += rf * mir * mix(ao, 1.0, 0.4);
   }
+  if (dist > 140.0) { float hz = 1.0 - exp(-(dist - 140.0) * 0.00115); vec3 haze = mix(vec3(0.060, 0.034, 0.022), vec3(0.020, 0.030, 0.052), smoothstep(20.0, 210.0, vP.y)) + uFlash * vec3(0.05, 0.07, 0.12); c = mix(c, haze, hz * 0.88); }   // rain and city glow between here and there
   gl_FragColor = vec4(min(c, vec3(60.0)), out_);
 }`;
 

@@ -22,7 +22,7 @@ void main() {
   c += (glow * dirW + vec3(0.004, 0.05, 0.034) * dirJ) * exp(-max(y, 0.0) * 5.5);
   if (y > 0.012) {                                       // cloud base, lit from beneath by the streets
     vec2 p = d.xz / (y + 0.10) * 0.10; vec4 a = nz(p + vec2(t * 0.0011, 0.0)), b = nz(p * 2.7 + vec2(0.0, t * 0.0019) + a.rg * 0.10), e = nz(p * 7.0 - a.gr * 0.2); float dn = a.g * 0.55 + b.r * 0.32 + e.g * 0.13, cov = smoothstep(0.40, 0.68, dn), thick = smoothstep(0.45, 0.8, dn);
-    float up = exp(-y * 2.3); vec3 under = (glow * (0.35 + 1.6 * smoothstep(0.35, 0.7, a.r)) * dirW * 1.1 + vec3(0.005, 0.045, 0.034) * dirJ * 1.4 + vec3(0.010, 0.017, 0.034)) * up; vec3 cl = mix(under * (0.55 + 0.9 * (1.0 - thick)), under * 0.32 + vec3(0.003, 0.005, 0.010), smoothstep(0.35, 0.95, e.g * 0.5 + b.g * 0.5));
+    float up = exp(-y * 1.7); vec3 under = (glow * (0.25 + 3.4 * smoothstep(0.35, 0.7, a.r) * (0.4 + 0.6 * b.g)) * dirW * 1.7 + vec3(0.005, 0.045, 0.034) * dirJ * 2.2 + vec3(0.012, 0.022, 0.046)) * up; vec3 cl = under * mix(1.35, 0.35, smoothstep(0.36, 0.66, e.g * 0.45 + b.g * 0.55)) + vec3(0.002, 0.004, 0.009);
     c = mix(c, cl, cov * smoothstep(0.012, 0.10, y));
     float az = dot(normalize(d.xz + 1e-4), uFlashDir), fl = uFlash * (0.15 + 0.85 * pow(max(az, 0.0), 5.0)) * exp(-y * 1.6); c += vec3(0.42, 0.56, 0.95) * fl * (0.18 + 1.1 * (1.0 - thick) * cov + 0.4 * (1.0 - cov));
   }

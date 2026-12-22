@@ -5,6 +5,7 @@ import { cityMaterial } from './city';
 import { Field, readKit } from './field';
 import { glows, shafts, steam, trafficLights } from './fx';
 import { def } from './layout';
+import { Holograms } from './holo';
 import { LightGrid } from './light';
 import { look, moods, road } from './look';
 import { Movers } from './movers';
@@ -34,13 +35,14 @@ function lodFor(name: string, r: number) {
 async function build(ctx: EnvContext): Promise<TrackEnvironment> {
   const { track, shared, quality } = ctx, low = quality === 'low', density = low ? 0.35 : quality === 'medium' ? 0.7 : 1, detail = low ? 0.55 : quality === 'medium' ? 0.8 : quality === 'ultra' ? 1.3 : 1;
   const base = `${import.meta.env.BASE_URL}assets/shinkai/`, tex = (n: string) => new THREE.TextureLoader().loadAsync(base + n).then((t) => { t.colorSpace = THREE.NoColorSpace; t.anisotropy = low ? 1 : 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t; });
-  const files = Promise.all([ctx.loadModel('shinkai/kit.glb'), tex('signs.webp'), tex('rooms.webp')]);
+  const files = Promise.all([ctx.loadModel('shinkai/kit.glb'), ctx.loadModel('shinkai/dancer.glb'), tex('signs.webp'), tex('rooms.webp')]);
   const group = new THREE.Group(); group.name = 'shinkai'; const t0 = performance.now();
   const path = new Path(track), light = new LightGrid(new THREE.Vector3(-260, 26, -1770), new THREE.Vector3(1400, 156, 770)); ctx.progress(0.1);
-  const [root, signs, rooms] = await files; ctx.progress(0.45); const kit = readKit(root), t1 = performance.now();
+  const [root, dancer, signs, rooms] = await files; ctx.progress(0.45); const kit = readKit(root), t1 = performance.now();
 
   const flash = { value: 0 }, flashDir = { value: new THREE.Vector2(0, -1) }, start = { value: 0 };
-  const vol = light.uniforms, cityU = (inst: THREE.IUniform) => ({ uInst: inst, uSigns: { value: signs }, uRooms: { value: rooms }, uFlash: flash, uStart: start, uBoard: { value: new THREE.Vector4() }, agNoiseTex: shared.agNoiseTex, agRipple: shared.agRipple, agEnv: shared.agEnv, agEnvLod: shared.agEnvLod, ...vol });
+  const plazaU = { value: new THREE.Vector4() }, holoU = { value: new THREE.Vector4(0, -1e4, 0, 1) };
+  const vol = light.uniforms, cityU = (inst: THREE.IUniform) => ({ uInst: inst, uSigns: { value: signs }, uRooms: { value: rooms }, uFlash: flash, uStart: start, uPlaza: plazaU, uHolo: holoU, agNoiseTex: shared.agNoiseTex, agRipple: shared.agRipple, agEnv: shared.agEnv, agEnvLod: shared.agEnvLod, ...vol });
   const mats: THREE.Material[] = [], keep = <T extends THREE.Material>(m: T) => { mats.push(m); return m; };
   const instTex: THREE.IUniform = { value: null }, mCity = keep(cityMaterial(cityU(instTex))), mLeaf = keep(cityMaterial(cityU(instTex), { double: true })), mFlat = keep(cityMaterial(cityU({ value: null }), { flat: true }));
   const field = new Field(kit, (n) => (n.startsWith('tree') || n === 'stand' ? mLeaf : mCity), lodFor), P = plan(path, field, light, density); ctx.progress(0.7); const t2 = performance.now();
@@ -60,7 +62,12 @@ async function build(ctx: EnvContext): Promise<TrackEnvironment> {
 
   const lanes: Parameters<typeof trafficLights>[0] = []; { const q = rng(9); for (let i = 0; i < (low ? 8 : 26); i++) { const a = q() * 6.283, d = 300 + q() * 900, x = 520 + Math.sin(a) * d, z = -560 + Math.cos(a) * d, t = a + 1.57 + (q() - 0.5) * 0.9, len = 1400 + q() * 900; lanes.push({ x: x - Math.sin(t) * len / 2, y: 70 + q() * 190, z: z - Math.cos(t) * len / 2, dx: Math.sin(t), dy: 0, dz: Math.cos(t), len, speed: 34 + q() * 20, n: 46 + Math.floor(q() * 40), spread: 14 }); } }
   const soft = { agNoiseTex: shared.agNoiseTex, agSceneDepth: shared.agSceneDepth, agProjZ: shared.agProjZ, ...vol };
-  const fx = [steam(P.steam, low ? 2 : 4, soft), shafts(P.shafts, soft), glows(P.glows, soft), trafficLights(lanes), roadLight(track, { agNoiseTex: shared.agNoiseTex, ...vol })]; for (const f of fx) { group.add(f); mats.push(f.material as THREE.Material); }
+  const fx = [steam(P.steam, low ? 2 : 4, soft), shafts(P.shafts, soft), glows(P.glows, soft), trafficLights(lanes), roadLight(track, { agNoiseTex: shared.agNoiseTex, uHolo: holoU, ...vol })]; for (const f of fx) { group.add(f); mats.push(f.material as THREE.Material); }
+
+  // holograms
+  const q = P.plaza, stage = new THREE.Vector3(q.x + 8, q.y + 2.2, q.z - 30), dance = 38; plazaU.value.set(q.x, q.y, q.z, q.r); holoU.value.set(stage.x, stage.y, stage.z, 72); P.proxy.quad(stage.x, stage.y + 32, stage.z, 0.7, 0.7, 22, 62, C.jade, 0.5); P.proxy.quad(stage.x, stage.y + 32, stage.z, -0.7, 0.7, 22, 62, C.jade, 0.5);
+  let body: THREE.BufferGeometry | null = null; dancer.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) body = m.geometry; });
+  const holo = new Holograms(body!, stage, dance, shared.agNoiseTex, [q.x, q.y + 34, q.z, 118, 118, 7, 0.4, 13, 26, q.x, q.y + 46, q.z, 132, 132, 6, 2.6, 13, 19, q.x, q.y + 28, q.z, 100, 104, 5, 4.4, 13, 21, 700, 152, -640, 210, 150, 14, 1.0, -15, 44, 60, 108, -300, 70, 190, 9, 2.0, 12, 24]); group.add(holo.group); mats.push(...holo.mats); holo.update(0);
 
   const proxy = new THREE.Mesh(P.proxy.build(), keep(new THREE.ShaderMaterial({ name: 'shinkaiProxy', vertexColors: true, side: THREE.DoubleSide, vertexShader: 'varying vec3 vK; void main() { vK = color; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying vec3 vK; void main() { gl_FragColor = vec4(vK, 0.0); }' }))); proxy.layers.set(2); proxy.frustumCulled = false; proxy.matrixAutoUpdate = false; group.add(proxy);
   const sky = createSky(shared, flash, flashDir); mats.push(sky.material as THREE.Material); ctx.progress(1);
@@ -70,7 +77,7 @@ async function build(ctx: EnvContext): Promise<TrackEnvironment> {
   return {
     group, sky, look, road, lookAt: mood,
     update(_dt, time, camera, race) {
-      field.cull(camera, detail);
+      field.cull(camera, detail); holo.update(time);
       const k = Math.floor(time / 23), h = Math.abs(Math.sin(k * 91.7)), t = time - k * 23 - 4 - h * 12, p = (x: number) => (x < 0 ? 0 : (1 - Math.exp(-x * 13)) * Math.exp(-x * 3.4)); flash.value = 1.25 * (p(t) + 0.55 * p(t - 0.55)); flashDir.value.set(Math.sin(k * 2.4), Math.cos(k * 2.4));
       start.value = race?.phase === 'countdown' ? Math.max(0, Math.min(5, 5 + Math.floor(race.time * 1.6))) : race?.phase === 'racing' && race.time < 4 ? -1 : 0;
     },

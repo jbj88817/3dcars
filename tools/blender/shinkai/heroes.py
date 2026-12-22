@@ -152,10 +152,10 @@ def tunnel(q):
     g = G(); L = 3.02; b = .1 if q == 0 else 0; W, H = 13.6, 9.2
     pr = [(W + .3, -1.6), (W, .6), (W, 4.6), (W - 1.6, 7.6), (W - 4.6, H), (0, H + .5)]
     for s in (-1, 1):
-        for (x0, y0), (x1, y1) in zip(pr, pr[1:]): p = [(s * x0, y0, L), (s * x0, y0, -L), (s * x1, y1, -L), (s * x1, y1, L)]; m = 'tile' if y0 < 4 else 'concrete'; g.face(p if s > 0 else p[::-1], m, [(L, y0), (-L, y0), (-L, y0 + math.hypot(x1 - x0, y1 - y0)), (L, y0 + math.hypot(x1 - x0, y1 - y0))])
+        for (x0, y0), (x1, y1) in zip(pr, pr[1:]): p = [(s * x0, y0, L), (s * x0, y0, -L), (s * x1, y1, -L), (s * x1, y1, L)]; m = 'tile' if y0 < 4 else 'concrete'; g.face(p if s < 0 else p[::-1], m, [(L, y0), (-L, y0), (-L, y0 + math.hypot(x1 - x0, y1 - y0)), (L, y0 + math.hypot(x1 - x0, y1 - y0))])
         for (x0, y0), (x1, y1) in zip(pr, pr[1:]):  # rib
             t = .7; n = unit(v3(-(y1 - y0), x1 - x0, 0) * (1)); k = v3(-abs(n[0]) if n[0] > 0 else n[0], n[1], 0); off = v3(-.65, 0, 0) if x0 == x1 else unit(v3(-(y1 - y0), (x1 - x0), 0)) * .65
-            a, e = v3(s * x0, y0, 0), v3(s * x1, y1, 0); o = v3(s * off[0], off[1], 0); q0 = [a + o + v3(0, 0, t), a + o - v3(0, 0, t), e + o - v3(0, 0, t), e + o + v3(0, 0, t)]; g.face(q0 if s > 0 else q0[::-1], 'concrete')
+            a, e = v3(s * x0, y0, 0), v3(s * x1, y1, 0); o = v3(s * off[0], off[1], 0); q0 = [a + o + v3(0, 0, t), a + o - v3(0, 0, t), e + o - v3(0, 0, t), e + o + v3(0, 0, t)]; g.face(q0 if s < 0 else q0[::-1], 'concrete')
             for z in (t, -t): f = [a + v3(0, 0, z), a + o + v3(0, 0, z), e + o + v3(0, 0, z), e + v3(0, 0, z)]; g.face(f if (z > 0) == (s < 0) else f[::-1], 'concrete')
         g.box(s * (W - .02) - .5, 4.7, -L, s * (W - .02) + .5, 4.95, L, 'metal', 'zZ', top='black'); [g.tube([(s * (W - .3 + .0), 5.1 + k * .24, -L), (s * (W - .3), 5.1 + k * .24, L)], .08, ('black', 'paint', 'metal')[k], 5 if q == 0 else 3) for k in range(3)]
         g.tube([(s * (W - 2.6), 7.3, -L), (s * (W - 2.6), 7.3, L)], .38, 'metal', 9 if q == 0 else 5)

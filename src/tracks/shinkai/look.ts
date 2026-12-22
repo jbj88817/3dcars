@@ -3,7 +3,7 @@ import type { Path } from './path';
 
 export const look: Look = {
   sunDir: [-0.35, 0.86, 0.36], sunColor: '#7f9fe6', sunIntensity: 0.16, hemiSky: '#25406e', hemiGround: '#5a3417', hemiIntensity: 0.30, envIntensity: 1, exposure: 1.18,
-  fog: { color: '#0f1c33', density: 0.0024, heightFalloff: 0.012, baseY: 30, sunScatter: '#2c4a86', sunScatterPower: 3, sunScatterStrength: 0.03, maxOpacity: 0.93 },
+  fog: { color: '#0f1c33', density: 0.0024, heightFalloff: 0.024, baseY: 44, sunScatter: '#2c4a86', sunScatterPower: 3, sunScatterStrength: 0.03, maxOpacity: 0.93 },
   bloom: { threshold: 0.95, knee: 0.5, strength: 0.2, radius: 0.85 },
   grade: { lift: [0, 0.001, 0.004], gamma: [1, 1, 1.01], gain: [1.02, 1, 0.99], saturation: 1.06, contrast: 1.05, shadowTint: '#2f4f86', highlightTint: '#ffd3a0', tintStrength: 0.16 },
   ssr: { strength: 1, maxRoughness: 0.5 }, ao: { strength: 1, radius: 1.8 }, godrays: 0, flare: 0.35, vignette: 0.3, grain: 0.022, weather: { kind: 'rain', intensity: 0.85 },
