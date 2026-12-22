@@ -35,7 +35,7 @@ void main() {
     float a = 8.86 / q.y, z = q.z * a, xh = vUv.x + q.x * a - vX.x * z * z * 0.5, sh = vUv.y + z - uTun, k = abs(fract(sh / 6.0 + 0.5) - 0.5) * 6.0, bl = 0.05 + d * 0.004 + a * 0.012;
     vec3 m = AMBER * 5.5 * smoothstep(0.34 + bl, 0.34 - bl, abs(xh)) * smoothstep(2.2 + bl, 2.2 - bl, k) * exp(-abs(z) * 0.006);
     float sd = sign(q.x), W = 12.76 - sd * vUv.x, iq = 1.0 / max(abs(q.x), 1e-3), b = W * iq; z = q.z * b; b = clamp((W + sd * vX.x * z * z * 0.5) * iq, 0.0, 2.0 * b); z = q.z * b; float hh = q.y * b; k = abs(fract((vUv.y + z - uTun) / 6.0 + 0.5) - 0.5) * 6.0; bl = 0.04 + b * 0.012;
-    m += JADE * 4.2 * smoothstep(0.11 + bl, 0.11 - bl, abs(hh - 3.16)) * smoothstep(1.8 + bl, 1.8 - bl, k) * exp(-abs(z) * 0.006); m += cityLight(vP + Q * min(min(a, b) * 0.8, 9.0)) * 0.06;
+    m += JADE * 4.2 * smoothstep(0.11 + bl, 0.11 - bl, abs(hh - 3.16)) * smoothstep(1.8 + bl, 1.8 - bl, k) * smoothstep(75.0, 35.0, b); m += cityLight(vP + Q * min(min(a, b) * 0.8, 9.0)) * 0.06;
     float shore = smoothstep(0.25, 0.42, vX.y * 1.25 - 0.5 * texture2D(agNoiseTex, vUv * vec2(0.05, 0.03)).g); cover = shore * (0.72 + 0.2 * Fw); c = mix(c, m * Fw + vec3(0.0015, 0.003, 0.0035), shore);
   }
   vec4 fg = agFog(vP); c = c * fg.a + fg.rgb * cover; gl_FragColor = vec4(c, cover);

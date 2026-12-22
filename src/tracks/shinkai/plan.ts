@@ -91,7 +91,7 @@ export function plan(path: Path, field: Field, light: LightGrid, density: number
   /** A row of buildings along one side of the road. */
   const street = (side: number, s0: number, s1: number, o: Street) => {
     r = rng((o.seed ?? 1) * 977 + Math.round(s0) * 3 + (side > 0 ? 1 : 0)); const D = typeof o.d === 'number' ? () => o.d as number : o.d, q: { x: number; z: number }[] = [{ x: 0, z: 0 }, { x: 0, z: 0 }];
-    const edge = (s: number, e: { x: number; z: number }) => { path.at(s, side, A); const k = side * (A.half + D(s)); e.x = A.x + A.rx * k; e.z = A.z + A.rz * k; }; let s = s0; edge(s, q[0]); let bl = 0, sd = seed(), n = 3, fams = o.fams, set = false, col = 0;
+    const edge = (s: number, e: { x: number; z: number }) => { path.at(s, side, A); const k = side * (A.half + D(s)); e.x = A.x + A.rx * k; e.z = A.z + A.rz * k; }; let s = s0, fresh = true; edge(s, q[0]); let bl = 0, sd = seed(), n = 3, fams = o.fams, set = false, col = 0;
     while (s < s1) {
       let e = s, d = 0; do { e += 0.5; edge(e, q[1]); d = Math.hypot(q[1].x - q[0].x, q[1].z - q[0].z); } while (d < 12 && e < s1 + 40); const x = (q[0].x + q[1].x) / 2, z = (q[0].z + q[1].z) / 2, mid = (s + e) / 2; path.at(mid, side, A); let nx = -(q[1].z - q[0].z) / d * 1, nz = (q[1].x - q[0].x) / d; if (nx * A.rx * side + nz * A.rz * side > 0) { nx = -nx; nz = -nz; }
       path.at(s, side, B); const ya = B.ey; path.at(e, side, B); const yb = B.ey, y0 = Math.min(ya, yb) - 0.12;
@@ -103,6 +103,10 @@ export function plan(path: Path, field: Field, light: LightGrid, density: number
         if (open) lampLight(x + nx * 2.4, y0 + 2.6, z + nz * 2.4, shop.includes('food') ? C.candle : shop.includes('vend') ? C.steel : C.ivory, shop.includes('vend') ? 1.9 : 2.8, 13, nx, 0, nz), P.proxy.quad(x + nx * 0.4, y0 + 2.2, z + nz * 0.4, nx, nz, 10, 3.6, C.candle, 0.9);
         P.proxy.quad(x, (y0 + 5 + top) / 2, z, nx, nz, 12, Math.max(1, top - y0 - 5), C.candle, 0.05 * (o.lit ?? 1));
         const sg = o.signs ?? 0.6;
+        if (fresh && top > y0 + 16) { // the end wall the traffic drives towards: a tall board, or neon on bare concrete
+          const ux = (q[0].x - q[1].x) / d, uz = (q[0].z - q[1].z) / d, ex = x - nx * (dep * 0.5 + 0.6) + ux * (d / 2 + 0.7), ez = z - nz * (dep * 0.5 + 0.6) + uz * (d / 2 + 0.7), big = signColor(jade, cr), ph = Math.min(top - y0 - 9, 15), pw = Math.min(dep - 4, ph * 0.72); field.add('wall_lamp', ex, y0 + 5 + ph + 1, ez, Math.atan2(ux, uz), [seed(), 0, 0, 0]);
+          if (chance(0.7)) advert(ex, y0 + 6 + ph / 2, ez, ux, uz, pw, ph, big, 1.2); else { flat(ex, y0 + 6 + ph * 0.6, ez, ux, uz, 6, 6, big, 0, 48 + Math.floor(r() * 16), 1.5); flat(ex, y0 + 6 + ph * 0.6 - 4.6, ez, ux, uz, 9, 2.25, big, 0, 32 + Math.floor(r() * 16), 1.4); }
+        }
         if (open && chance(0.35 + sg * 0.6)) fascia(x, y0, z, nx, nz, ac);
         else if (!open && !o.quiet && chance(0.5)) { field.add('wall_lamp', x + nx * 1.0, y0 + 4.3, z + nz * 1.0, Math.atan2(nx, nz), [seed(), 0, 0, 0]); lampLight(x + nx * 2.2, y0 + 4.2, z + nz * 2.2, C.amber, 2.6, 12, 0, -1, 0); P.glows.push(x + nx * 2.05, y0 + 4.36, z + nz * 2.05, 0.9, ...C.amber); }
         const tx = nz, tz = -nx;
@@ -112,6 +116,7 @@ export function plan(path: Path, field: Field, light: LightGrid, density: number
       } else if (ok) { // an alley: light at its end, washing, steam
         path.at(mid, side, A); lampLight(x - nx * 8, y0 + 4, z - nz * 8, chance(0.4) ? C.jade : C.candle, 3.4, 18); P.steam.push(x - nx * 6, y0 + 1, z - nz * 6, 7, 1, 0.9, 0.7, 0.5); field.add('cables0', x - nx * 5, y0 + 12, z - nz * 5, Math.atan2(nx, nz), [seed(), 0, 0, 0], undefined, 0.48, 1, 1); field.add('foot_bridge', x - nx * 9, y0 + 15.3, z - nz * 9, Math.atan2(nx, nz), [seed(), 0, 0, 0], undefined, 0.42, 1, 1); if (chance(0.6)) field.add('foot_bridge', x - nx * 15, y0 + 25.2, z - nz * 15, Math.atan2(nx, nz), [seed(), 0, 0, 0], undefined, 0.42, 1, 1); field.add('box', x - nx * 30, y0 - 8, z - nz * 30, Math.atan2(nx, nz), [sd, 20, 1, 0], undefined, 12, 60, 10);
       }
+      fresh = !ok || gap;
       // the pavement in front of it
       const w = D(mid), put = (t: number, off: number): [number, number, number] => { path.at(s + (e - s) * t, side, A); const k = side * (A.half + off); return [A.x + A.rx * k, A.ey - 0.12, A.z + A.rz * k]; }, face = Math.atan2(nx, nz), room = w > 3;
       if (room && ok) {
@@ -162,7 +167,7 @@ export function plan(path: Path, field: Field, light: LightGrid, density: number
     const glow = (x: number, y: number, z: number, c: RGB, k: number, reach: number) => { pt(x, y, z); lampLight(q.x, q.y, q.z, c, k, reach); };
     for (const side of [-1, 1]) for (let s = s0, i = 0; s < s1; s += 12.05, i++) {
       const half = path.at(s).half, hi = side < 0, D = half + 5.2, gap = hi ? i % 7 === 5 : i % 4 === 3 || i % 9 === 4; base(s, side, D); const sd = 20 + ((Math.floor(i / 2) * 53 + (hi ? 0 : 90)) % 200), n = gap ? 0 : hi ? [2, 1, 2, 3, 1][Math.floor(i / 2) % 5] : [1, 0, 1][Math.floor(i / 2) % 3], ac = signColor(0.3, 0.05);
-      put('ledge', 0, -0.32, 2.4, 0, [sd, 0, 0, 0], undefined, 12.1, 0.22, 5.2); put('light_bar', 0, -0.2, 4.95, 0, [0, 0, 0, 0], [...(hi ? C.amber : C.jade), 0.55], 11.8, 0.1, 0.1);
+      put('ledge', 0, -0.32, 2.1, 0, [sd, 0, 0, 0], undefined, 12.1, 0.22, 4.4); put('light_bar', 0, -0.2, 4.2, 0, [0, 0, 0, 0], [...(hi ? C.amber : C.jade), 0.55], 11.8, 0.1, 0.1);
       if (gap) { put(chance(0.5) ? 'tree' : 'tree_green', U(-2, 2), -0.1, 1.2, r() * 6, [seed(), 0, 1, 0], undefined, U(0.9, 1.2)); put('lamp_post', 3.5, -0.2, 2.6, 0, [seed(), 0, 0, 0]); glow(3.5, 8, 5.2, C.amber, 5, 22); for (let k = 0; k < 3 * density; k++) put(`person${pick([0, 1, 2, 3])}`, U(-5, 5), -0.1, U(1, 3.6), U(-1, 1), [seed(), 0, 0, 0]); continue; }
       const shop = pick(['shop_food0', 'shop_glass0', 'shop_vend0', 'shop_food1', 'shop_glass1', 'shop_shut0', 'shop_arcade0']), fam = pick(['resi0', 'gall0', 'mixed0', 'slum1', 'caps0', 'resi2']), lit = U(1, 1.5), H = 5.4 + n * 9.9; put(shop, 0, -0.1, 0, 0, [sd, 0, 1, 0], [ac[0], ac[1], ac[2], 1]);
       for (let k = 0; k < n; k++) put(k === 0 ? fam : pick([fam, 'gall1', 'resi1']), 0, 5.3 + k * 9.9, 0, 0, [sd, 0, lit, 0], [ac[0], ac[1], ac[2], 1]); put('box', 0, -5, -6.3, 0, [sd, 20, lit, 0], undefined, 12.02, H + 4.9, 12); put('parapet', 0, H - 0.1, 0, 0, [sd, 0, 0, 0]);
@@ -193,7 +198,7 @@ export function plan(path: Path, field: Field, light: LightGrid, density: number
     path.at(start, 1, A); const yaw = Math.atan2(A.rx, A.rz) - Math.PI / 2; field.add('gantry', A.x, A.y, A.z, yaw, [0, 1, 1, 32], [...C.orange, 1.15]); lampLight(A.x, A.y + 7.6, A.z, C.amber, 5, 24, 0, -1, 0);
     path.at(start - 34, -1, A); field.add('timing_tower', A.x - A.rx * (A.half + 5), A.ey - 0.2, A.z - A.rz * (A.half + 5), yaw, [3, 0, 1, 0]); lampLight(A.x - A.rx * (A.half + 1), A.ey + 12, A.z - A.rz * (A.half + 1), C.ivory, 2.4, 22);
     path.at(gate, 1, A); field.add('gate', A.x, A.y, A.z, Math.atan2(A.rx, A.rz) - Math.PI / 2, [0, 0, 1, 0]);
-    for (const k of [-1, 1]) { lampLight(A.x + A.rx * 24 * k, A.y + 8, A.z + A.rz * 24 * k, C.orange, 4.5, 30, 0, 1, 0); lampLight(A.x + A.rx * 23 * k, A.y + 34, A.z + A.rz * 23 * k, C.candle, 4, 28); } lampLight(A.x, A.y + 36, A.z, C.amber, 5, 34, 0, -1, 0);
+    for (const k of [-1, 1]) { lampLight(A.x + A.rx * 24 * k, A.y + 8, A.z + A.rz * 24 * k, C.orange, 4.5, 30, 0, 1, 0); lampLight(A.x + A.rx * 23 * k, A.y + 34, A.z + A.rz * 23 * k, C.candle, 4, 28); } lampLight(A.x, A.y + 36, A.z, C.amber, 5, 34, 0, -1, 0); { const f = path.track.frameAt(gate, F), fx = f.t.x, fz = f.t.z; for (const q of [-1, 1]) for (const k of [-24, -8, 8, 24]) lampLight(A.x + A.rx * k + fx * q * 12, A.y + (Math.abs(k) > 10 ? 40 : 43), A.z + A.rz * k + fz * q * 12, C.candle, 5.5, 26); for (const q of [-1, 1]) for (const k of [-1, 1]) lampLight(A.x + A.rx * 27 * k + fx * q * 13, A.y + 16, A.z + A.rz * 27 * k + fz * q * 13, C.amber, 5, 26); }
     for (const [ds, k] of [[-46, -1], [-46, 1]] as const) { path.at(gate + ds, k, A); const q = k * (A.half + 27), nx = -A.rx * k, nz = -A.rz * k; advert(A.x + A.rx * q + nx * 2.4, A.y + 24, A.z + A.rz * q + nz * 2.4, nx, nz, 17, 22, k < 0 ? C.jade : C.orange, 1.6); }
   }
 
@@ -211,14 +216,16 @@ export function plan(path: Path, field: Field, light: LightGrid, density: number
   { path.at(shrineIn, -1, A); const fx = A.rz, fz = -A.rx; let d = 66; while (d < 140 && path.hits(A.x + fx * d - A.rx * 4, A.z + fz * d - A.rz * 4, 30, 24, 0, A.y - 5, A.y + 20)) d += 2; const x = A.x + fx * d - A.rx * 4, z = A.z + fz * d - A.rz * 4, y = A.y - 0.3; P.shrine = { x, y, z }; field.add('shrine', x, y, z, Math.atan2(-fx, -fz), [9, 0, 1, 0], undefined, 1.38);
     lampLight(x, y + 13, z + 20, C.candle, 9, 46); lampLight(x, y + 27, z + 16, C.candle, 7, 38); lampLight(x, y + 44, z + 8, C.candle, 5, 34); lampLight(x, y + 30, z - 11, C.amber, 7, 48); lampLight(x, y + 6, z + 30, C.amber, 5, 34); for (const k of [-1, 1]) { lampLight(x + k * 19, y + 4, z + 22, C.orange, 4, 20); field.add('tree', x + k * 31, y, z + 21, k, [seed(), 0, 1, 0], undefined, 1.7); field.add('tree', x + k * 39, y, z + 9, k * 2, [seed(), 0, 1, 0], undefined, 1.5); field.add('tree_green', x + k * 42, y, z - 6, k * 3, [seed(), 0, 1, 0], undefined, 2); lampLight(x + k * 32, y + 1, z + 20, C.candle, 3.4, 16, 0, 1, 0); }
     P.steam.push(x - 12, y + 3, z + 16, 10, 0.8, 0.9, 0.55, 0.3, x + 12, y + 3, z + 16, 10, 0.8, 0.9, 0.55, 0.3);
-    const g = new Sheet(); for (let i = -7; i < 7; i++) for (let k = -5; k < 6; k++) { const a = x + i * 9, b = z + k * 9 + 8; g.quad([[a, y - 0.05, b + 9], [a + 9, y - 0.05, b + 9], [a + 9, y - 0.05, b], [a, y - 0.05, b]], [0, 1, 0], [[a, b + 9], [a + 9, b + 9], [a + 9, b], [a, b]], 15); } P.sheets.push(g);
+    const g = new Sheet(); for (let i = -7; i < 7; i++) for (let k = -5; k < 6; k++) { const a = x + i * 9, b = z + k * 9 + 8; if (path.hits(a + 4.5, b + 4.5, 4.5, 4.5, 0, y - 3, y + 1, 1.2)) continue; g.quad([[a, y - 0.05, b + 9], [a + 9, y - 0.05, b + 9], [a + 9, y - 0.05, b], [a, y - 0.05, b]], [0, 1, 0], [[a, b + 9], [a + 9, b + 9], [a + 9, b], [a, b]], 15); } P.sheets.push(g);
     for (let k = 0; k < 9; k++) { const a = -2.5 + k * 0.62, R0 = 76, bx = x + Math.sin(a) * R0 * 1.0, bz = z - Math.cos(a) * R0 * 0.72; if (!path.hits(bx, bz, 9, 9, 0, y, y + 40)) field.add(`tower${[0, 3, 4, 0, 5, 1, 4, 3, 0][k]}`, bx, y - U(50, 70), bz, -a, [seed(), 0, 0.5, 0]); }
   }
   keepOut.push([P.shrine.x, P.shrine.z, 58]);
   // up to the expressway
   const out = m('shrineOut'), exp = m('exp'), expMid = m('expMid'), sIn = m('sweepIn'), sOut = m('sweepOut');
-  street(1, out - 14, out + 120, { d: 7, h: [2, 4], fams: [...WORK, ...RESI], shops: SHUT, signs: 0.35, jade: 0.5, lit: 0.8, people: 0.15, quiet: true, seed: 13 }); street(-1, out + 34, out + 150, { d: 7, h: [2, 5], fams: WORK, shops: SHUT, signs: 0.3, jade: 0.5, lit: 0.8, people: 0.1, quiet: true, seed: 14 }); pave(1, out - 4, out + 126, 8); pave(-1, out + 30, out + 156, 8);
+  street(1, out - 14, out + 120, { d: 7, h: [2, 4], fams: [...WORK, ...RESI], shops: [...SHUT, ...FOOD, 'shop_glass1', 'shop_vend0'], signs: 0.55, jade: 0.35, crimson: 0.1, lit: 1.2, people: 0.5, seed: 13 }); street(-1, out + 34, out + 150, { d: 7, h: [2, 5], fams: WORK, shops: SHUT, signs: 0.45, jade: 0.5, lit: 1.1, people: 0.3, seed: 14 }); pave(1, out - 4, out + 126, 8); pave(-1, out + 30, out + 156, 8);
   r = rng(31); for (let s = out + 20; s < exp; s += 34) { lampPost(s, 1); lampPost(s + 17, -1); }
+  for (let s = shrineIn + 6; s < out + 30; s += 11) for (const k of s < out - 6 ? [1] : [-1, 1]) { path.at(s, k, A); const u = k * (A.half + 2.3), x = A.x + A.rx * u, z = A.z + A.rz * u; field.add('toro', x, A.ey - 0.15, z, s, [seed(), 0, 1, 0]); lampLight(x, A.ey + 2.9, z, C.candle, 3.4, 14); }
+  lanterns(out - 10, out + 150, 32, 5.5, [12.8, 15]); wires(out + 20, exp - 30, 40, 6, [13, 20]);
 
   { let cx = 0, cz = 0, n = 0, low = 1e9; for (let s = sIn + 90; s < sOut - 90; s += 10) { path.at(s, 1, A); cx += A.x + A.rx * 126; cz += A.z + A.rz * 126; low = Math.min(low, A.ey); n++; } cx /= n; cz /= n; let R = 1e9; for (let s = sIn - 60; s < sOut + 60; s += 6) { path.at(s, 1, A); R = Math.min(R, Math.hypot(A.x - cx, A.z - cz) - A.half); } P.plaza = { x: cx, y: low - 1.2, z: cz, r: R - 4 }; keepOut.push([cx, cz, R + 40]); }
 
@@ -233,13 +240,13 @@ export function plan(path: Path, field: Field, light: LightGrid, density: number
   const flank = (side: number, s0: number, s1: number, dist: number, rise: [number, number], gap: number, sdd: number, jade: number) => {
     r = rng(sdd * 311); for (let s = s0; s < s1; ) {
       const wide = 1 + Math.floor(r() * 3), sd = seed(), up = Math.round(U(rise[0], rise[1])), fams = [pick(RESI), pick([...SLUM, ...WORK])], off = dist + U(0, 9); if (chance(gap)) { s += 12 * wide; continue; }
-      for (let k = 0; k < wide; k++, s += 12.2) { path.at(s, side, A); const w = side * (A.half + off), x = A.x + A.rx * w, z = A.z + A.rz * w, nx = -A.rx * side, nz = -A.rz * side, y0 = A.y - 9.9 * 2 - 2; if (path.hits(x - nx * 7, z - nz * 7, 6, 7, Math.atan2(nx, nz), y0 - 30, y0 + 44)) continue;
+      for (let k = 0; k < wide; k++, s += 12.2) { path.at(s, side, A); const w = side * (A.half + off), x = A.x + A.rx * w, z = A.z + A.rz * w, nx = -A.rx * side, nz = -A.rz * side, y0 = A.y - 9.9 * 2 - 2; if (P.rail.some((l) => { const t = (x - nx * 7 - l.x) * l.dx + (z - nz * 7 - l.z) * l.dz; return t > -10 && t < l.len + 10 && Math.abs((x - nx * 7 - l.x) * l.dz - (z - nz * 7 - l.z) * l.dx) < 15; }) || path.hits(x - nx * 7, z - nz * 7, 6, 7, Math.atan2(nx, nz), y0 - 30, y0 + 44)) continue;
         const top = column(x, z, nx, nz, y0, 2 + up, { fams, sd, lit: U(0.9, 1.5), depth: 14, shop: null, base: y0 - 70, setback: k === 0 && up > 2 }), c = signColor(jade, 0.05); lampLight(x + nx * 4, A.y + 2, z + nz * 4, c, 1.6, 20);
         if (chance(0.55)) { const h = U(5, 9), y = A.y + 3 + h / 2; if (y + h / 2 < top + 3) blade(x + nx * 1.4 + nz * 4, y, z + nz * 1.4 - nx * 4, nx, nz, h * 0.27, h, c); } if (k === 1 && chance(0.6)) { const w2 = U(8, 10.5); advert(x + nx * 1.9, Math.min(top - 5, A.y + 9), z + nz * 1.9, nx, nz, w2, w2 * 0.72, signColor(jade, 0.04), 1.1); } if (k === 0 && up <= 1) { flat(x + nx * 1.2, top + 2.6, z + nz * 1.2, nx, nz, 11, 2.75, c, 0, 32 + Math.floor(r() * 16), 1.5); }
       }
     }
   };
-  flank(1, exp - 90, sIn - 10, 13, [0, 3.4], 0.3, 1, 0.35); flank(-1, exp + 60, sIn - 40, 30, [0, 4.4], 0.22, 2, 0.4);
+  flank(1, exp - 90, sIn - 10, 13, [0, 3.4], 0.3, 1, 0.35); flank(-1, exp + 60, sIn - 40, 30, [0, 4.4], 0.22, 2, 0.4); flank(-1, out + 150, exp + 60, 16, [0, 2.4], 0.2, 3, 0.4);
   towers(exp - 80, sIn + 40, 62, [44, 80], [-4, 70], [-1, 1], 6); towers(exp, sIn, 90, [110, 190], [20, 90], [-1, 1], 7);
 
   // ───────────────────────── hologram plaza ─────────────────────────

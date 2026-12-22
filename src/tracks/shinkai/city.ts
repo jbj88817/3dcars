@@ -122,7 +122,8 @@ vec3 signGlow(vec2 u, out vec3 alb) {
   float ink = smoothstep(0.5 - w, 0.5 + w, s.r);
   if (st == 1) {                                            // light box
     float grad = 0.72 + 0.28 * smoothstep(0.0, 0.35, min(min(u.x, 1.0 - u.x) * 3.0, min(u.y, 1.0 - u.y) * 3.0));
-    vec3 bg = c * grad; return mix(bg, mix(vec3(0.02), IVORY * 1.6, step(0.62, h)), max(ink, frame * 0.85)) * vC.a * 1.15 * on;
+    vec2 pq = vI.w < 32.0 ? vec2(1.0, 4.0) : vI.w < 48.0 ? vec2(4.0, 1.0) : vec2(2.0); float tb = 0.80 + 0.26 * cos((vI.w < 32.0 ? u.x * 2.0 : u.y * 3.0) * 6.2832 + 3.1416); vec2 jn = abs(fract(u * pq) - 0.5), jw = fwidth(u * pq); float joint = smoothstep(0.5 - jw.x * 1.5 - 0.004, 0.5, jn.x) * step(0.04, min(u.x, 1.0 - u.x)) + smoothstep(0.5 - jw.y * 1.5 - 0.004, 0.5, jn.y) * step(0.04, min(u.y, 1.0 - u.y)); float dirt = texture2D(agNoiseTex, u * vec2(0.6, 0.3) + seed).g;
+    vec3 bg = c * grad * tb * (0.62 + 0.6 * dirt) * (1.0 - 0.45 * min(joint, 1.0)); return mix(bg, mix(vec3(0.02), IVORY * 1.6, step(0.62, h)), max(ink, frame * 0.85)) * vC.a * 1.15 * on;
   }
   if (st == 2) {                                            // dot matrix, scrolls
     vec2 n = vI.w < 32.0 ? vec2(18.0, 72.0) : vI.w < 48.0 ? vec2(96.0, 24.0) : vec2(48.0);
@@ -145,10 +146,20 @@ vec3 grid(vec3 rd, vec3 T, vec3 N, int st, float br, float dist, inout vec3 alb,
   float tone = agHash21(id * 1.7 + bs); vec3 col = st == 1 ? mix(STEEL, IVORY, step(0.6, floorOn)) * 0.75 : tone < 0.6 ? CANDLE : tone < 0.82 ? IVORY : tone < 0.93 ? mix(MINT, STEEL, 0.6) : AMBER;
   float area = (hi.x - lo.x) * (hi.y - lo.y); vec3 avgCol = st == 1 ? mix(STEEL, IVORY, 0.4) * 0.7 : mix(CANDLE, STEEL, 0.18);
   vec3 near_ = col * on * v * win; vec3 avg = avgCol * min(dens, 1.0) * 0.95 * area * (0.6 + 0.8 * agHash21(floor(id / 2.0) + bs));
+  alb = mix(alb * paintTone(seed), vec3(0.01, 0.014, 0.02), win * (1.0 - far)); float nf = (1.0 - far) * smoothstep(230.0, 90.0, dist), lines = smoothstep(0.06, 0.02, min(f.y, 1.0 - f.y)); alb *= 1.0 - 0.4 * lines * (1.0 - far); gloss = win * 0.6 * (1.0 - far);
+  if (nf > 0.0 && st != 1) {                                // concrete that has seen weather: stained sills, slab edges, joints, the odd air-con box and its shadow
+    float ww = agHash21(id * 2.3 + bs + 3.0), run = texture2D(agNoiseTex, vec2(vUv.x * 0.31 + bs, vUv.y * 0.03)).b, blot = texture2D(agNoiseTex, vUv * 0.021 + bs).g, k = 1.0 - win; vec2 am = (lo + hi) * 0.5;
+    float under = smoothstep(lo.x - 0.03, lo.x + 0.03, f.x) * smoothstep(hi.x + 0.03, hi.x - 0.03, f.x) * step(f.y, lo.y) * smoothstep(0.0, lo.y, f.y), sill = smoothstep(0.02, 0.008, abs(f.y - lo.y + 0.018)) * step(lo.x - 0.05, f.x) * step(f.x, hi.x + 0.05), head = smoothstep(0.03, 0.0, abs(f.y - hi.y - 0.02)) * step(lo.x, f.x) * step(f.x, hi.x);
+    float m1 = (0.62 + 0.75 * blot) * (1.0 - 0.5 * under * smoothstep(0.35, 0.75, run)) * (1.0 - 0.32 * smoothstep(0.5, 0.8, run)) * (1.0 + 0.75 * sill) * (1.0 - 0.55 * head); if (ww > 0.55) { vec2 q = (f - vec2(ww > 0.8 ? hi.x - 0.13 : lo.x + 0.13, lo.y * 0.42)) * cell; float bx = step(max(abs(q.x) - 0.42, abs(q.y) - 0.29), 0.0), sh = step(max(abs(q.x - 0.1) - 0.46, abs(q.y + 0.13) - 0.34), 0.0), fan = smoothstep(0.24, 0.21, length(q - vec2(0.12, 0.0))); m1 = mix(m1 * (1.0 - 0.6 * sh), 2.1 * (1.0 - 0.75 * fan), bx); }
+    alb *= mix(1.0, m1, nf * k); if (ww < 0.10 && st == 0) { vec2 q = vec2(f.x * cell.x, vUv.y); alb *= mix(1.0, 0.45, nf * k * smoothstep(0.09, 0.06, abs(q.x - 0.14))); }
+  }
+  if (dist < 130.0 && on > 0.5 && win > 0.01 && st != 1 && st != 3) { // close enough to look in
+    vec2 q = clamp((f - lo) / (hi - lo), 0.0, 1.0); vec3 Up = normalize(vUp); vec3 rm = room(q, vec3(dot(rd, T), dot(rd, Up), dot(rd, N)), floor(fract(h * 53.0) * 16.0), clamp(log2(dist * 0.05), 0.0, 5.0)); float cu = fract(h * 17.0), drape = cu < 0.4 ? step(abs(q.x - 0.5), 0.5 - 0.30 * fract(h * 29.0) - 0.05) : cu < 0.6 ? step(q.y, 0.35 + 0.6 * fract(h * 29.0)) : 1.0, bar = smoothstep(0.012, 0.022, abs(q.x - 0.5)) * smoothstep(0.015, 0.03, abs(q.y - 0.72));
+    vec3 ro = mix(col * (0.30 + 0.12 * sin(q.x * 70.0)), rm * col * 1.9, drape) * (0.25 + 0.75 * bar) * win; near_ = mix(near_, ro, smoothstep(130.0, 85.0, dist)); if (dist < 85.0) { return ro * 1.25 * (1.0 - far) + avg * far * 1.25; }
+  }
   if (dist < 260.0 && win > 0.01) {                         // a little depth behind the pane
     vec2 q = clamp((f - lo) / (hi - lo), 0.0, 1.0); float up = q.y + dot(rd, normalize(vUp)) * 0.6; near_ *= 0.55 + 0.75 * smoothstep(0.2, 1.0, up) + 0.6 * smoothstep(0.1, 0.0, abs(up - 0.95)); if (fract(h * 91.0) > 0.55) near_ *= smoothstep(0.0, 0.08, abs(fract(q.x + h) - 0.5) - 0.1) * 0.5 + 0.5;
   }
-  alb = mix(alb * paintTone(seed), vec3(0.01, 0.014, 0.02), win * (1.0 - far)); float lines = smoothstep(0.06, 0.02, min(f.y, 1.0 - f.y)); alb *= 1.0 - 0.4 * lines * (1.0 - far); gloss = win * 0.6 * (1.0 - far);
   return mix(near_, avg, far) * (st == 8 ? 1.5 : 1.25);
 }
 void main() {
@@ -193,7 +204,7 @@ void main() {
         if (m == 0 && seed > 0.55 && nearF > 0.0 && abs(N.y) < 0.5) { vec2 t = wu * vec2(5.0, 8.0); t.x += 0.5 * mod(floor(t.y), 2.0); vec2 q = abs(fract(t) - 0.5); alb *= 1.0 - 0.38 * nearF * smoothstep(0.4, 0.47, max(q.x, q.y)); gloss += 0.1 * nearF; }
         if (m == 4) { float c = sin(vUv.x * 38.0); N = normalize(N + T * c * 0.4 * nearF); alb = mix(alb, ${V('#5a2f18')} * 0.7, smoothstep(0.55, 0.8, n.a) * 0.6); }
       } else if (m == 12) { vec2 q = abs(fract(wu * vec2(3.3, 6.6)) - 0.5); alb *= 1.0 - 0.45 * nearF * smoothstep(0.42, 0.48, max(q.x, q.y)); alb *= 0.7 + 0.6 * n.g; }
-      else if (m == 8 || m == 26) { if (m == 26) em += cityLight(vP - N * 3.0) * 0.03; }
+      else if (m == 8 || m == 26) { if (m == 26) { float lf = texture2D(agNoiseTex, wu * 0.19 + seed).r, bar = smoothstep(0.46, 0.49, abs(fract(wu.x * 0.66) - 0.5)); em += min(cityLight(vP - N * 3.0), vec3(8.0)) * 0.012 * mix(vec3(0.16, 0.30, 0.12), vec3(1.0), smoothstep(0.40, 0.58, lf + 0.12 * n2.g)) * (1.0 - 0.6 * bar); alb *= 0.16; } }
       if (m == 27) { vec2 rp = (texture2D(agRipple, vP.xz / 2.4).rg + texture2D(agRipple, vP.xz / 3.7 + 0.4).rg - 1.0) * nearF; N = normalize(vec3(rp.x * 0.45, 1.0, rp.y * 0.45)); alb = vec3(0.004, 0.009, 0.011); gloss = 0.98; out_ = gloss * smoothstep(260.0, 160.0, dist); em += holoMirror(vP, reflect(-Vd, N)) * (0.12 + 0.88 * pow(1.0 - max(dot(N, Vd), 0.0), 3.0)) * 1.3; float q = length(vP.xz - uPlaza.xz); for (int i = 0; i < 5; i++) { float R = 15.0 + 17.5 * float(i); em += mix(JADE, IVORY, 0.25) * smoothstep(0.22 + fwidth(q), 0.12, abs(q - R)) * (0.7 + 0.6 * sin(agTime.x * 1.1 - float(i) * 1.2)) * 1.6; } }
       else if (N.y > 0.6) {                                      // rain stands on everything flat
         float pud = smoothstep(0.45, 0.62, n.g * 0.75 + n2.g * 0.25 + (m == 15 ? 0.06 : -0.08)); vec2 rp = (texture2D(agRipple, vP.xz / 2.4).rg * 2.0 - 1.0) * nearF; vec2 joint = abs(fract(vP.xz * 0.5) - 0.5);
@@ -230,12 +241,26 @@ vec3 screen(vec2 u, int prog, int p) {
   if (prog == 5) { vec2 g = fract(u * 9.0) - 0.5; float d = smoothstep(0.45, 0.25, length(g)); float a = 0.35 + 0.65 * step(0.5, fract(t * 0.6)); return JADE * d * a * 3.0; }
   if (prog == 6) { float k = float(p); float on = uStart < 0.0 ? 1.0 : step(k + 0.5, uStart); return (uStart < 0.0 ? JADE : CRIMSON) * (on * 9.0 + 0.05); }
   // big advert: four slow pictures made of the city's own signs
-  float k = t * 0.09 + vI.x * 0.37, sl = floor(k), fr = fract(k), w = smoothstep(0.0, 0.08, fr); vec2 q = u; vec3 a = vC.a > 0.0 ? vC.rgb : ORANGE; float id = mod(sl + vI.x, 16.0); int kind = int(mod(sl + vI.x * 3.0, 4.0));
+  float k = t * 0.09 + vI.x * 0.37, sl = floor(k), fr = fract(k), w = smoothstep(0.0, 0.08, fr); vec2 q = u; vec3 a = vC.a > 0.0 ? vC.rgb : ORANGE; float id = mod(sl + vI.x, 16.0); int kind = int(mod(sl + vI.x * 3.0, 6.0));
   vec3 c; float asp = max(vI.y, 0.2);
   if (kind == 0) { vec2 z = (q - vec2(0.5)) * vec2(asp, 1.0); float r = length(z), disc = smoothstep(0.31, 0.30, r); float wv = smoothstep(0.02, 0.0, abs(z.y + 0.08 * sin(z.x * 9.0 + t) + 0.12)); c = mix(a * 0.16, a * 1.9, disc) + IVORY * wv * 0.9; }
-  else if (kind == 1) { float s = smoothstep(0.46, 0.54, signSdf(48.0 + id, clamp((q - vec2(0.5)) * vec2(asp, 1.0) * 1.3 + 0.5, 0.0, 1.0)).r) * step(abs(q.x - 0.5) * asp, 0.385); c = mix(a * (0.7 + 0.4 * q.y), IVORY * 2.0, s); }
+  else if (kind == 1) { float ring = smoothstep(0.02, 0.0, abs(fract(length((q - vec2(0.5)) * vec2(asp, 1.0)) * 5.0 - t * 0.06) - 0.5) - 0.18); float s = smoothstep(0.46, 0.54, signSdf(48.0 + id, clamp((q - vec2(0.5)) * vec2(asp, 1.0) * 1.3 + 0.5, 0.0, 1.0)).r) * step(abs(q.x - 0.5) * asp, 0.385); c = mix(a * (0.42 + 0.34 * q.y) * (0.8 + 0.45 * ring), IVORY * 2.0, s); }
   else if (kind == 2) { float b = 0.0; for (int i = 0; i < 5; i++) { float fi = float(i); b += smoothstep(0.025, 0.0, abs(q.y - 0.18 * fi - 0.12 - 0.05 * sin(q.x * (4.0 + fi) + t * (0.5 + 0.2 * fi)))); } c = mix(${V('#06222a')}, JADE * 1.1, q.y * 0.35) + mix(JADE, IVORY, q.x) * b * 1.2; }
-  else { float s = smoothstep(0.46, 0.54, signSdf(32.0 + id, clamp((q - vec2(0.5)) * vec2(1.15, asp * 1.0 / 0.87) + 0.5, 0.0, 1.0)).r) * step(abs(q.y - 0.5) * asp / 0.87, 0.5); c = mix(IVORY * 0.85, a * 0.5, s); }
+  else if (kind == 3) {                                     // lotus, opening
+    vec2 z = (q - vec2(0.5, 0.42)) * vec2(asp, 1.0) / min(asp, 1.0) * 2.3; float an = atan(z.x, z.y), r = length(z), b = 0.0, fl = 0.0; for (int i = 0; i < 4; i++) { float fi = float(i), R = (0.92 - 0.2 * fi) * (0.86 + 0.14 * sin(t * 0.5 - fi)), pt = R * (0.55 + 0.45 * pow(abs(cos(an * 4.0 + fi * 0.785 + t * 0.05)), 0.7)); fl = max(fl, step(r, pt) * (0.25 + 0.2 * fi) * (0.4 + 0.6 * r / R)); b += smoothstep(0.022, 0.0, abs(r - pt)); }
+    c = mix(${V('#081a22')} * (1.0 + q.y), a * 1.5, fl) + mix(a, IVORY, 0.6) * b * 0.9 + IVORY * smoothstep(0.02, 0.0, abs(q.y - 0.10 - 0.008 * sin(q.x * 40.0 + t * 2.0))) * 0.4;
+  } else if (kind == 4) {                                   // a fish crossing, seen from above
+    vec2 z = (q - 0.5) * vec2(asp, 1.0) / min(asp, 1.0) * 2.4; float ca = 0.85, sa = 0.53; z = vec2(z.x * ca + z.y * sa, -z.x * sa + z.y * ca); z.x += mod(t * 0.35, 4.4) - 2.2; z.y += 0.10 * sin(z.x * 3.0 - t * 3.0) * smoothstep(-0.6, 0.8, z.x);
+    float bw = 0.24 * sqrt(max(0.0, 1.0 - pow(abs(z.x + 0.1) / 0.75, 2.0))) * (z.x < -0.1 ? 1.0 : 0.85), body = smoothstep(0.02, 0.0, abs(z.y) - bw), tail = smoothstep(0.03, 0.0, abs(abs(z.y) - (z.x - 0.55) * 0.55) - 0.07 * smoothstep(1.1, 0.6, z.x)) * step(0.55, z.x) * step(z.x, 1.1), fin = smoothstep(0.03, 0.0, abs(abs(z.y) - 0.30 + (z.x + 0.35) * -0.35) - 0.05) * step(-0.38, z.x) * step(z.x, -0.02);
+    float patch_ = smoothstep(0.52, 0.56, textureLod(agNoiseTex, z * 0.35 + 0.2, 2.0).r); float rip = 0.0; for (int i = 0; i < 3; i++) { float R = fract(t * 0.16 + float(i) * 0.33) * 1.8; rip += smoothstep(0.03, 0.0, abs(length((q - 0.5) * vec2(asp, 1.0) / min(asp, 1.0) * 2.4 + vec2(0.5 * float(i) - 0.5, 0.3)) - R)) * (1.0 - R / 1.8); }
+    c = mix(${V('#04252a')} * (0.8 + 0.8 * q.y), ${V('#0a5a50')}, 0.25) + JADE * rip * 0.35; c = mix(c, a * 0.9, max(tail, fin) * 0.8); c = mix(c, mix(IVORY * 1.25, a * 1.7, patch_), body);
+  }
+  else {                                                    // brand sheet: word, icon above it when the board is tall
+    float tall = step(asp, 1.25), cy = mix(0.5, 0.30, tall); vec2 w2 = vec2((q.x - 0.5) * 1.18 + 0.5, (q.y - cy) * 4.0 * 1.18 / asp + 0.5); float s = smoothstep(0.46, 0.54, signSdf(32.0 + id, clamp(w2, 0.0, 1.0)).r) * step(0.0, w2.y) * step(w2.y, 1.0);
+    vec2 ic = (q - vec2(0.5, 0.64)) * vec2(asp, 1.0) / min(asp, 1.0) * 1.9 + 0.5; s = max(s, tall * smoothstep(0.46, 0.54, signSdf(48.0 + mod(id * 3.0, 16.0), clamp(ic, 0.0, 1.0)).r) * step(max(abs(ic.x - 0.5), abs(ic.y - 0.5)), 0.5)); float ray = step(0.5, fract(atan(q.x - 0.5, (q.y - 0.64) / asp) * 2.5465 + t * 0.03));
+    c = mix(IVORY * (0.62 + 0.10 * ray), a * 0.42, s);
+  }
+  if (kind != 2) { float y0 = 0.115; vec2 tx = vec2(q.x * asp / y0 / 4.0 * 1.6 - t * 0.05, (q.y / y0 - 0.5) * 1.6 + 0.5); float g = smoothstep(0.45, 0.55, signSdf(32.0 + mod(floor(tx.x) * 5.0 + vI.x, 16.0), vec2(fract(tx.x), clamp(tx.y, 0.0, 1.0))).r); float band = step(q.y, y0); c = mix(c, vec3(0.012, 0.016, 0.022) + a * 0.9 * g, band); c *= 1.0 - 0.8 * smoothstep(0.004, 0.0, abs(q.y - y0)); }   // running line underneath
   float scan = 0.88 + 0.12 * smoothstep(0.8, 0.3, abs(fract(u.y * 90.0) - 0.5) * 2.0 * step(px.y * 90.0, 0.7)); float led = px.x < 0.004 ? 0.75 + 0.5 * smoothstep(0.7, 0.2, length(fract(u * vec2(128.0 * asp, 128.0)) - 0.5) * 1.4) : 1.0; return c * (0.35 + 0.65 * w) * scan * led;
 }
 `;
