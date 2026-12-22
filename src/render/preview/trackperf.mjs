@@ -2,7 +2,7 @@
 /**
  * Cost of whole frames (simulation, visuals, interface, renderer) on the real tracks.
  *   node src/render/preview/trackperf.mjs [--tracks a,b] [--scan 24] [--top 3] [--runs high@1920x1080,high@2560x1440] [--rounds 8] [--parts 1] [--s 100,900] [--also shinkai:3670,boreal:5720] [--params "mode=versus"]
- *   … --screens garage,title,podium [--track meridian]: the other scenes, 24 samples spread over the first 20 seconds, middle and highest
+ *   … --screens garage,title,podium [--track meridian]: the other scenes, 24 moments spread over the first 20 seconds (at each the clock stands nearly still for 6 samples, the fastest counts), middle and highest moment
  * Scans the lap for the heaviest places at the first setting, then measures those carefully at every setting. `frame` = wall time per frame with
  * the GPU kept busy (16 frames, then a one pixel read back); `cpu` = main thread share. `--parts 1` also switches parts of the pipeline off one by one.
  * Other programs on the GPU can only add time. So samples are taken until enough of them agree: the value is the middle of all samples within 8 % of the
@@ -26,7 +26,7 @@ for (const name of A.screens ? A.screens.split(',') : []) for (const { q, w, h, 
   const o = await p.evaluate(async () => {
     const A = window.__ag, a = A.app, e = A.engine, gl = e.renderer.getContext(), px = new Uint8Array(4), tick = a.tick.bind(a), out = []; a.tick = () => {}; a.adapt = () => {}; e.dynamicScale = false; e.setQuality?.(e.quality);
     const sync = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }; for (let i = 0; i < 40; i++) tick(1 / 60, 1 / 60); sync();
-    for (let k = 0; k < 24; k++) { for (let i = 0; i < 34; i++) tick(1 / 60, 1 / 60); sync(); const t = performance.now(); for (let i = 0; i < 16; i++) tick(1 / 60, 1 / 60); const c = performance.now(); sync(); const x = A.stats(); out.push({ ms: (performance.now() - t) / 16, cpu: (c - t) / 16, calls: x.calls, tris: x.tris }); await new Promise((ok) => setTimeout(ok, 0)); }
+    for (let k = 0; k < 24; k++) { for (let i = 0; i < 34; i++) tick(1 / 60, 1 / 60); sync(); const t = performance.now(); for (let i = 0; i < 16; i++) tick(1 / 60, 1 / 60); const cpu = (performance.now() - t) / 16; sync(); const x = A.stats(); let ms = 1e9; for (let r = 0; r < 6; r++) { const t = performance.now(); for (let i = 0; i < 12; i++) tick(1e-4, 1e-4); sync(); ms = Math.min(ms, (performance.now() - t) / 12); } out.push({ ms, cpu, calls: x.calls, tris: x.tris }); await new Promise((ok) => setTimeout(ok, 0)); }
     return { out, scale: e.scale, quality: e.quality };
   });
   const v = o.out.map((x) => x.ms).sort((x, y) => x - y), top = (k) => Math.max(...o.out.map((x) => x[k])); console.log(`${name.padEnd(10)} ${r.padEnd(16)} frame ${v[12].toFixed(1).padStart(5)} ms, highest ${v[23].toFixed(1)}, cpu ${top('cpu').toFixed(1)}, calls ${top('calls')}, tris ${(top('tris') / 1e6).toFixed(2)}M (scale ${o.scale}, ${o.quality})`); await p.close();

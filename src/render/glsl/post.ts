@@ -522,23 +522,34 @@ void main() {
 `;
 
 /** Bokeh gather at half-res with a hexagonal-ish disc; near field spreads over the focus plane. */
-export const DOF = /* glsl */`
-#include <ag_common>
-varying vec2 vUv; uniform sampler2D tColor; uniform sampler2D tVel; uniform vec4 uDof; // focus, aperture, max radius (uv.y), aspect
+/** Half size colour (rgb) and signed blur radius (a: < 0 in front of the focus). Texels at another blur than the chosen one stay out, so sharp cars do not smear into the background. */
+export const DOF_PRE = /* glsl */`
+varying vec2 vUv; uniform sampler2D tColor; uniform sampler2D tVel; uniform vec4 uDof;
 float coc(float z) { return clamp((z - uDof.x) / max(z, 0.1) * uDof.y, -1.0, 1.0); }
 void main() {
-  float zc = textureLod(tVel, vUv, 0.0).z, cc = coc(zc);
-  vec3 s = textureLod(tColor, vUv, 0.0).rgb; float w = 1.0, near = 0.0; s = min(s, vec3(60.0));
+  float cc = coc(textureLod(tVel, vUv, 0.0).z); vec2 t = 0.5 / vec2(textureSize(tColor, 0)); vec4 s = vec4(0.0);
+  for (int i = 0; i < 4; i++) {
+    vec2 uv = vUv + t * vec2(i & 1, i >> 1) * 2.0 - t; float k = max(1e-3, 1.0 - 8.0 * abs(coc(textureLod(tVel, uv, 0.0).z) - cc));
+    s += vec4(min(textureLod(tColor, uv, 0.0).rgb, vec3(60.0)), 1.0) * k;
+  }
+  gl_FragColor = vec4(s.rgb / s.a, cc);
+}
+`;
+export const DOF = /* glsl */`
+#include <ag_common>
+varying vec2 vUv; uniform sampler2D tPre; uniform vec4 uDof; // focus, aperture, max radius (uv.y), aspect
+void main() {
+  vec4 o = textureLod(tPre, vUv, 0.0); float cc = o.a;
+  vec3 s = o.rgb; float w = 1.0, near = 0.0;
   float rot = agDither(gl_FragCoord.xy) * 0.5;
   for (int i = 1; i <= DOF_TAPS; i++) {
     float a = float(i) * 2.399963 + rot, r = sqrt(float(i) / float(DOF_TAPS));
     float seg = AG_PI / 3.0, ph = mod(a, seg) - seg * 0.5; r *= mix(1.0, cos(seg * 0.5) / cos(ph), 0.45);
-    vec2 uv = vUv + vec2(cos(a) / uDof.w, sin(a)) * r * uDof.z;
-    float z = textureLod(tVel, uv, 0.0).z, cs = coc(z); vec3 c = min(textureLod(tColor, uv, 0.0).rgb, vec3(60.0));
-    float reach = z > zc ? min(abs(cs), abs(cc) * 2.0) : abs(cs);
+    vec4 c = textureLod(tPre, vUv + vec2(cos(a) / uDof.w, sin(a)) * r * uDof.z, 0.0); float cs = c.a;
+    float reach = cs > cc ? min(abs(cs), abs(cc) * 2.0) : abs(cs); // the blur grows with the distance: comparing it compares depths
     float k = smoothstep(r - 0.12, r + 0.02, reach); if (k <= 0.0) continue;
     k *= 1.0 + 0.25 * smoothstep(0.75, 1.0, r);
-    s += c * k; w += k; if (cs < 0.0) near += k;
+    s += c.rgb * k; w += k; if (cs < 0.0) near += k;
   }
   gl_FragColor = vec4(s / w, max(smoothstep(0.02, 0.12, abs(cc)), clamp(near / float(DOF_TAPS) * 3.0, 0.0, 1.0)));
 }

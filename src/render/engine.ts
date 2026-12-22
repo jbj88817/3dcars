@@ -238,7 +238,7 @@ export class Engine implements RenderEngine {
 
   private allocate(force = false) {
     const q = this.views[0].rect, cw = q?.w ?? Math.round(this.w * this.dpr), ch = q?.h ?? Math.round(this.h * this.dpr), t = this.tier;
-    const cap = Math.min(1, Math.sqrt(t.maxPixels / (cw * ch * this.views.length)));
+    const n = this.views.length, cap = Math.min(1, Math.sqrt(t.maxPixels * (n > 1 && t.scale === 1 ? 1.5 : 1) / (cw * ch * n))); // split screen runs one tier down: above `low`, part of that goes back into sharpness
     const s = this.scale * cap * this.renderScale;
     const w = Math.max(16, Math.round(cw * s / 2) * 2), h = Math.max(16, Math.round(ch * s / 2) * 2);
     if (!force && w === this.rw && h === this.rh) return;
@@ -263,7 +263,7 @@ export class Engine implements RenderEngine {
     for (let i = 0, x = hw, y = hh; i < t.bloomMips; i++, x = Math.max(1, x >> 1), y = Math.max(1, y >> 1)) { this.rtDown.push(makeRT(x, y, small)); this.rtUp.push(makeRT(x, y, small)); }
     this.rtStreak = [0, 1].map(() => makeRT(w / 8, h / 3, small));
     this.rtLens = makeRT(w / 4, h / 4); this.rtDistort = makeRT(w / 4, h / 4);
-    this.rtDof = [makeRT(hw, hh), makeRT(w, h)];
+    this.rtDof = [makeRT(hw, hh), makeRT(w, h), makeRT(hw, hh, { minFilter: N, magFilter: N })];
     this.rtLdr = makeRT(w, h, { type: THREE.UnsignedByteType });
     this.shared.agSceneColor.value = this.rtMain.texture; this.shared.agSceneDepth.value = this.rtMain.depthTexture;
     this.shared.uResolution.value.set(w, h);
@@ -299,7 +299,7 @@ export class Engine implements RenderEngine {
     f('streak', G.STREAK, { tSrc: tex(), uS: { value: new THREE.Vector2() } });
     f('sunVis', G.SUN_VIS, { tDepth: tex(), tPrev: tex(), uSun: v4(), uK: { value: 1 } });
     f('lens', G.LENS, { uRain: { value: new THREE.Vector3() } });
-    f('dof', G.DOF, { tColor: tex(), tVel: tex(), uDof: v4() }, { DOF_TAPS: t.dofTaps });
+    const uDof = v4(); f('dofPre', G.DOF_PRE, { tColor: tex(), tVel: tex(), uDof }); f('dof', G.DOF, { tPre: tex(), uDof }, { DOF_TAPS: t.dofTaps });
     f('dofMix', G.DOF_MIX, { tColor: tex(), tDof: tex(), uFill: { value: new THREE.Vector2() } });
     f('grade', GRADE, {
       tColor: tex(), tBloom: tex(), tStreak: tex(), tSunVis: tex(), tLens: tex(), tDistort: tex(), uBloom: v4(), uSun: v4(), uSunTint: { value: new THREE.Vector3() }, uOptics: v4(),
@@ -586,12 +586,12 @@ export class Engine implements RenderEngine {
       P.draw(m.taa, dst); color = dst.texture;
     }
     // depth of field
-    if (fx.dof.enabled) {
+    if (fx.dof.enabled && !this.skip.has('dof')) {
       this.timer.section('dof');
-      const u = m.dof.uniforms; u.tColor.value = color; u.tVel.value = this.rtVel.texture;
+      const u = m.dofPre.uniforms; u.tColor.value = color; u.tVel.value = this.rtVel.texture; m.dof.uniforms.tPre.value = this.rtDof[2].texture;
       const focus = fx.focus && fx.dof.focusDistance <= 0 ? fx.focus.distanceTo(this.cameraPos) : Math.max(0.2, fx.dof.focusDistance);
       (u.uDof.value as THREE.Vector4).set(focus, 0.5 + fx.dof.aperture * 2.4, 0.004 + 0.034 * Math.min(1, fx.dof.aperture), this.rw / this.rh);
-      P.draw(m.dof, this.rtDof[0]);
+      P.draw(m.dofPre, this.rtDof[2]); P.draw(m.dof, this.rtDof[0]);
       m.dofMix.uniforms.tColor.value = color; m.dofMix.uniforms.tDof.value = this.rtDof[0].texture; const gap = (u.uDof.value as THREE.Vector4).z * 0.95 * Math.sqrt(Math.PI / t.dofTaps) * 0.68; (m.dofMix.uniforms.uFill.value as THREE.Vector2).set(gap * this.rh / this.rw, gap); P.draw(m.dofMix, this.rtDof[1]); color = this.rtDof[1].texture;
     }
     // motion blur, normalised to a 60 Hz shutter so it looks the same at any frame rate
