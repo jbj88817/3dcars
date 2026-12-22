@@ -7,7 +7,7 @@
  * the same eight names from the first grid to the podium, an old save, a broken save, no WebGL.
  */
 import { createServer as net } from 'node:net';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -75,13 +75,13 @@ await step('versus', async () => {
   await p.keyboard.down('ArrowUp'); await p.waitForTimeout(1200); await p.keyboard.down('ArrowLeft'); await p.keyboard.down('ShiftRight'); await p.keyboard.down('KeyD'); await p.waitForTimeout(150); c = await cars(); ok(c[1].V > 20 && c[1].steer < -0.3 && c[0].steer > 0.3 && c[1].drift && !c[0].drift, `both steer at the same time (${c.map((x) => x.steer.toFixed(2)).join(' / ')}), right Shift drifts only the second`);
   await p.keyboard.up('ArrowLeft'); await p.keyboard.up('ShiftRight'); await p.keyboard.up('KeyD'); await p.waitForTimeout(500); await pic(p, 'versus-race');
   await p.setViewportSize({ width: 800, height: 900 }); await p.waitForTimeout(500); await pic(p, 'versus-tall'); await p.setViewportSize({ width: 1280, height: 720 }); await p.waitForTimeout(200);
-  await key('Escape', 500); ok((await screen(p)) === 'pause', 'pause'); await pic(p, 'versus-pause'); await p.evaluate(() => window.__ag.app.go('photo')); await p.waitForTimeout(500); ok(await p.evaluate(() => !document.querySelector('.split.in')), 'photo mode has the whole screen'); await key('Escape', 500); await p.evaluate(() => window.__ag.app.go('race')); await p.waitForTimeout(400); ok(await p.evaluate(() => !!document.querySelector('.split.in')), 'back to two halves');
+  await key('Escape', 500); ok((await screen(p)) === 'pause', 'pause'); await pic(p, 'versus-pause'); await p.evaluate(() => window.__ag.app.go('photo')); await p.waitForTimeout(500); ok(await p.evaluate(() => !document.querySelector('.split.in') && getComputedStyle(document.querySelector('.sp-cut')).visibility === 'hidden'), 'photo mode has the whole screen, no line down the middle'); await key('Escape', 500); await p.evaluate(() => window.__ag.app.go('race')); await p.waitForTimeout(400); ok(await p.evaluate(() => !!document.querySelector('.split.in')), 'back to two halves');
   await p.keyboard.up('KeyW'); await p.keyboard.up('ArrowUp'); await p.evaluate(() => { const r = window.__ag.race; r.setAuto(0, true); r.setAuto(1, true); let n = 0; while (!r.cars[0].finished && !r.cars[1].finished && n++ < 120 * 400) r.step(); }); await p.waitForTimeout(300); await pic(p, 'versus-first');
   ok((await screen(p)) === 'race', 'the race goes on for the one still driving'); await p.evaluate(() => { const r = window.__ag.race; let n = 0; while (!(r.cars[0].finished && r.cars[1].finished) && n++ < 120 * 60) r.step(); });
   ok(await until(p, () => window.__ag.app.screen === 'results', 9000), 'results when both are home'); await p.waitForTimeout(2500); await pic(p, 'versus-results'); const end = await p.evaluate(() => ({ people: window.__ag.app.results.rows.filter((r) => r.isPlayer).map((r) => `${r.name} ${r.rank}`), q: window.__ag.app.engine.quality, stars: JSON.stringify([window.__ag.app.save.bestLap, window.__ag.app.save.bestRank, window.__ag.app.save.stars]), split: !!document.querySelector('.split.in') }));
   ok(end.people.length === 2 && !end.split && end.q === q0, `both in the table (${end.people.join(', ')}), full screen and quality back (${end.q})`); ok(end.stars === stars, 'no records or stars for a shared race');
-  await p.evaluate(() => window.__ag.app.restart()); await p.waitForTimeout(400); ok(await until(p, () => window.__ag.app.screen === 'race', 30000) && await p.evaluate(() => document.querySelectorAll('.split').length === 1 && !!document.querySelector('.split.in')), 'rematch'); await p.evaluate(() => window.__ag.app.quit()); await p.waitForTimeout(1500);
-  ok((await screen(p)) === 'menu' && await p.evaluate(() => !document.querySelector('.split.in') && !document.querySelector('.sp-cut.on')), 'quit cleans up'); clean(s.errors, 'versus'); await s.ctx.close();
+  await p.evaluate(() => window.__ag.app.restart()); await p.waitForTimeout(400); ok(await until(p, () => window.__ag.app.screen === 'race', 30000) && await p.evaluate(() => document.querySelectorAll('.split').length === 1 && !!document.querySelector('.split.in')), 'rematch'); await key('Escape', 500); ok((await screen(p)) === 'pause' && await p.evaluate(() => getComputedStyle(document.querySelector('.sp-cut')).visibility === 'visible'), 'paused with both halves'); await p.evaluate(() => window.__ag.app.quit()); await p.waitForTimeout(1500);
+  ok((await screen(p)) === 'menu' && await p.evaluate(() => !document.querySelector('.split.in') && !document.querySelector('.sp-cut.on')), 'quitting from the pause menu cleans up'); clean(s.errors, 'versus'); await s.ctx.close();
 });
 
 await step('touch', async () => {
@@ -91,6 +91,21 @@ await step('touch', async () => {
   await touch('touchStart', [{ x: 180, y: 250, id: 1 }]); for (const x of [195, 215, 240, 260]) await touch('touchMove', [{ x, y: 250, id: 1 }]); await p.waitForTimeout(60);
   ok((await p.evaluate(() => window.__ag.app.playerInput.steer)) > 0.6, 'dragging right steers right'); await touch('touchStart', [{ x: 260, y: 250, id: 1 }, { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 2 }]); ok(await until(p, () => window.__ag.race.cars[window.__ag.race.playerIndex].drift === 1, 800), 'second finger drifts'); await pic(p, 'touch');
   await touch('touchEnd', []); await p.waitForTimeout(200); ok((await p.evaluate(() => window.__ag.app.playerInput.steer)) === 0 && !(await p.evaluate(() => window.__ag.app.playerInput.drift)), 'letting go centres'); clean(s.errors, 'touch'); await s.ctx.close();
+});
+
+await step('window shapes', async () => {
+  // nothing may be stretched: every camera's shape has to match the part of the picture it fills, without a resize event ever arriving
+  for (const [n, width, height] of [['16x10', 1280, 800], ['21x9', 1720, 720]]) {
+    for (const mode of ['single', 'versus']) {
+      const s = await open(`&seed=5&track=shinkai&screen=race&skip=8&mode=${mode}`, { viewport: { width, height } }); await s.ready(); const p = s.page; ok(await until(p, () => window.__ag.app.screen === 'race' && !!window.__ag.race, 60000), `${n} ${mode}: race`);
+      const look = () => p.evaluate(() => { const a = window.__ag.app, cv = document.querySelector('canvas'), b = cv.getBoundingClientRect(), of = (c) => c.projectionMatrix.elements[5] / c.projectionMatrix.elements[0], two = a.duo?.active; return { want: two ? (a.duo.rects[0].w / a.duo.rects[0].h) * ((b.width / b.height) / (cv.width / cv.height)) : b.width / b.height, full: Math.abs(b.width - innerWidth) < 2 && Math.abs(b.height - innerHeight) < 2, got: [of(a.stage.rig.state.camera), ...(two ? [of(a.duo.rig.state.camera)] : [])] }; });
+      const fits = (v, what, count) => ok(v.full && v.got.length === count && v.got.every((g) => Math.abs(g / v.want - 1) < 0.01), `${n} ${mode}, ${what}: picture ${v.want.toFixed(2)}, camera ${v.got.map((g) => g.toFixed(2)).join(' and ')}`);
+      await p.waitForTimeout(600); fits(await look(), 'racing', mode === 'versus' ? 2 : 1); await pic(p, `shape-${n}-${mode}`);
+      await p.keyboard.press('Escape'); await p.waitForTimeout(400); await p.evaluate(() => window.__ag.app.go('photo')); await p.waitForTimeout(700); fits(await look(), 'photo mode', 1); await pic(p, `shape-${n}-${mode}-photo`);
+      if (mode === 'single') { const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.evaluate(() => window.__ag.app.photo.capture())]), f = join(out, `shape-${n}-capture.png`); await dl.saveAs(f); const h = readFileSync(f), w = h.readUInt32BE(16), v = h.readUInt32BE(20); ok(Math.abs(w / v / (width / height) - 1) < 0.01, `${n}: saved picture ${w}x${v}`); }
+      await p.keyboard.press('Escape'); await p.waitForTimeout(400); await p.evaluate(() => window.__ag.app.go('race')); await p.waitForTimeout(400); fits(await look(), 'back in the race', mode === 'versus' ? 2 : 1); clean(s.errors, `${n} ${mode}`); await s.ctx.close();
+    }
+  }
 });
 
 await step('blur, settings, photo', async () => {

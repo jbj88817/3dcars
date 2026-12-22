@@ -91,6 +91,7 @@ export function createUI(root: HTMLElement, app: AppApi): GameUI {
       if (s === 'race' && race && race !== entered) { entered = race; const k = `${race.track.def.id}:${race.difficulty}`; cx.before = { lap: k in app.save.bestLap, total: k in app.save.bestTotal }; }
       screen = s; cur = next;
       ui.dataset.screen = s;
+      if (s !== 'race' && s !== 'pause' && s !== 'settings' && s !== 'photo') ui.querySelector('.sp-cut.on')?.classList.remove('on'); // a race for two that was left from the pause menu
       old?.leave?.(s);
       if (old !== next) {
         nav.leave();

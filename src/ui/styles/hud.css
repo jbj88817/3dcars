@@ -205,7 +205,7 @@
 
 /* ───────── split screen ───────── */
 .hud.half { position: absolute; }
-.sp-cut { position: absolute; background: var(--ink); visibility: hidden; } .sp-cut.on { visibility: visible; }
+.sp-cut { position: absolute; background: var(--ink); visibility: hidden; } .sp-cut.on { visibility: visible; } [data-screen=photo] > .sp-cut { visibility: hidden; }
 .sp-cut.side { left: calc(50% - .2rem); width: .4rem; top: 0; bottom: 0; } .sp-cut.stack { top: calc(50% - .2rem); height: .4rem; left: 0; right: 0; }
 .split.side .half { top: 0; bottom: 0; width: 50%; } .split.side .half + .half { left: 50%; }
 .split.stack .half { left: 0; right: 0; height: 50%; } .split.stack .half + .half { top: 50%; }

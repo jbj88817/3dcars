@@ -40,7 +40,7 @@ if (arg('cell') && JSON.parse(arg('cell')).e !== undefined) {
   process.exit(0);
 } else if (arg('cell')) {
   const j = JSON.parse(arg('cell')), def = (await importTs(`src/tracks/${j.t}/layout.ts`)).def; if (j.par !== undefined) (H.PAR[j.t] ??= {})[j.d] = j.par;
-  const R = Array.from({ length: j.n }, (_, i) => { const r = H.runHuman(def, j.d, j.s0 + i * 23, specs, H.PEOPLE[j.w]); return { ...r, prog: 0, drifts: 0, best: Math.min(...r.field.slice(1)) }; });
+  const R = Array.from({ length: j.n }, (_, i) => { const r = H.runHuman(def, j.d, j.s0 + i * 23, specs, { ...H.PEOPLE[j.w], ...j.style }, { car: j.car }); return { ...r, prog: 0, drifts: 0, best: Math.min(...r.field.slice(1)) }; });
   await new Promise((ok) => process.stdout.write(JSON.stringify(R), ok)); process.exit(0);
 } else if (arg('par')) {
   // The best rival's plan is the average race time of two kinds of driver (src/sim/human.ts: one brakes, one never lifts) plus so many seconds. Their own times hardly depend on the rivals, so one round is enough.

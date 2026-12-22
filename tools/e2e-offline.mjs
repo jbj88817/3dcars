@@ -14,7 +14,7 @@ import { join, normalize, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 const val = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1]; }, has = (k) => process.argv.includes(`--${k}`);
-const ROOT = resolve(fileURLToPath(import.meta.url), '../..'), ZIP = join(ROOT, 'dist/offline/AFTERGLOW-GP.zip'), shots = join(ROOT, 'shots/offline'), q = val('quality', 'low'), TRACKS = ['meridian', 'shinkai', 'perihelion', 'boreal'];
+const ROOT = resolve(fileURLToPath(import.meta.url), '../..'), ZIP = join(ROOT, 'dist/offline/AFTERGLOW-GP.zip'), shots = join(ROOT, 'shots/offline'), q = val('quality', 'low'), TRACKS = ['meridian', 'shinkai', 'boreal', 'perihelion'];
 if (!existsSync(ZIP)) { console.log('FAIL run `npm run build:offline` first'); process.exit(1); } if (has('shots')) mkdirSync(shots, { recursive: true });
 let failed = 0; const ok = (c, m) => { if (!c) failed++; console.log(c ? 'ok  ' : 'FAIL', m); };
 const tmp = mkdtempSync(join(tmpdir(), 'ag-offline-')), home = join(tmp, "Zoë's Spiele (1) #2 100%"); mkdirSync(home); execFileSync('unzip', ['-q', ZIP, '-d', home]);

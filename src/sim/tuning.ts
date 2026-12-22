@@ -79,7 +79,7 @@ export const FEEL = {
   pipeHold: 13,
   // walls
   /**
-   * A touch takes the share `wallTouch` + `wallLoss` x sin(angle)^`wallPow` of the speed: 2% at 3 degrees, 9% at 8, 30% at 16. Speed alone comes back within a second, so from `wallHard[0]` to `wallHard[1]` (sin of the
+   * A touch takes the share `wallTouch` + `wallLoss` x sin(angle)^`wallPow` of the speed: 1% at 3 degrees, 6% at 8, 23% at 16. Speed alone comes back within a second, so from `wallHard[0]` to `wallHard[1]` (sin of the
    * angle) the engine also gasps for up to `wallGasp` s and a running boost gets up to `wallBoost` s shorter. From `wallWipe` on the drift charge is gone.
    */
   wallBounce: 0.22, wallTouch: 0.005, wallLoss: 3.0, wallPow: 2.0, wallMax: 0.5, wallHard: [0.14, 0.34] as const, wallGasp: 0.9, wallBoost: 0.4, wallWipe: 0.26, wallScrape: 9,
