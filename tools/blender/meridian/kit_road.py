@@ -1,4 +1,5 @@
 """Near-field pieces: arches, sickle ribs, lamps, stands, gantry, piers, portal, tunnel ring."""
+import base as B
 from base import *
 
 P = {}

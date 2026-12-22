@@ -1,4 +1,5 @@
 """Mid and far architecture: terraces, towers, sails, the spire, lighthouse, villas, pavilion."""
+import base as B
 from base import *
 from kit_road import piece
 
@@ -25,6 +26,10 @@ def slab(outer, z, th=.55, lip=.16, mat=IVORY, soffit=None, inset=None, tag=0):
     n2 = K.inset2d(outer, 1.0) - outer
     ins = 3.2 if inset is None else inset
     rows = [(ins, 0), (.10, 0), (0, -.10), (0, -th + .16), (.28, -th), (ins, -th)]
+    if B.Q < .25:  # skyline version: top, nose, soffit
+        rows = [(ins, 0), (0, -.05), (.12, -th), (ins, -th)]
+        G = np.stack([np.column_stack([outer + n2 * i, np.full(k, z + dz)]) for i, dz in rows])
+        return join([grid(G[i:i + 2], mat=(STONE, mat, soffit or mat)[i], tag=tag, cv=True, flip=False) for i in range(3)])
     G = np.stack([np.column_stack([outer + n2 * i, np.full(k, z + dz)]) for i, dz in rows])
     m = [grid(G[i:i + 2] if i != 2 else G[2:4], mat=(STONE if i == 0 else mat if i < 4 else (soffit or mat)), tag=tag, cv=True, flip=False) for i in range(5)]
     del c, lip
@@ -47,7 +52,8 @@ def hedge(path2, z, h=.8, w=.7, seed=0, dens=1.0, hang=1.4, mat=LEAF):
     g = rnd(seed)
     L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path2, axis=0), axis=1))])
     m = []
-    n = max(1, int(L[-1] / 2.3 * dens * max(Q, .45)))
+    tiny = B.Q < .25
+    n = max(1, int(L[-1] / 2.3 * dens * (.2 if tiny else max(B.Q, .45))))
     V, N, U = [], [], []
     for i in range(n):
         s = (i + g.uniform(.2, .8)) / n * L[-1]
@@ -55,8 +61,8 @@ def hedge(path2, z, h=.8, w=.7, seed=0, dens=1.0, hang=1.4, mat=LEAF):
         q = np.array([np.interp(s + .3, L, path2[:, 0]), np.interp(s + .3, L, path2[:, 1])])
         t = unit(q - p) if np.linalg.norm(q - p) > 1e-6 else np.array([1., 0])
         o = np.array([t[1], -t[0]])
-        sc = g.uniform(.7, 1.3) / max(Q, .45) ** .6
-        for j in range(3 if Q > .6 else 2):
+        sc = g.uniform(.7, 1.3) * (2.0 if tiny else max(B.Q, .45) ** -.6)
+        for j in range(3 if B.Q > .6 else 1 if tiny else 2):
             c3 = np.array([*(p - o * g.uniform(-.1, .5)), z + h * .45 * sc])
             a = g.uniform(-.8, .8)
             d = np.array([o[0] * math.cos(a) - o[1] * math.sin(a), o[0] * math.sin(a) + o[1] * math.cos(a), .5])
@@ -69,7 +75,7 @@ def hedge(path2, z, h=.8, w=.7, seed=0, dens=1.0, hang=1.4, mat=LEAF):
             U += [(u0, 0), (u0 + .5, 0), (u0 + .5, 1), (u0, 1)]
         if hang and g.random() < .62:
             hh = hang * g.uniform(.6, 1.5)
-            ww = g.uniform(.7, 1.3) / max(Q, .45) ** .5
+            ww = g.uniform(.7, 1.3) * (2.2 if tiny else max(B.Q, .45) ** -.5)
             c = p + o * .12
             a, b = c - t * ww, c + t * ww
             V += [(*a, z - hh), (*b, z - hh), (*(b + o * .06), z + .15), (*(a + o * .06), z + .15)]
@@ -106,19 +112,19 @@ def terrace(planfn, floors, fh=3.9, back=1.9, k=72, ribs=14, seed=1, base=True, 
             # glass parapet with brass rail
             if i:
                 e = K.inset2d(o, .14)
-                if Q > .6:
+                if B.Q > .6:
                     m.append(rib(np.column_stack([e, np.full(len(th), z + 1.05)]), .035, .035, up=(0, 0, 1), mat=BRASS, n=5, closed=True))
                 m.append(grid(np.stack([np.column_stack([e, np.full(len(th), a)]) for a in (z, z + 1.05)]), mat=GLASS, cv=True, flip=True))
         if green and i:
             j0 = 0
             while j0 < len(th):
-                run = int(g.integers(3, 9) * max(Q, .3) + 2)
+                run = int(g.integers(3, 9) * max(B.Q, .3) + 2)
                 if g.random() < .62 * green:
                     seg = np.take(K.inset2d(o, .35), np.arange(j0, j0 + run + 1), axis=0, mode='wrap')
                     m.append(hedge(seg, z, seed=seed * 991 + i * 31 + j0, mat=FLOWER if g.random() < .16 else LEAF))
                 j0 += run + int(g.integers(1, 4))
     # continuous ribs over all floors
-    kr = max(5, int(ribs * (1 if Q > .6 else .6)))
+    kr = max(5, int(ribs * (1 if B.Q > .6 else .6)))
     for j in range(kr):
         a = TAU * (j + .5) / kr
         t2 = np.linspace(0, 1, floors + 1)
@@ -139,7 +145,7 @@ def terrace(planfn, floors, fh=3.9, back=1.9, k=72, ribs=14, seed=1, base=True, 
         dome = np.stack([np.column_stack([outs[-1].mean(0) + (o - outs[-1].mean(0)) * s_, np.full(len(th), zt + 3.3 + hh)]) for s_, hh in ((1.0, 0), (1.02, .35), (.93, .9), (.6, 1.9), (.25, 2.3), (.03, 2.35))])
         m.append(grid(dome, mat=IVORY, tag=60, cv=True, flip=True))
         m.append(cap(o, zt + 3.3, IVORY, True))
-        for j in range(int(9 * max(Q, .4))):
+        for j in range(int(9 * (.25 if B.Q < .25 else max(B.Q, .4)))):
             i0 = int(g.integers(0, len(th)))
             p = K.inset2d(outs[-1], 1.6)[i0]
             m.append(leaf_blob((*p, zt + 1.1), (1.7, 1.7, 1.5), seed * 7 + j, 22, .75, LEAF, int(g.integers(0, 255))))
@@ -193,7 +199,7 @@ def tower(h, prof, lobes, amp, twist, ribs, rk=.5, sq=1.0, k=60, rows=40, bands=
     m.append(body)
     m.append(cap(at(h, th), h, STONE))
     for dir_ in ((1, -1) if counter else (1,)):
-        nr = max(4, int(round(ribs * (1 if Q > .6 else .7))))
+        nr = max(4, int(round(ribs * (1 if B.Q > .6 else .7))))
         for j in range(nr):
             zp = np.concatenate([[-4], zs, h + crown * np.linspace(.25, 1, 4)])
             pts = []
@@ -412,7 +418,7 @@ def spire():
         m.append(slab(hi, z + 6.1, th=1.0, inset=6.2, tag=30))
         m.append(hedge(np.vstack([K.inset2d(lo, .7), K.inset2d(lo, .7)[:1]]), z - 5.2, h=2.3, seed=i + 40, dens=.9, hang=4.0))
         g_ = rnd(i + 5)
-        for j in range(int(8 * max(Q, .5))):
+        for j in range(int(8 * max(B.Q, .5))):
             q = K.inset2d(lo, 3.6)[int(g_.integers(0, k))]
             m.append(leaf_blob((*q, z - 2.6), (2.2, 2.2, 2.4), i * 20 + j, 24, 1.0, LEAF, int(g_.integers(0, 255))))
     # the bones

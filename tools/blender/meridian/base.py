@@ -116,7 +116,7 @@ def rib(path, w, d, up=None, mat=IVORY, tag=0, n=10, power=2.0, sharp=0.0, close
     """Bone: a superellipse section swept along a path; w = half width sideways, d = half depth along `up`, both may vary.
     sharp > 0 pulls the +up side into an edge (sickle)."""
     p = np.asarray(path, float)
-    k = max(5, sg(n, 5))
+    k = 4 if Q < .25 else max(5, sg(n, 5))
     t = np.linspace(0, TAU, k, endpoint=False) + PI / 2
     c, s = np.cos(t), np.sin(t)
     e = 2 / power
@@ -221,8 +221,9 @@ def leaf_blob(c, r, seed=0, n=26, card=0.9, mat=LEAF, tag=0, squash=0.7, up=0.35
     g = rnd(seed)
     c = np.asarray(c, float)
     r = np.broadcast_to(np.asarray(r, float), (3,)) * [1, 1, squash]
-    k = max(4, int(n * max(Q, .3)))
-    s = card / math.sqrt(max(Q, .3)) ** .8
+    lo = .15 if Q < .25 else .3
+    k = max(4, int(n * max(Q, lo)))
+    s = card / math.sqrt(max(Q, lo)) ** .8
     V, N, U = [], [], []
     for i in range(k):
         z = 1 - (i + .5) / k * 1.35

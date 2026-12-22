@@ -40,7 +40,7 @@ export function populate(w: World, kit: Kit) {
   const { T, S, site, big, prop, veg, far, R } = w, fr = T.makeFrame(), hi = w.density;
   const lamp = (s: number, sd: number, off = 2.2) => prop.put('lamp', w.side(s, sd, off, 0), WHITE(0.5), 45, 520);
   const board = (s: number, sd: number, off = 1.7) => prop.put('board', w.side(s, sd, off, -0.1), WHITE(4 + R() * 0.99), 1e9, 420);
-  const palm = (s: number, sd: number, off: number, h = 0, k = 1) => { if (R() > hi) return; const a = R() < 0.72; veg.put(a ? 'palm_a' : 'palm_b', w.side(s, sd, off, h, { yaw: R() * 360, scale: k * (0.88 + R() * 0.3) }), WHITE(1 + R() * 0.99), 60, 900); };
+  const palm = (s: number, sd: number, off: number, h = 0, k = 1) => { if (R() > hi) return; const a = R() < 0.72; veg.put(a ? 'palm_a' : 'palm_b', w.side(s, sd, off, h, { yaw: R() * 360, scale: k * (0.88 + R() * 0.3) }), WHITE(1 + R() * 0.99), 46, 800); };
   const flag = (s: number, sd: number, off: number) => prop.put('flag', w.side(s, sd, off, 0, { yaw: sd > 0 ? 180 : 0 }), WHITE(R() * 0.99), 1e9, 380);
 
   // ───────── A. grand boulevard ─────────
@@ -66,14 +66,14 @@ export function populate(w: World, kit: Kit) {
   big.put('arch_b', w.at(bul(A0 + 58), 0, 0), WHITE(0.5), 160); big.put('arch_a', w.at(start - 150, 0, 0), WHITE(0.5), 160); big.put('arch_b', w.at(A1 - 214, 0, 0, { scale: 1.02 }), WHITE(0.5), 160);
   // first row of the city: hanging gardens, one after another, never the same rhythm
   const row = ['terrace_a', 'terrace_d', 'terrace_b', 'terrace_a', 'terrace_c', 'terrace_d', 'terrace_b', 'terrace_a', 'terrace_d'];
-  w.each(A0 - 150, A1 + 20, 74, (s, i) => big.put(row[i % row.length], w.side(bul(s), -1, 60 + (i % 3) * 7, -0.4, { yaw: 180 * (i % 2) + (R() - 0.5) * 24, scale: 0.92 + R() * 0.22 }), WHITE(R() * 0.99), 210));
+  w.each(A0 - 150, A1 + 20, 74, (s, i) => big.put(row[i % row.length], w.side(bul(s), -1, 60 + (i % 3) * 7, -0.4, { yaw: 180 * (i % 2) + (R() - 0.5) * 24, scale: 0.92 + R() * 0.22 }), WHITE(R() * 0.99), 135));
 
   // ───────── B. marina sweeper ─────────
   w.sweep.run(A1 + 4, S('t1x', 34), 5, front, 150, false); w.sweep.run(A1 + 4, S('t1x', 60), 5, left(24), 150, false);
   w.each(A1 + 10, S('t1x', 30), 14, (s, i) => { palm(s, 1, 9, 0.45); if (i % 2) lamp(s, -1, 2.2); else palm(s, -1, 7, 0.1); });
   w.each(A1 + 14, S('t1x', -30), 10.6, (s) => board(s, -1, 1.5));
   big.put('arch_a', w.at(A1 + 62, 0, 0), WHITE(0.5), 160); big.put('arch_a', w.at(A1 + 142, 0, 0), WHITE(0.5), 160); big.put('arch_b', w.at(S('t1x', -18), 0, 0), WHITE(0.5), 160);
-  w.each(A1 + 60, S('t1x', 60), 84, (s, i) => big.put(['terrace_b', 'terrace_a', 'terrace_d', 'terrace_a'][i % 4], w.side(s, -1, 56 + 8 * (i % 2), -0.4, { yaw: i * 70 }), WHITE(R() * 0.99), 210));
+  w.each(A1 + 60, S('t1x', 60), 84, (s, i) => big.put(['terrace_b', 'terrace_a', 'terrace_d', 'terrace_a'][i % 4], w.side(s, -1, 56 + 8 * (i % 2), -0.4, { yaw: i * 70 }), WHITE(R() * 0.99), 135));
 
   // ───────── the city behind: three hills of towers, terraces run down between them ─────────
   const mids = ['terrace_a', 'terrace_c', 'terrace_b', 'terrace_d', 'tower_d', 'terrace_a'], talls = ['tower_a', 'tower_c', 'tower_b', 'tower_a', 'sail_a', 'tower_c'], placed: [number, number, number][] = [], glass = () => tint(GLASSES[Math.floor(R() * GLASSES.length)], R() * 0.99);
@@ -83,7 +83,7 @@ export function populate(w: World, kit: Kit) {
     if (site.at(site.land, x, z) < 34 || site.at(site.city, x, z) < 0.9 || !w.free(x, z, 52)) continue; let pk = 0; for (const [px, pz, r] of PEAKS) pk = Math.max(pk, Math.exp(-((x - px) ** 2 + (z - pz) ** 2) / (r * r * 0.5)));
     const isT = R() < pk * 1.1 - 0.12, k = (isT ? talls : mids)[Math.floor(R() * 6)], r = isT ? 34 : 45;
     if (placed.some(([px, pz, pr]) => (px - x) ** 2 + (pz - z) ** 2 < (pr + r) ** 2) || nearRow(w, x, z)) continue; placed.push([x, z, r]);
-    big.put(k, w.w(x, w.ground(x, z) - 1, z, R() * 360, 0.85 + R() * 0.35, isT ? 0.55 + pk * 0.95 + R() * 0.2 : 0.75 + R() * 0.4), glass(), 190);
+    big.put(k, w.w(x, w.ground(x, z) - 1, z, R() * 360, 0.85 + R() * 0.35, isT ? 0.55 + pk * 0.95 + R() * 0.2 : 0.75 + R() * 0.4), glass(), 130);
   }
   // skyline across the water, in the haze: a few clusters with a clear summit, low rise between
   const lod = (n: string) => { const p = kit.get(n); return [p[2] ?? p[1]]; };
@@ -99,15 +99,15 @@ export function populate(w: World, kit: Kit) {
   w.each(C0 + 30, C1 + 20, 52, (s) => pier(w, s)); w.each(C0 + 10, C1, 34, (s, i) => lamp(s, i % 2 ? 1 : -1, 1.0));
   w.each(S('esses', -10), S('helixIn', -20), 62, (s, i) => big.put(i % 3 === 1 ? 'arch_b' : 'arch_a', w.at(s, 0, 0, { yaw: i % 2 ? 180 : 0, scale: 0.98 }), WHITE(0.5), 170));
   for (const [m, d, sd, off, k, yaw, sc] of [['esses', 40, 1, 66, 'sail_a', 200, 1], ['e1', -10, -1, 62, 'sail_b', 40, 1.12], ['e1', 92, 1, 74, 'sail_b', 160, 1.05], ['e2', 30, -1, 78, 'sail_a', 20, 0.96], ['helixIn', -30, 1, 70, 'sail_b', 230, 0.9]] as const) {
-    const s = S(m, d); T.frameAt(s, fr); const x = fr.pos.x + fr.r.x * sd * off, z = fr.pos.z + fr.r.z * sd * off; big.put('sail_base', w.w(x, 0, z, yaw), WHITE(0.5), 170); big.put(k, w.w(x, 6, z, yaw, sc), WHITE(0.5), 300);
+    const s = S(m, d); T.frameAt(s, fr); const x = fr.pos.x + fr.r.x * sd * off, z = fr.pos.z + fr.r.z * sd * off; big.put('sail_base', w.w(x, 0, z, yaw), WHITE(0.5), 170); big.put(k, w.w(x, 6, z, yaw, sc), WHITE(0.5), 210);
   }
   w.each(S('e1', 20), S('e2', -20), 10.6, (s) => board(s, -1, 1.2));
 
   // ───────── D. the spire and its helix ─────────
-  const H = helix(T, S); big.put('spire', w.w(H.x, 6, H.z, 20), WHITE(0.5), 420); big.put('spire_base', w.w(H.x, 0, H.z), WHITE(0.5), 300);
+  const H = helix(T, S); big.put('spire', w.w(H.x, 6, H.z, 20), WHITE(0.5), 260); big.put('spire_base', w.w(H.x, 0, H.z), WHITE(0.5), 300);
   w.each(S('helixIn', 30), S('helixOut', -10), 60, (s) => { T.frameAt(s, fr); const a = Math.atan2(-(fr.pos.z - H.z), fr.pos.x - H.x), hw = fr.width / 2, d = Math.hypot(fr.pos.x - H.x, fr.pos.z - H.z) - hw - 62; big.put('strut', w.w(H.x + Math.cos(a) * d, fr.pos.y - 0.2, H.z - Math.sin(a) * d, (a * 180) / Math.PI), WHITE(0.5), 260); });
   w.each(S('helixIn', 20), S('helixOut'), 30, (s) => lamp(s, -1, 1.0));
-  for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.283, r = 58; veg.put('palm_a', w.w(H.x + Math.cos(a) * r, 2.6, H.z + Math.sin(a) * r, i * 77, 1.1), WHITE(1 + R() * 0.99), 60, 900); }
+  for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.283, r = 58; veg.put('palm_a', w.w(H.x + Math.cos(a) * r, 2.6, H.z + Math.sin(a) * r, i * 77, 1.1), WHITE(1 + R() * 0.99), 46, 800); }
 
   // ───────── E. downhill, F. harbour jump ─────────
   for (const s of [S('crest', -46), S('crest', 62), S('crest', 170)]) big.put('pylon', w.at(s, 0, 0, { yaw: s > S('crest') ? 0 : 0 }), WHITE(0.5), 320);
@@ -125,7 +125,7 @@ export function populate(w: World, kit: Kit) {
   // light line at eye height leads into the dark
   const line = (sd: number) => (s: number, hw: number): Pt[] => { void s; return [{ x: sd * (hw + 0.72), h: 0.9, m: LAMP }, { x: sd * (hw + 0.73), h: 1.0, m: LAMP }]; };
   w.sweep.run(t0 - 30, t1, 4, line(1), 120); w.sweep.run(t0 - 30, t1, 4, line(-1), 120, true);
-  big.put('portal', w.at(t1 + 1, 0, 0), WHITE(0.5), 220); big.put('portal', w.at(t2 - 1, 0, 0, { yaw: 180 }), WHITE(0.5), 220);
+  big.put('portal', w.at(t1 + 1, 0, 0), WHITE(0.5), 150); big.put('portal', w.at(t2 - 1, 0, 0, { yaw: 180 }), WHITE(0.5), 150);
   w.each(S('jump.land', 60), t1 - 8, 15, (s, i) => { palm(s, i % 2 ? 1 : -1, 14 + 7 * R(), 0); if (i % 3 === 0) lamp(s, i % 2 ? -1 : 1, 2.2); }); w.each(S('jump.land', 70), t0 - 20, 10.6, (s, i) => { if (i % 5 < 3) board(s, 1, 1.6); });
   w.each(S('jump.land', 20), t1 + 10, 9, (s) => { for (const sd of [-1, 1]) { if (R() > 0.75 * hi + 0.2) continue; T.frameAt(s, fr); const o = sd * (fr.width / 2 + 19 + 9 * R()), x = fr.pos.x + fr.r.x * o, z = fr.pos.z + fr.r.z * o; prop.put('rock', w.w(x, Math.max(-0.6, w.ground(x, z) - 0.3), z, R() * 360, 0.6 + R() * 1.2), WHITE(R()), 60, 420); } });
 
@@ -140,7 +140,7 @@ export function populate(w: World, kit: Kit) {
   big.put('arch_a', w.at(S('hairA', -14), 0, 0), WHITE(0.5), 170); big.put('arch_b', w.at(S('hairX', 34), 0, 0), WHITE(0.5), 170);
 
   // ───────── J. garden canyon ─────────
-  for (const sd of [-1, 1]) for (let s = S('canyon', 14); s < S('canyonX', 6);) { const k = T.frameAt(s, fr).kappa * -sd, o = fr.width / 2 + 4.6; big.put('garden_wall', w.side(s, sd, 4.6 + 0.5 * Math.sin(s * 0.05), -0.75), WHITE(R() * 0.99), 95, 900); s += 17 / Math.max(0.72, 1 + k * o * 1.05); }
+  for (const sd of [-1, 1]) for (let s = S('canyon', 14); s < S('canyonX', 6);) { const k = T.frameAt(s, fr).kappa * -sd, o = fr.width / 2 + 4.6; big.put('garden_wall', w.side(s, sd, 4.6 + 0.5 * Math.sin(s * 0.05), -0.75), WHITE(R() * 0.99), 75, 900); s += 17 / Math.max(0.72, 1 + k * o * 1.05); }
   w.each(S('canyon', 22), S('canyonX', 2), 11.5, (s) => big.put('cage', w.at(s, 0, 0), WHITE(0.5), 90)); w.each(S('canyon', 18), S('canyonX'), 24, (s, i) => prop.put('planter', w.side(s, i % 2 ? 1 : -1, 2.1, -0.1), WHITE(0.5), 50, 200));
   const ledge = (sd: number) => (s: number, hw: number): Pt[] => { void s; return [{ x: sd * (hw + 0.6), h: -0.5, m: IVORY }, { x: sd * (hw + 0.6), h: 0.14, m: STONE }, { x: sd * (hw + 6.5), h: 0.18, m: STONE }]; };
   for (const [a, b] of [[S('canyon', 4), S('canyonX', 14)]]) { w.sweep.run(a, b, 5, ledge(1), 150, false); w.sweep.run(a, b, 5, ledge(-1), 150, true); }
@@ -186,7 +186,7 @@ export function populate(w: World, kit: Kit) {
   shell(w); void DARK; void FACADE; void TRIM; void WOOD;
 }
 
-const palmAt = (w: World, x: number, z: number, k: number) => { const y = w.ground(x, z); if (y < 0.7) return; w.veg.put(w.R() < 0.5 ? 'palm_a' : 'palm_b', w.w(x, y - 0.2, z, w.R() * 360, k), WHITE(1 + w.R() * 0.99), 60, 900); };
+const palmAt = (w: World, x: number, z: number, k: number) => { const y = w.ground(x, z); if (y < 0.7) return; w.veg.put(w.R() < 0.5 ? 'palm_a' : 'palm_b', w.w(x, y - 0.2, z, w.R() * 360, k), WHITE(1 + w.R() * 0.99), 46, 800); };
 const nearRow = (w: World, x: number, z: number) => { const d = w.site.at(w.site.dRoad, x, z); return d < 100 && w.site.at(w.site.sRoad, x, z) < w.S('t1x', 80); };
 /** The amphitheatre leaves a gate where the low sun comes in. */
 export const sunGap = (a: number) => Math.abs(a + 0.56) < 0.34;

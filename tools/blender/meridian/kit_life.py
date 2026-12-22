@@ -1,4 +1,5 @@
 """Boats, airship, maglev, trees, sea life. Vehicles point along +Y (three.js -Z)."""
+import base as B
 from base import *
 from kit_road import piece
 
@@ -238,7 +239,7 @@ def drone():
 # ───────────────────────── plants ─────────────────────────
 def frond(L, droop, w=.62, seg=8):
     """Palm leaf along +X: folded strip, leaflets are cut out in the shader. uv.x across -> 0..1, uv.y along."""
-    t = np.linspace(0, 1, sg(seg, 3) + 1)
+    t = np.linspace(0, 1, 3 if B.Q < .25 else sg(seg, 3) + 1)
     x = L * (t - .18 * t ** 3 * droop)
     z = L * (.30 * np.sin(t * PI * .62) - droop * .72 * t ** 2.3)
     wd = w * np.sin(np.clip(t * .93 + .07, 0, 1) * PI) ** .55 * (1 - .25 * t)
@@ -250,43 +251,43 @@ def frond(L, droop, w=.62, seg=8):
 
 def palm_(h, lean, n, L, seed, crown_shaft=False):
     g = rnd(seed)
-    p = bez((0, 0, -.4), (lean * .1, 0, h * .35), (lean * .35, 0, h * .7), (lean, 0, h), n=9)
+    p = bez((0, 0, -.4), (lean * .1, 0, h * .35), (lean * .35, 0, h * .7), (lean, 0, h), n=9 if B.Q > .25 else 1)
     t = np.linspace(0, 1, len(p))
     m = [rib(p, curve([(0, .34), (.08, .22), (.9, .16), (1, .13)])(t), curve([(0, .34), (.08, .22), (.9, .16), (1, .13)])(t), n=7, mat=BARK)]
     top = p[-1]
     if crown_shaft:
         m.append(rib(np.array([top, top + [0, 0, 1.3]]), [.19, .10], [.19, .10], n=7, mat=GREEN))
         top = top + [0, 0, 1.1]
-    k = max(7, int(n * (1 if Q > .6 else .62)))
+    k = max(7, int(n * (1 if B.Q > .6 else .62 if B.Q > .25 else .5)))
     for i in range(k):
         f = i / k
         el = lerp(62, -22, f ** .8) + g.uniform(-6, 6)
-        fr = frond(L * g.uniform(.85, 1.1), lerp(.55, 1.25, f), .60 if Q > .6 else .85, 8 if Q > .6 else 4)
+        fr = frond(L * g.uniform(.85, 1.1), lerp(.55, 1.25, f), .60 if B.Q > .6 else .85 if B.Q > .25 else 1.05, 8 if B.Q > .6 else 9)
         fr.tag[:] = int(g.integers(0, 100)) + 100  # tag >= 100: frond
         m.append(fr.rot('y', -el + 12).rot('z', i * 137.5 + g.uniform(-9, 9)).move(*top))
     return join(m)
 
 
-@piece('palm_a', reach=1.5, lods=(1.0, .35), ground=0)
+@piece('palm_a', reach=1.5, lods=(1.0, .35, .15), ground=0)
 def palm_a():
     """Royal palm, 11 m."""
     return palm_(10.6, .3, 17, 4.5, 3, True)
 
 
-@piece('palm_b', reach=1.5, lods=(1.0, .35), ground=0)
+@piece('palm_b', reach=1.5, lods=(1.0, .35, .15), ground=0)
 def palm_b():
     """Coconut palm, leaning."""
     return palm_(9.2, 3.2, 16, 4.9, 5)
 
 
-@piece('tree', reach=2.5, lods=(1.0, .4), ground=0)
+@piece('tree', reach=2.5, lods=(1.0, .4, .15), ground=0)
 def tree():
     """Flame tree: umbrella crown 13 m wide."""
     g = rnd(4)
     m = []
     tr = bez((0, 0, -.4), (.3, 0, 1.5), (-.2, .2, 3.2), n=6)
     m.append(rib(tr, np.linspace(.42, .26, len(tr)), np.linspace(.42, .26, len(tr)), n=7, mat=BARK))
-    for i in range(6 if Q > .6 else 4):
+    for i in range(6 if B.Q > .6 else 4 if B.Q > .25 else 0):
         a = i * TAU / 6 + g.uniform(-.2, .2)
         e = np.array([math.cos(a), math.sin(a), 0])
         q = bez(tr[-1], tr[-1] + e * 1.6 + [0, 0, 1.6], tr[-1] + e * (3.6 + g.uniform(0, 1.2)) + [0, 0, 2.3], n=5)
@@ -381,7 +382,7 @@ def coral_branch():
                 grow(q, unit(d + g.normal(size=3) * [.62, .62, .28] + [0, 0, .15]), r * .7, L * g.uniform(.66, .86), k - 1)
     for i in range(3):
         a = i * TAU / 3
-        grow(np.array([.2 * math.cos(a), .2 * math.sin(a), -.2]), unit(np.array([math.cos(a) * .5, math.sin(a) * .5, 1])), .15, .95, 3 if Q > .6 else 2)
+        grow(np.array([.2 * math.cos(a), .2 * math.sin(a), -.2]), unit(np.array([math.cos(a) * .5, math.sin(a) * .5, 1])), .15, .95, 3 if B.Q > .6 else 2)
     return join(m)
 
 
@@ -423,10 +424,10 @@ def kelp():
     """Ribbon plants, 9 m; the shader sways them by height."""
     g = rnd(9)
     m = []
-    for i in range(9 if Q > .6 else 5):
+    for i in range(9 if B.Q > .6 else 5):
         z = np.linspace(0, g.uniform(5.5, 9.5), sg(9, 4) + 1)
         a = g.uniform(0, TAU)
-        w = g.uniform(.18, .34) / max(Q, .5) * np.sin(np.clip(z / z[-1] * .92 + .08, 0, 1) * PI) ** .5
+        w = g.uniform(.18, .34) / max(B.Q, .5) * np.sin(np.clip(z / z[-1] * .92 + .08, 0, 1) * PI) ** .5
         c = np.stack([g.uniform(-1.2, 1.2) + .35 * np.sin(z * .7 + a), g.uniform(-1.2, 1.2) + .35 * np.cos(z * .6 + a), z], -1)
         e = np.array([math.cos(a), math.sin(a), 0])
         G = np.stack([c - e * w[:, None], c + e * w[:, None]], 1)
