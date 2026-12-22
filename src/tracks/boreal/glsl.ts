@@ -53,7 +53,9 @@ IceOut iceShade(vec3 P, vec3 Ng, vec3 V, vec4 d, vec4 j, float lit, float dist) 
   if (an.y > 0.75) uv = P.xz / 15.0;
   vec3 Tu = sx ? vec3(0, 0, 1) : vec3(1, 0, 0); if (an.y > 0.75) Tu = vec3(1, 0, 0); Tu = normalize(Tu - Ng * dot(Tu, Ng)); vec3 Tv = normalize(cross(Ng, Tu)); if (Tv.y < 0.0) Tv = -Tv;
   float near = 1.0 / (1.0 + dist * 0.030), mid = 1.0 / (1.0 + dist * 0.010), conv = j.y * 2.0 - 1.0, fall = j.w;
-  vec4 n1 = texture(uIceN, uv), n2 = texture(uIceN, uv.yx * 3.7 + 0.37), b1 = texture(uIceB, uv * vec2(0.6, 1.0)), nz = texture(agNoiseTex, uv * 0.31 + 0.17), fl = texture(agNoiseTex, vec2(uv.x * 0.55, uv.y * 0.10) + 0.2), fm = texture(agNoiseTex, vec2(uv.x * 1.9, uv.y * 0.22) + 0.6);
+  vec4 n1 = texture(uIceN, uv), n2 = vec4(0.5, 0.5, 0.0, 0.0), b1 = texture(uIceB, uv * vec2(0.6, 1.0)), nz = texture(agNoiseTex, uv * 0.31 + 0.17), fl = vec4(0.5), fm = vec4(0.5); vec2 gx = dFdx(uv), gy = dFdy(uv);
+  if (dist < 260.0) n2 = textureGrad(uIceN, uv.yx * 3.7 + 0.37, gx.yx * 3.7, gy.yx * 3.7);
+  if (fall > 0.004) { fl = textureGrad(agNoiseTex, vec2(uv.x * 0.55, uv.y * 0.10) + 0.2, gx * vec2(0.55, 0.10), gy * vec2(0.55, 0.10)); fm = textureGrad(agNoiseTex, vec2(uv.x * 1.9, uv.y * 0.22) + 0.6, gx * vec2(1.9, 0.22), gy * vec2(1.9, 0.22)); }
   vec2 sl = (n1.rg - 0.5) * 0.70 * mid * (1.0 - fall * 0.7) + (n2.rg - 0.5) * 0.40 * near; sl.x += ((fl.b - 0.5) * 1.1 + (fm.b - 0.5) * 0.45 * mid) * fall; vec3 N = normalize(Ng - Tu * sl.x - Tv * sl.y);
   float NoV = max(dot(N, V), 0.03);
   // look into the volume: refracted ray in the tangent frame, planes at two depths
@@ -79,7 +81,7 @@ IceOut iceShade(vec3 P, vec3 Ng, vec3 V, vec4 d, vec4 j, float lit, float dist) 
   float cr = mix(0.25, 1.0, mid); vec3 fr = (p1.b * 0.30 * iceAbsorb(1.3) + p2.b * 0.20 * iceAbsorb(3.0)) * arrive * 0.6 * cr; fr += smoothstep(0.72, 0.98, p1.r) * smoothstep(0.35, 0.9, p1.g) * iceAbsorb(1.6) * arrive * 0.20;
   fr += q1.b * iceAbsorb(2.0) * arrive * 0.24 * cr + b1.b * arrive * 0.15 * cr; fr *= facet;
   // frosted skin: ledges, worn edges, drifts of rime
-  float rime = nz.r * 0.55 + b1.r * 0.45, frost = clamp(0.04 + 0.80 * smoothstep(0.12, 0.62, mix(N.y, Ng.y, 0.6) + (rime - 0.5) * 0.55) + 0.70 * edge * smoothstep(0.30, 0.62, rime) + 0.25 * milk * smoothstep(0.35, 0.65, rime) + 0.20 * n1.b * mid + 0.22 * fall * smoothstep(0.35, 0.75, fl.b * 0.6 + fm.b * 0.4) + lit * 0.30 * smoothstep(0.30, 0.62, rime + (nz.g - 0.5) * 0.5), 0.0, 0.92);
+  float rime = nz.r * 0.55 + b1.r * 0.45, frost = clamp(0.04 + 0.80 * smoothstep(0.12, 0.62, mix(N.y, Ng.y, 0.6) + (rime - 0.5) * 0.55) + 0.70 * edge * smoothstep(0.25, 0.70, rime) + 0.22 * milk * smoothstep(0.25, 0.75, rime) + 0.20 * n1.b * mid + 0.22 * fall * smoothstep(0.35, 0.75, fl.b * 0.6 + fm.b * 0.4) + lit * (0.16 + 0.16 * smoothstep(0.25, 0.70, rime + (nz.g - 0.5) * 0.5)), 0.0, 0.92);
   float nl = max((dot(N, agSunDir.xyz) + 0.25) / 1.25, 0.0);
   vec3 amb = (agAmbient(N) + AG_PI * agEnvIrradiance(N) * 0.8) * (0.10 + 0.90 * d.x), dif = vec3(0.70, 0.80, 0.88) / AG_PI * (agSunColor.rgb * nl * lit + amb + agFxDiffuse(P, N, 0.5));
   // sun that enters the lit skin: pale, its warmth survives only near the surface

@@ -49,13 +49,13 @@ export interface Land { group: THREE.Group; uniforms: Record<string, THREE.IUnif
 
 function batch(meshes: THREE.Mesh[], mat: THREE.Material, name: string): THREE.BatchedMesh {
   let v = 0, i = 0; for (const m of meshes) { v += m.geometry.attributes.position.count; i += m.geometry.index!.count; }
-  const b = new THREE.BatchedMesh(meshes.length, v, i, mat); b.name = name; b.sortObjects = false; b.perObjectFrustumCulled = true; b.frustumCulled = false; b.receiveShadow = false;
+  const b = new THREE.BatchedMesh(meshes.length, v, i, mat); b.name = name; b.sortObjects = true; b.perObjectFrustumCulled = true; b.frustumCulled = false; b.receiveShadow = false;
   for (const m of meshes) b.addInstance(b.addGeometry(m.geometry)); return b;
 }
 
 export async function buildLand(ctx: EnvContext): Promise<Land> {
   const S = ctx.shared, group = new THREE.Group(); group.name = 'borealLand';
-  const [terrain, ice, li, lo, snow, iceN, iceB] = await Promise.all([ctx.loadModel('boreal/terrain.glb'), ctx.loadModel('boreal/ice.glb'), loadTexture('land_in.webp', { mips: false }), loadTexture('land_out.webp', { mips: false }), loadTexture('snow.webp', { repeat: true }), loadTexture('ice_n.webp', { repeat: true }), loadTexture('ice_b.webp', { repeat: true })]);
+  const [terrain, ice, li, lo, snow, iceN, iceB] = await Promise.all([ctx.loadModel('boreal/terrain.glb'), ctx.loadModel('boreal/ice.glb'), loadTexture('land_in.webp', { mips: false }), loadTexture('land_out.webp', { mips: false }), loadTexture('snow.webp', { repeat: true }), loadTexture('ice_n.webp', { repeat: true, aniso: 4 }), loadTexture('ice_b.webp', { repeat: true, aniso: 2 })]);
   const inRT = unpack(ctx.renderer, li, 2048), outRT = unpack(ctx.renderer, lo, 2048), rect = (r: typeof IN_RECT) => new THREE.Vector4(r.x, r.z, 1 / r.size, 1 / r.size);
   const uniforms: Record<string, THREE.IUniform> = {
     agShadow0: S.agShadow0, agShadow1: S.agShadow1, agShadow2: S.agShadow2, agEnv: S.agEnv, agEnvLod: S.agEnvLod, agNoiseTex: S.agNoiseTex,
@@ -69,10 +69,15 @@ export async function buildLand(ctx: EnvContext): Promise<Land> {
       vec3 c = snowLight(vP, N, Ng, V, lit, m.a, shade, dist);
       // rock breaks through where the slope sheds its snow
       vec4 r1 = texture(agNoiseTex, vP.xz / 310.0), r2 = texture(agNoiseTex, vec2(vP.x + vP.z, vP.y * 2.6) / 74.0), r3 = texture(agNoiseTex, vec2(vP.x - vP.z, vP.y * 1.5) / 21.0);
-      float st = 1.0 - Ng.y, nf = smoothstep(2600.0, 500.0, dist), rk = smoothstep(0.392 - 0.005 * (1.0 - nf), 0.480 + 0.075 * (1.0 - nf), st + (m.a - 0.62) * 0.22 + (r2.r - 0.5) * 0.13 * nf + (r1.g - 0.5) * 0.16 + (r3.g - 0.5) * 0.07 * nf) * smoothstep(70.0, 160.0, vP.y + r1.r * 60.0);
+      float st = 1.0 - Ng.y, nf = smoothstep(2600.0, 500.0, dist), rk = smoothstep(0.392 - 0.005 * (1.0 - nf), 0.480 + 0.075 * (1.0 - nf), st + (m.a - 0.62) * 0.22 + (r2.r - 0.5) * 0.13 * nf + (r1.g - 0.5) * 0.16 + (texture(agNoiseTex, vP.xz / 1250.0).b - 0.5) * 0.22 + (r3.g - 0.5) * 0.07 * nf) * smoothstep(70.0, 160.0, vP.y + r1.r * 60.0);
       if (rk > 0.003) {
         vec3 rn = normalize(Ng + vec3(r3.r - 0.5, 0.0, r2.g - 0.5) * 1.1); vec3 alb = mix(vec3(0.036, 0.046, 0.074), vec3(0.108, 0.108, 0.128), r2.b * 0.6 + r3.b * 0.4) * (0.7 + 0.6 * r3.r);
         vec3 rc = alb / AG_PI * (agSunColor.rgb * max(dot(rn, agSunDir.xyz), 0.0) * lit + (agAmbient(rn) + AG_PI * agEnvIrradiance(rn)) * m.a); c = mix(c, rc, rk * 0.94);
+      }
+      // cold air lies in the valley: the ranges stand behind it, layer by layer, and take on the colour of the sky
+      if (dist > 500.0) {
+        float su = pow(max(dot(-V, agSunDir.xyz), 0.0), 3.0), far = smoothstep(500.0, 4200.0, dist), w = texture(agNoiseTex, vP.xz / 2900.0 + agTime.x * 0.0006).r - 0.5; vec3 air = agFogA.rgb * 1.10 + agFogC.rgb * su * 0.9;
+        float sea = far * exp(-max(0.0, vP.y - 85.0 - 90.0 * w) / 75.0) * 0.72, veil = smoothstep(900.0, 7000.0, dist) * 0.36; c = mix(c, air + agSunColor.rgb * 0.035 * m.b, 1.0 - (1.0 - sea) * (1.0 - veil));
       }
       gl_FragColor = vec4(c, 0.0);
     }` });

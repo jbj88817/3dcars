@@ -53,7 +53,7 @@ void main() {
   else if (kind == 6) { float g = 0.55 + 0.6 * vA.z, y = smoothstep(16.0, -1.0, vP.y - uCave.y) * 0.0 + 1.0; em = vec3(1.0, 0.47, 0.16) * e * g * (0.55 + 0.75 * pow(max(dot(N, V), 0.0), 1.5)) * y; alb = vec3(0.62, 0.52, 0.42); snowy = 0.8; }
   else if (kind == 7) { float z = floor(vU.x * 4.0), h = fract(vA.z * 13.7 + seed * 5.3); alb = z < 0.5 ? JACKET[int(h * 7.99)] : z < 1.5 ? mix(vec3(0.50, 0.30, 0.22), vec3(0.16, 0.08, 0.05), fract(h * 7.0)) : z < 2.5 ? vec3(0.045, 0.055, 0.08) : JACKET[int(fract(h * 3.7) * 7.99)]; snowy = 0.0; }
   else if (kind == 8) { alb *= 0.65 + 0.8 * nz.r; N = normalize(N + (nz.rgg - 0.5).xyz * 0.35); snowy = 1.35; }
-  else if (kind == 10) { alb = TINTS[int(vS.x + 0.5)]; float b = abs(vU.y - 0.5); alb = mix(alb, vec3(0.72, 0.76, 0.80), step(b, 0.16) * step(0.12, vU.x)); snowy = 0.0; }
+  else if (kind == 10) { alb = TINTS[int(vS.x + 0.5)]; float b = vU.y - 0.5, dg = vU.x * 1.35 - b * 0.9; alb = mix(alb, vec3(0.72, 0.76, 0.80), step(0.62, dg) * step(dg, 0.78) + step(0.86, dg) * step(dg, 0.92)); alb = mix(alb, alb * 0.45, step(0.92, dg)); alb = mix(alb, vec3(0.72, 0.76, 0.80), step(length(vec2((vU.x - 0.26) * 1.6, b)), 0.17) * step(0.10, length(vec2((vU.x - 0.26) * 1.6, b)))); snowy = 0.0; }
   // weather: rime on the edges, snow on whatever faces up
   float sn = snowy * smoothstep(0.62, 0.84, N.y + (nz.r - 0.5) * 0.45 + (nb.r - 0.5) * 0.25) * smoothstep(0.30, 0.75, ao) * (1.0 - inCave); if (kind == 9) sn = 1.0 - inCave * 0.6; float rime = snowy * 0.16 * smoothstep(0.45, 0.75, nz.r) * (1.0 - metal * 0.5);
   alb = mix(alb, vec3(0.80, 0.845, 0.90), max(sn, rime)); rough = mix(rough, 0.9, sn); metal *= 1.0 - sn; em *= 1.0 - sn; gloss *= 1.0 - sn;
