@@ -17,6 +17,9 @@ vec4 hologram(vec3 P, vec3 N, vec3 core, vec3 rimc, float s, float dens) {
 float glitch(float y) { float t = agTime.x, k = floor(t * 8.0); return (agHash21(vec2(floor(y), k)) > 0.985 ? agHash21(vec2(y * 0.13, k + 3.0)) - 0.5 : 0.0) * step(0.72, agHash11(floor(t * 0.7))); }
 `;
 
+/** The depth pre-pass sits a little behind the light, or the two fight over the same depth. */
+const behind = (v: string, m: number) => v.replace('gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);', `gl_Position = projectionMatrix * viewMatrix * vec4(vP + normalize(vP - cameraPosition) * ${m.toFixed(2)}, 1.0);`);
+
 type D3 = [number, number, number];
 const REST: [D3, D3, number][] = [ // joint, end, parent
   [[0, 0.98, 0], [0, 1.1, 0], -1], [[0, 1.1, 0], [0, 1.27, 0], 0], [[0, 1.27, 0], [0, 1.47, 0], 1], [[0, 1.47, 0], [0, 1.74, 0], 2],
@@ -46,7 +49,7 @@ class Pose { // joints and rotations of one moment
     const turn = (x: number) => { const w = Math.floor(x / 6), g = x - w * 6, s = (v: number) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); }; return x * 0.42 + (w * 2 + s((g - 1.6) / 1.5) + s((g - 4.4) / 1.3)) * 6.2832; };
     this.yaw = turn(u); this.spin = (turn(u + 0.02) - turn(u - 0.02)) / 0.04 / BEAT; const a = this.a, q = this.q, R = Pose.R;
     for (let i = 0; i < NB; i++) {
-      const o = i * 3, l = Math.hypot(d[o], d[o + 1], d[o + 2]) || 1, x = d[o] / l, y = d[o + 1] / l, z = d[o + 2] / l, r = R[i], b = i * 4; let w = 1 + r[0] * x + r[1] * y + r[2] * z; if (w < 1e-4) w = 1e-4; let cx = r[1] * z - r[2] * y, cy = r[2] * x - r[0] * z, cz = r[0] * y - r[1] * x; const m = 1 / Math.hypot(cx, cy, cz, w); cx *= m; cy *= m; cz *= m; q[b] = cx; q[b + 1] = cy; q[b + 2] = cz; q[b + 3] = w * m;
+      const o = i * 3, l = Math.sqrt(d[o] * d[o] + d[o + 1] * d[o + 1] + d[o + 2] * d[o + 2]) || 1, x = d[o] / l, y = d[o + 1] / l, z = d[o + 2] / l, r = R[i], b = i * 4; let w = 1 + r[0] * x + r[1] * y + r[2] * z; if (w < 1e-4) w = 1e-4; let cx = r[1] * z - r[2] * y, cy = r[2] * x - r[0] * z, cz = r[0] * y - r[1] * x; const m = 1 / Math.sqrt(cx * cx + cy * cy + cz * cz + w * w); cx *= m; cy *= m; cz *= m; q[b] = cx; q[b + 1] = cy; q[b + 2] = cz; q[b + 3] = w * m;
       const p = REST[i][2]; if (p < 0) { a[0] = 0; a[1] = 0.98; a[2] = 0; } else this.rot(p, REST[i][0][0] - REST[p][0][0], REST[i][0][1] - REST[p][0][1], REST[i][0][2] - REST[p][0][2], o, a, p);
     }
     let low = 9; for (const i of [12, 15]) { this.rot(i, REST[i][1][0] - REST[i][0][0], REST[i][1][1] - REST[i][0][1], REST[i][1][2] - REST[i][0][2], 0, this.hands, i); low = Math.min(low, this.hands[1], a[i * 3 + 1] - 0.02); }
@@ -81,7 +84,7 @@ ${SHADE}
 varying vec3 vP, vN; varying float vPart;
 void main() { vec4 h = hologram(vP, normalize(vN), ${core}, ${rim}, 0.34, ${dens}); float f = agFog(vP).a; gl_FragColor = h * f; }`;
     const skin = V3(PAL.mint, 0.95), rim = V3(PAL.ivory, 1.25);
-    const pre = add(body, new THREE.ShaderMaterial({ name: 'shinkaiDancerDepth', uniforms: u, vertexShader: vert, fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }', transparent: true, colorWrite: false }), 9, 'dancerDepth'); void pre;
+    const pre = add(body, new THREE.ShaderMaterial({ name: 'shinkaiDancerDepth', uniforms: u, vertexShader: behind(vert, 0.05), fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }', transparent: true, colorWrite: false }), 9, 'dancerDepth'); void pre;
     add(body, new THREE.ShaderMaterial({ name: 'shinkaiDancer', ...PREMULT, side: THREE.FrontSide, uniforms: u, vertexShader: vert, fragmentShader: frag(`mix(${skin}, ${V3(PAL.jade, 0.5)}, vPart)`, rim, '1.0') }), 12, 'dancer');
 
     { // skirt: hem lags behind the turn and makes room for the legs
@@ -144,22 +147,28 @@ void main() {
 ${SHADE}
 varying vec3 vP, vN; varying vec4 vK; varying float vSeed;
 void main() {
-  float fin = step(0.5, vK.y), pat = texture2D(agNoiseTex, vec2(vK.x * 0.30 + vSeed, vK.w * 0.045 + vSeed * 0.7)).r, red = smoothstep(0.50, 0.53, pat) * step(cos(vK.w) * -1.0, 0.55); vec3 core = mix(${V3(PAL.ivory, 0.75)}, ${V3(PAL.orange, 1.15)}, red * (1.0 - fin)); core = mix(core, ${V3(PAL.amber, 0.5)}, fin);
+  float fin = step(0.5, vK.y), pat = texture2D(agNoiseTex, vec2(vK.x * 0.30 + vSeed, vK.w * 0.045 + vSeed * 0.7)).r, red = smoothstep(0.455, 0.485, pat) * step(cos(vK.w) * -1.0, 0.55); vec3 core = mix(${V3(PAL.ivory, 0.75)}, ${V3(PAL.orange, 1.15)}, red * (1.0 - fin)); core = mix(core, ${V3(PAL.amber, 0.5)}, fin);
   vec4 h = hologram(vP, normalize(vN), core, mix(${V3(PAL.ivory, 1.1)}, ${V3(PAL.amber, 1.4)}, red), 0.30, mix(1.0, 0.5, fin));
   if (fin < 0.5) { vec2 s = vec2(vK.x * 34.0, vK.z * 16.0); s.y += 0.5 * mod(floor(s.x), 2.0); vec2 q = fract(s) - vec2(0.0, 0.5); float arc = smoothstep(0.12, 0.0, abs(length(q * vec2(1.0, 0.9)) - 0.55)); h.rgb += core * arc * 0.9 * step(vK.x, 0.30); vec2 ey = vec2(vK.x - 0.405, abs(vK.w) - 1.25); float eye = length(ey * vec2(1.0, 0.045)); h.rgb = mix(h.rgb, vec3(0.0), smoothstep(0.016, 0.012, eye)); h.rgb += ${V3(PAL.ivory, 3.0)} * smoothstep(0.003, 0.0, abs(eye - 0.017)); }
   else h.rgb += ${V3(PAL.amber, 0.9)} * smoothstep(0.25, 0.0, abs(fract(vK.z * 7.0) - 0.5)) * 0.5;
   gl_FragColor = h * agFog(vP).a;
 }`;
-      add(g, new THREE.ShaderMaterial({ name: 'shinkaiKoiDepth', uniforms: { agNoiseTex: noise }, vertexShader: kv, fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }', transparent: true, colorWrite: false, side: THREE.DoubleSide }), 9, 'koiDepth'); add(g, new THREE.ShaderMaterial({ name: 'shinkaiKoi', ...PREMULT, uniforms: { agNoiseTex: noise }, vertexShader: kv, fragmentShader: kf }), 12, 'koi');
+      add(g, new THREE.ShaderMaterial({ name: 'shinkaiKoiDepth', uniforms: { agNoiseTex: noise }, vertexShader: behind(kv, 0.10), fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }', transparent: true, colorWrite: false, side: THREE.DoubleSide }), 9, 'koiDepth'); add(g, new THREE.ShaderMaterial({ name: 'shinkaiKoi', ...PREMULT, uniforms: { agNoiseTex: noise }, vertexShader: kv, fragmentShader: kf }), 12, 'koi');
     }
     this.at = at;
   }
   private at: THREE.Vector3;
+  /** hands of the last TRAIL + 2 ticks of 0.05 s: the ribbons read them, only new ticks are posed */
+  private hist = new Float32Array((TRAIL + 2) * 6); private tick = -1e9;
   update(time: number) {
-    const p = this.pose, r = this.rib.array as Float32Array, S = this.scale, at = this.at; p.set(time); this.uQ.set(p.q); this.uA.set(p.a); this.uK.value.set(p.yaw, p.spin, 0, 0);
+    const p = this.pose, r = this.rib.array as Float32Array, S = this.scale, at = this.at, H = this.hist, n = TRAIL + 2; p.set(time); this.uQ.set(p.q); this.uA.set(p.a); this.uK.value.set(p.yaw, p.spin, 0, 0);
+    const k1 = Math.floor(time / 0.05) + 1, f = time / 0.05 - (k1 - 1), from = this.tick < k1 && this.tick > k1 - n ? this.tick + 1 : k1 - n + 1; if (this.tick !== k1) { for (let k = from; k <= k1; k++) { this.past.set(k * 0.05); H.set(this.past.hands, (((k % n) + n) % n) * 6); } this.tick = k1; }
     for (let i = 0; i < TRAIL; i++) {
-      const age = i * 0.05, q = this.past; q.set(time - age); const h = q.hands, sag = -0.05 * age * age - 0.04 * age, w = 0.085 * Math.sin(Math.PI * Math.min(1, 0.12 + i / TRAIL * 0.95)) + 0.012;
-      for (let k = 0; k < 2; k++) { const o = (k * TRAIL + i) * 6, x = h[k * 3], z = h[k * 3 + 2], out = 1 + 0.09 * age, wob = Math.sin(age * 5 - time * 2 + k * 2) * 0.05 * age; const X = at.x + x * out * S, Y = at.y + (h[k * 3 + 1] + sag + wob) * S, Z = at.z + z * out * S; const tw = Math.sin(age * 2.3 + k) * 0.6; r[o] = X - tw * w * S * 0.5; r[o + 1] = Y - w * S; r[o + 2] = Z; r[o + 3] = X + tw * w * S * 0.5; r[o + 4] = Y + w * S; r[o + 5] = Z; }
+      const age = i * 0.05, a = ((((k1 - 1 - i) % n) + n) % n) * 6, b = ((((k1 - i) % n) + n) % n) * 6, sag = -0.05 * age * age - 0.04 * age, w = 0.085 * Math.sin(Math.PI * Math.min(1, 0.12 + i / TRAIL * 0.95)) + 0.012, out = 1 + 0.09 * age;
+      for (let k = 0; k < 2; k++) {
+        const o = (k * TRAIL + i) * 6, c = k * 3, wob = Math.sin(age * 5 - time * 2 + k * 2) * 0.05 * age, X = at.x + (H[a + c] + (H[b + c] - H[a + c]) * f) * out * S, Y = at.y + (H[a + c + 1] + (H[b + c + 1] - H[a + c + 1]) * f + sag + wob) * S, Z = at.z + (H[a + c + 2] + (H[b + c + 2] - H[a + c + 2]) * f) * out * S, tw = Math.sin(age * 2.3 + k) * 0.6 * w * S * 0.5;
+        r[o] = X - tw; r[o + 1] = Y - w * S; r[o + 2] = Z; r[o + 3] = X + tw; r[o + 4] = Y + w * S; r[o + 5] = Z;
+      }
     }
     this.rib.needsUpdate = true;
   }

@@ -129,8 +129,8 @@ def greenhouse(q):
     g = G(); n = 7 if q == 0 else 3; L = 9.0
     g.box(-L / 2, 0, -2.2, L / 2, .6, 2.2, 'trim', 'y', b=.04 if q == 0 else 0)
     pr = [(2.1, .6), (2.1, 2.2), (0, 3.3), (-2.1, 2.2), (-2.1, .6)]
-    for i in range(4): (z0, y0), (z1, y1) = pr[i], pr[i + 1]; g.face([(-L / 2, y0, z0), (L / 2, y0, z0), (L / 2, y1, z1), (-L / 2, y1, z1)], 'glow', p1=1, p2=60)
-    for s in (-1, 1): p = [(s * L / 2, y, z) for z, y in pr]; g.face(p[::-1] if s > 0 else p, 'glow', p1=1, p2=60)
+    for i in range(4): (z0, y0), (z1, y1) = pr[i], pr[i + 1]; g.face([(-L / 2, y0, z0), (L / 2, y0, z0), (L / 2, y1, z1), (-L / 2, y1, z1)], 'frost')
+    for s in (-1, 1): p = [(s * L / 2, y, z) for z, y in pr]; g.face(p[::-1] if s > 0 else p, 'frost')
     for k in range(n + 1):
         x = -L / 2 + L * k / n; g.tube([(x, y, z) for z, y in pr], .045, 'metal', 4)
     if q == 0:

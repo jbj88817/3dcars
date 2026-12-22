@@ -34,7 +34,8 @@ void main() {
     float st = max(smoothstep(0.43 - fw.x, 0.5, q.x), smoothstep(0.42 - fw.y, 0.5, q.y)), h = agHash21(id); vec3 sc = mix(vec3(1.0, 0.42, 0.12), vec3(0.10, 0.75, 0.5), step(0.82, agHash21(floor(p / 330.0)))); float big = nz(p / 2600.0).r;
     float cars = smoothstep(0.05, 0.0, abs(fract(p.x / 21.0 + t * (h > 0.5 ? 0.5 : -0.6) + h * 9.0) - 0.5)) * smoothstep(0.47, 0.49, q.y) + smoothstep(0.05, 0.0, abs(fract(p.y / 23.0 + t * 0.55 + h * 5.0) - 0.5)) * smoothstep(0.47, 0.49, q.x);
     vec2 w = floor(p / 5.0); float win = step(0.93, agHash21(w)) * step(max(q.x, q.y), 0.40) * clamp(1.0 - max(fwidth(p.x), fwidth(p.y)) / 5.0, 0.0, 1.0);
-    vec3 floor_ = sc * (st * 0.32 + cars * 1.4) * (0.35 + 1.3 * big) + vec3(1.0, 0.6, 0.3) * win * 0.35 + vec3(0.004, 0.007, 0.013); floor_ = mix(sc * 0.09 * (0.4 + big), floor_, ff); float k = 1.0 - exp(-dist * 0.0030); if (agCam.w > 0.5) k = 0.65;
+    vec3 floor_ = sc * (st * st * 0.95 + cars * 3.4) * (0.35 + 1.3 * big) + mix(vec3(1.0, 0.6, 0.3), vec3(0.6, 0.8, 1.0), step(0.75, h)) * win * 1.3 + vec3(0.004, 0.007, 0.013); floor_ = mix(sc * 0.20 * (0.4 + big), floor_, ff); float k = 1.0 - exp(-dist * 0.0021); if (agCam.w > 0.5) k = 0.65;
+    if (agCam.w < 0.5) floor_ *= mix(1.0, 9.0, smoothstep(-0.10, -0.45, y));   // the pipeline's fog lies thick over the lower levels: their light has to be strong to come through
     c = mix(floor_, fogc, k);
   }
   gl_FragColor = vec4(max(c, 0.0), 0.0);

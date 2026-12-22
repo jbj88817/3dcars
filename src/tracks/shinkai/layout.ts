@@ -66,7 +66,7 @@ export const def: TrackDef = {
   ],
   ramps: [{ at: a('jump.lip'), len: 22, h: 1.9 }, { at: a('drop.lip'), len: 20, h: 1.1 }],
   islands: [{ from: a('exp', 130), to: a('exp', 310), x: 2.9, w: 2.4 }, { from: a('r2', 130), to: a('r2', 270), x: 0, w: 3.6 }],
-  medals: [240, 250, 264, 288],
+  medals: [204, 209, 217, 228],
   music: 'shinkai',
 };
 export const marks = pen.marks;
