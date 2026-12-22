@@ -333,23 +333,38 @@ def rock():
     return noise_blob(2.6, 2, .5, 1.1, (1.2, 1, .75), 20, True)
 
 
-@piece('karst', reach=30, lods=(1.0, .35), ground=.3)
-def karst():
-    """Limestone island for the horizon, 1 unit = 1 m, 190 m tall, foot at z = 0, green top."""
+def karst_field(peaks, seed, ext, n):
+    """Tower karst as a warped height field: vertical walls, bushy domes. peaks: [(x, y, radius, height)]."""
     from mathutils import noise, Vector
-    u, v = np.linspace(0, 1, sg(46, 14) + 1), np.linspace(0, TAU, sg(80, 24), endpoint=False)
-    G = np.zeros((len(u), len(v), 3))
-    for i, f in enumerate(u):
-        for j, a in enumerate(v):
-            d = Vector((math.cos(a) * 1.4, math.sin(a) * 1.4, f * 1.1))
-            nn = noise.fractal(d + Vector((3, 9, 1)), 1.0, 2.0, 5)
-            rd = noise.ridged_multi_fractal(d * 2.3, 1.0, 2.0, 4, 1.0, 2.0)
-            r = 95 * (1 - f ** 2.6) ** .55 * (1 + .30 * nn + .10 * rd * (1 - f)) + (14 * math.exp(-f * 14)) * -1
-            G[i, j] = (r * math.cos(a) * 1.35, r * math.sin(a) * .8, f * 190 + 10 * nn * f)
-    G[-1] = G[-1].mean(0)
-    g = grid(G, mat=ROCK, tag=200, cv=True)
-    c = g.v[g.fv] * [1, 1, 0]
-    return g if (g.n * c).sum() > 0 else g.flip()
+    nx, ny = sg(n, 20), sg(int(n * .62), 14)
+    X, Y = np.meshgrid(np.linspace(-ext, ext, nx), np.linspace(-ext * .62, ext * .62, ny), indexing='ij')
+    H = np.full(X.shape, -8.0)
+    for i in range(nx):
+        for j in range(ny):
+            x, y = X[i, j], Y[i, j]
+            w = Vector((x * .021 + seed, y * .021, seed * 2.0))
+            wx, wy = noise.fractal(w, 1.0, 2.0, 4) * 26, noise.fractal(w + Vector((9, 4, 2)), 1.0, 2.0, 4) * 26
+            top = noise.fractal(Vector((x * .05, y * .05, seed)), 1.0, 2.0, 4)
+            for px, py, r, h in peaks:
+                d = math.hypot(x + wx - px, (y + wy - py) * 1.15) / r
+                wall = 1 - float(ss(.80, 1.10, d))
+                step = 1 - float(ss(1.06, 1.42, d))
+                z = h * (wall * (.80 + .20 * math.sqrt(max(0, 1 - min(d, 1) ** 2))) + (1 - wall) * step * .24) + top * 9 * wall
+                H[i, j] = max(H[i, j], z - 5)
+    g = grid(np.stack([X, Y, H], -1), mat=ROCK, tag=200, mask=np.maximum.reduce([H[:-1, :-1], H[1:, :-1], H[:-1, 1:], H[1:, 1:]]) > -4.5)
+    return g if g.n[:, 2].mean() > 0 else g.flip()
+
+
+@piece('karst', reach=30, lods=(1.0, .5), ground=.3)
+def karst():
+    """Limestone stacks for the horizon, up to 190 m tall, foot at z = 0, jungle on top."""
+    return karst_field([(0, 0, 56, 188), (74, 22, 40, 122), (-78, -10, 36, 96), (140, -20, 24, 60), (30, -58, 30, 70)], 3, 215, 84)
+
+
+@piece('karst_b', reach=30, lods=(1.0, .5), ground=.3)
+def karst_b():
+    """Long ridge with outliers."""
+    return karst_field([(0, 0, 52, 112), (72, 8, 46, 148), (-70, 0, 44, 84), (128, -6, 30, 92), (-150, 14, 26, 52), (190, 10, 20, 66)], 8, 240, 90)
 
 
 # ───────────────────────── under water ─────────────────────────

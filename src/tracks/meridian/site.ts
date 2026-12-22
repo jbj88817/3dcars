@@ -51,7 +51,7 @@ function polySdf(p: P2[], x: number, z: number) { // > 0 inside
 /** Sand islands in the lagoon: x, z, half length, half width, rotation (deg), height. */
 export const ISLES: [number, number, number, number, number, number][] = [
   [560, -60, 74, 36, 25, 2.6], [430, 60, 38, 22, -40, 1.8], [690, 90, 60, 26, -15, 2.2], [640, 262, 74, 20, 6, 2.0], [470, 396, 66, 20, 14, 1.9], [300, 180, 44, 24, 60, 2.1], [830, 415, 60, 24, 24, 2.4], [330, -150, 30, 18, 10, 1.5],
-  [1370, 60, 90, 36, -20, 3.2], [1200, -180, 58, 30, 70, 2.6], [1500, 700, 130, 46, 8, 3], [900, 640, 90, 34, -12, 2.6], [2180, 560, 120, 50, 40, 5],
+  [1390, 96, 80, 30, -14, 3.0], [1200, -180, 58, 30, 70, 2.6], [1500, 700, 130, 46, 8, 3], [900, 640, 90, 34, -12, 2.6], [2180, 560, 120, 50, 40, 5],
 ];
 
 export function buildSite(T: TrackRuntime, S: (mark: string, m?: number) => number): Site {
@@ -61,7 +61,7 @@ export function buildSite(T: TrackRuntime, S: (mark: string, m?: number) => numb
     const i0 = Math.max(0, Math.ceil((x - r - X0) / CELL)), i1 = Math.min(NX - 1, Math.floor((x + r - X0) / CELL)), j0 = Math.max(0, Math.ceil((z - r - Z0) / CELL)), j1 = Math.min(NZ - 1, Math.floor((z + r - Z0) / CELL));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) f(j * NX + i, X0 + i * CELL - x, Z0 + j * CELL - z);
   };
-  const tun: Site['tun'] = [S('mouth', -178), S('mouth', -60), S('out', -60), S('out', -30)];
+  const tun: Site['tun'] = [S('mouth', -232), S('mouth', -60), S('out', -60), S('out', -30)];
   const gA = S('out', -20), gB = S('h2', 40), bA = S('jump.land', -14), bB = S('mouth', -26);
   for (let s = 0; s < T.length; s += 2.5) {
     T.frameAt(s, fr); const { x, z } = fr.pos, hw = fr.width / 2, y = fr.pos.y - Math.abs(fr.r.y) * hw * 0.9, fx = fr.t.x, fz = fr.t.z;

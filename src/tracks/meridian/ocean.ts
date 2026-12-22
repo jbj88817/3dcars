@@ -66,15 +66,14 @@ void main() {
   float ft = foamTex(p), band = sin(shore * 0.75 + t * 0.85 + ft * 2.2 + 3.0 * texture(agNoiseTex, p * 0.012).r), near = 1.0 - smoothstep(1.0, 11.0, shore), foam = smoothstep(0.55, 0.95, band * near + near * 0.55 + ft * 0.4 * near) * near + smoothstep(2.0, 0.2, shore + ft) * 0.85;
   foam = max(foam, smoothstep(2.4, 0.3, m.b + ft * 0.8) * 0.8 * step(out_, 0.0)); foam = clamp(foam + smoothstep(0.86, 1.02, ft + vHi * 0.7) * 0.30 * calm, 0.0, 1.0) * mix(0.55, 1.0, ft);
   // reflections: baked clouds, SSR adds the shore on top
-  float gloss = 0.80, F = 0.02 + 0.98 * pow(1.0 - nv, 5.0 * exp(-2.69 * sig)) / (1.0 + 22.7 * pow(sig, 1.5)), mir = agMirror(gloss, V.y);
-  vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.35 * sig * (1.0 - V.y); R = normalize(R); vec4 pn = panoAt(R, 1.0 + 9.0 * sig); vec3 sky = pn.rgb * agFogC.w * 1.18;
-  vec3 c = mix(body, vec3(0.80, 0.76, 0.70) * irr / AG_PI * 0.9, foam) * (1.0 - F * (1.0 - foam)) + sky * F * (1.0 - foam * 0.8);
+  float gloss = 0.80 * smoothstep(1000.0, 450.0, dist) * step(agCam.w, 0.5), F = 0.02 + 0.98 * pow(1.0 - nv, 5.0 * exp(-2.69 * sig)) / (1.0 + 22.7 * pow(sig, 1.5)), mir = agMirror(gloss, V.y);
+  vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.35 * sig * (1.0 - V.y); R = normalize(R); vec4 pn = panoAt(R, 1.0 + 9.0 * sig); vec3 sky = pn.rgb * agFogC.w * 1.1;
+  vec3 c = mix(body, vec3(0.80, 0.76, 0.70) * irr / AG_PI * 0.9, foam) * (1.0 - F * (1.0 - foam)) + sky * max(F - mir, 0.0) * (1.0 - foam * 0.8) + agEnvRadiance(R, agGlossToRough(gloss)) * mir * (1.0 - foam);
   // sun glitter: probability that a facet of this pixel mirrors the sun
-  vec3 H = normalize(L + V); vec2 hs = -H.xz / H.y - vec2(s.x, s.y); vec2 vv = v + 0.00055 + 0.0000012 * dist; float pd = exp(-0.5 * dot(hs * hs, 1.0 / vv)) / (6.2831853 * sqrt(vv.x * vv.y));
-  float hF = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0), g = pd * hF / (4.0 * pow(H.y, 4.0) * max(V.y, 0.02 + sig * 0.6)); c += agSunColor.rgb * sh * min(g * 0.55, 7.0) * (1.0 - foam);
-  float a = 1.0 + gloss * (1.0 - foam) * smoothstep(1400.0, 700.0, dist); if (agCam.w > 0.5) a = 0.0;
-  // the reflection buffer replaces the cubemap term at the weight of agMirror: keep ours equal where it is active
-  gl_FragColor = vec4(max(c, 0.0) + 0.0 * mir, a > 1.03 ? a : 0.0);
+  vec3 H = normalize(L + V); vec2 hs = -H.xz / H.y - vec2(s.x, s.y); vec2 vv = v + 0.0011 + 0.0000012 * dist; float pd = exp(-0.5 * dot(hs * hs, 1.0 / vv)) / (6.2831853 * sqrt(vv.x * vv.y));
+  float hF = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0), g = pd * hF / (4.0 * pow(H.y, 4.0) * max(V.y, 0.02 + sig * 0.6)); c += agSunColor.rgb * sh * min(g * 0.6, 5.0) * (1.0 - foam);
+  // near the camera the screen-space pass swaps the cubemap term for the real picture: alpha and weight must agree
+  gl_FragColor = vec4(max(c, 0.0), gloss > 0.02 && foam < 0.5 ? 1.0 + gloss : 0.0);
 }
 `;
 

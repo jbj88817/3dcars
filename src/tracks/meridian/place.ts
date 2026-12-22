@@ -1,7 +1,7 @@
 /** Where everything stands. Reads top to bottom along the lap; `S('mark', metres)` are stations from layout.ts. */
 import * as THREE from 'three';
 import type { TrackRuntime } from '../../core/types';
-import { Batch, DARK, FACADE, GREEN, IVORY, LAMP, STONE, Sweeper, TRIM, WATER, WOOD, mix, type Kit, type Pt } from './kit';
+import { Batch, BRASS, DARK, FACADE, GREEN, IVORY, LAMP, STONE, Sweeper, TRIM, WATER, WOOD, mix, type Kit, type Pt } from './kit';
 import { ISLES, QUAY, fbm2, ss, type Site } from './site';
 
 export type Station = (mark: string, m?: number) => number;
@@ -32,8 +32,11 @@ export class World {
   free(x: number, z: number, r: number) { return this.site.at(this.site.dRoad, x, z) > r; }
 }
 const R1 = new THREE.Matrix4();
+/** Glass of the towers: gold leads, champagne, rose, pearl and lagoon green answer. */
+const GLASSES = ['#ffffff', '#ffffff', '#f3d6b0', '#f0b79a', '#dfe3e2', '#7fc4c0', '#ffffff', '#e9c9a6'];
+const PEAKS: [number, number, number][] = [[-330, -520, 330], [-120, -1010, 300], [-420, 160, 260]];
 
-export function populate(w: World) {
+export function populate(w: World, kit: Kit) {
   const { T, S, site, big, prop, veg, far, R } = w, fr = T.makeFrame(), hi = w.density;
   const lamp = (s: number, sd: number, off = 2.2) => prop.put('lamp', w.side(s, sd, off, 0), WHITE(0.5), 45, 520);
   const board = (s: number, sd: number, off = 1.7) => prop.put('board', w.side(s, sd, off, -0.1), WHITE(4 + R() * 0.99), 1e9, 420);
@@ -72,19 +75,24 @@ export function populate(w: World) {
   big.put('arch_a', w.at(A1 + 62, 0, 0), WHITE(0.5), 160); big.put('arch_a', w.at(A1 + 142, 0, 0), WHITE(0.5), 160); big.put('arch_b', w.at(S('t1x', -18), 0, 0), WHITE(0.5), 160);
   w.each(A1 + 60, S('t1x', 60), 84, (s, i) => big.put(['terrace_b', 'terrace_a', 'terrace_d', 'terrace_a'][i % 4], w.side(s, -1, 56 + 8 * (i % 2), -0.4, { yaw: i * 70 }), WHITE(R() * 0.99), 210));
 
-  // ───────── the city behind ─────────
-  const kinds = ['terrace_a', 'tower_a', 'terrace_c', 'tower_b', 'tower_c', 'terrace_b', 'tower_d', 'terrace_d'], placed: [number, number, number][] = [];
+  // ───────── the city behind: three hills of towers, terraces run down between them ─────────
+  const mids = ['terrace_a', 'terrace_c', 'terrace_b', 'terrace_d', 'tower_d', 'terrace_a'], talls = ['tower_a', 'tower_c', 'tower_b', 'tower_a', 'sail_a', 'tower_c'], placed: [number, number, number][] = [], glass = () => tint(GLASSES[Math.floor(R() * GLASSES.length)], R() * 0.99);
   T.frameAt(S('t1', 60), fr); const c0 = fr.pos.clone();
-  for (let i = 0; i < 900 && placed.length < 74 * (0.5 + hi * 0.5); i++) {
+  for (let i = 0; i < 1400 && placed.length < 78 * (0.45 + hi * 0.55); i++) {
     const a = R() * Math.PI * 2, d = 90 + 1250 * Math.pow(R(), 1.5), x = c0.x - 60 + Math.cos(a) * d, z = c0.z + 200 + Math.sin(a) * d * 0.95; if (x < -690 || z < -1240 || z > 900) continue;
-    if (site.at(site.land, x, z) < 34 || site.at(site.city, x, z) < 0.9 || !w.free(x, z, 52)) continue; const tall = R(), k = tall < 0.55 ? kinds[Math.floor(R() * 8)] : ['tower_a', 'tower_b', 'tower_c', 'tower_d'][Math.floor(R() * 4)], r = k[1] === 'e' ? 46 : 36;
-    if (big.meshes.length || placed.some(([px, pz, pr]) => (px - x) ** 2 + (pz - z) ** 2 < (pr + r) ** 2)) continue; if (nearRow(w, x, z)) continue; placed.push([x, z, r]);
-    big.put(k, w.w(x, w.ground(x, z) - 1, z, R() * 360, 0.85 + R() * 0.45, 0.8 + R() * 0.65), WHITE(R() * 0.99), 190);
+    if (site.at(site.land, x, z) < 34 || site.at(site.city, x, z) < 0.9 || !w.free(x, z, 52)) continue; let pk = 0; for (const [px, pz, r] of PEAKS) pk = Math.max(pk, Math.exp(-((x - px) ** 2 + (z - pz) ** 2) / (r * r * 0.5)));
+    const isT = R() < pk * 1.1 - 0.12, k = (isT ? talls : mids)[Math.floor(R() * 6)], r = isT ? 34 : 45;
+    if (placed.some(([px, pz, pr]) => (px - x) ** 2 + (pz - z) ** 2 < (pr + r) ** 2) || nearRow(w, x, z)) continue; placed.push([x, z, r]);
+    big.put(k, w.w(x, w.ground(x, z) - 1, z, R() * 360, 0.85 + R() * 0.35, isT ? 0.55 + pk * 0.95 + R() * 0.2 : 0.75 + R() * 0.4), glass(), 190);
   }
-  // skyline across the water, in the haze
-  for (let i = 0; i < 46 * (0.4 + 0.6 * hi); i++) { const a = mix(-1.42, 0.36, R()), d = 1500 + 1500 * R(), x = 300 + Math.sin(a) * d * 1.05, z = -300 - Math.cos(a) * d * 0.92; if (x > 1050 && z > -1500) continue; far.put(['tower_a', 'tower_b', 'tower_c', 'tower_d', 'sail_a'][Math.floor(R() * 5)], w.w(x, -2, z, R() * 360, 1.2 + R() * 1.1, 0.9 + R() * 0.8), WHITE(R() * 0.99), 0); }
-  for (let i = 0; i < 26; i++) { const a = 1.35 + (i / 26) * 2.6 + R() * 0.12, d = 2100 + 3600 * R(), k = 0.7 + 1.5 * R(); if (Math.abs(a - 1.01) < 0.16) continue; far.put('karst', w.w(900 + Math.sin(a) * d, -6, -100 - Math.cos(a) * d, R() * 360, k, 0.8 + 0.9 * R()), WHITE(R()), 0); }
-  for (const [a, d, k] of [[0.62, 3900, 1.5], [0.80, 5200, 2.0], [1.24, 4600, 1.7], [0.42, 3000, 1.2]] as const) far.put('karst', w.w(900 + Math.sin(a) * d, -6, -100 - Math.cos(a) * d, a * 200, k), WHITE(0.3), 0);
+  // skyline across the water, in the haze: a few clusters with a clear summit, low rise between
+  const lod = (n: string) => { const p = kit.get(n); return [p[2] ?? p[1]]; };
+  for (const [cx, cz, n, sp, top] of [[620, -2050, 17, 330, 1.7], [-420, -2350, 15, 380, 1.35], [-1650, -900, 15, 420, 1.6], [-1750, 500, 11, 360, 1.15], [-900, 1750, 11, 360, 1.3]] as const) for (let i = 0; i < n * (0.4 + 0.6 * hi); i++) {
+    const a = R() * 6.283, d = sp * Math.sqrt(R()) * 1.25, f = Math.exp(-(d * d) / (sp * sp * 0.42)), tall = R() < 0.25 + f * 0.6; far.put(lod(tall ? talls[Math.floor(R() * 6)] : mids[Math.floor(R() * 6)]), w.w(cx + Math.cos(a) * d * 1.5, 0, cz + Math.sin(a) * d * 0.8, R() * 360, 1.2 + R() * 0.7, tall ? 0.5 + f * top : 0.9 + R() * 0.6), glass(), 1e9);
+  }
+  for (const [x, z, r, h] of [[620, -2050, 560, 8], [-420, -2350, 620, 8], [-1650, -900, 640, 9], [-1750, 500, 560, 7], [-900, 1750, 560, 7]] as const) { const ring = (k: number, y: number) => Array.from({ length: 41 }, (_, i) => { const a = (i / 40) * 6.2832, q = r * k * (1 + 0.16 * Math.sin(a * 3 + x) + 0.07 * Math.sin(a * 7)); return new V(x + Math.cos(a) * q * 1.35, y, z + Math.sin(a) * q * 0.85); }); w.sweep.loft([ring(1.02, -3), ring(1, h * 0.5), ring(0.96, h * 0.6), ring(0.5, h), ring(0.01, h * 1.4)], GREEN, 0, true); w.sweep.flush(); }
+  for (let i = 0; i < 22; i++) { const a = 1.35 + (i / 22) * 2.6 + R() * 0.12, d = 1700 + 3400 * R() * R() + 500 * R(), k = 0.8 + 1.3 * R(); far.put(R() < 0.55 ? 'karst' : 'karst_b', w.w(900 + Math.sin(a) * d, -4, -100 - Math.cos(a) * d, R() * 360, k, 0.75 + 0.7 * R()), WHITE(R()), 2600); }
+  for (const [a, d, k] of [[0.62, 3900, 1.5], [0.80, 5200, 2.0], [1.24, 4600, 1.7], [0.42, 3000, 1.2]] as const) far.put('karst', w.w(900 + Math.sin(a) * d, -6, -100 - Math.cos(a) * d, a * 200, k), WHITE(0.3), 2600);
 
   // ───────── C. viaduct esses between the sail towers ─────────
   const C0 = S('t1x', 40), C1 = S('helixIn');
@@ -110,9 +118,9 @@ export function populate(w: World) {
   { T.frameAt(S('jump.land', 40), fr); const x = fr.pos.x + fr.r.x * -44, z = fr.pos.z + fr.r.z * -44; big.put('lighthouse', w.w(x, 1, z, 0, 1.15), WHITE(0.5), 300); for (let i = 0; i < 22; i++) { const a = R() * 6.28, r = 9 + R() * 14; prop.put('rock', w.w(x + Math.cos(a) * r, 0.2 + R() * 1.2, z + Math.sin(a) * r, R() * 360, 1 + R() * 1.6), WHITE(R()), 70, 700); } }
 
   // ───────── G. breakwater, trench, H. tunnel mouth ─────────
-  const [t0, t1, t2, t3] = site.tun, wall = (a: number, b: number) => (s: number, hw: number, y: number): Pt[] => { const k = ss(a, a + 24, s) * ss(b + 0.1, b - 0.1, s), top = Math.max(y + 0.05, mix(y + 0.05, 4.2, k)); return [{ x: hw + 0.7, h: y - 1.3, abs: true, m: IVORY }, { x: hw + 0.9, h: top, abs: true, m: IVORY }, { x: hw + 1.6, h: top + 0.35, abs: true, m: IVORY }, { x: hw + 3.4, h: top + 0.35, abs: true, m: STONE }, { x: hw + 11, h: top - 0.2, abs: true, m: STONE }, { x: hw + 11, h: top - 7, abs: true }]; };
+  const [t0, t1, t2, t3] = site.tun, wall = (a: number, b: number) => (s: number, hw: number, y: number): Pt[] => { const k = ss(a, a + 24, s) * ss(b + 0.1, b - 0.1, s), top = Math.max(y + 0.05, mix(y + 0.05, 4.2, k)); return [{ x: hw + 0.45, h: y - 3.4, abs: true, m: IVORY }, { x: hw + 0.9, h: top, abs: true, m: IVORY }, { x: hw + 1.6, h: top + 0.35, abs: true, m: IVORY }, { x: hw + 3.4, h: top + 0.35, abs: true, m: STONE }, { x: hw + 11, h: top - 0.2, abs: true, m: STONE }, { x: hw + 11, h: top - 7, abs: true }]; };
   const mirror = (f: (s: number, hw: number, y: number) => Pt[]) => (s: number, hw: number, y: number) => f(s, hw, y).map((p) => ({ ...p, x: -p.x }));
-  const wA = wall(S('landed', 20), t1 + 8), wB = (s: number, hw: number, y: number): Pt[] => { const k = ss(t3 + 26, t2 + 4, s), top = Math.max(y + 0.05, mix(y + 0.05, 5.6, k)); return [{ x: hw + 0.7, h: y - 1.3, abs: true, m: IVORY }, { x: hw + 0.9, h: top, abs: true, m: IVORY }, { x: hw + 1.6, h: top + 0.35, abs: true, m: IVORY }, { x: hw + 3.4, h: top + 0.35, abs: true, m: STONE }, { x: hw + 11, h: top - 0.2, abs: true, m: STONE }, { x: hw + 11, h: top - 7, abs: true }]; };
+  const wA = wall(S('landed', 20), t1 + 8), wB = (s: number, hw: number, y: number): Pt[] => { const k = ss(t3 + 26, t2 + 4, s), top = Math.max(y + 0.05, mix(y + 0.05, 5.6, k)); return [{ x: hw + 0.45, h: y - 3.4, abs: true, m: IVORY }, { x: hw + 0.9, h: top, abs: true, m: IVORY }, { x: hw + 1.6, h: top + 0.35, abs: true, m: IVORY }, { x: hw + 3.4, h: top + 0.35, abs: true, m: STONE }, { x: hw + 11, h: top - 0.2, abs: true, m: STONE }, { x: hw + 11, h: top - 7, abs: true }]; };
   w.sweep.run(S('landed', 10), t1 + 6, 4, wA, 120, false); w.sweep.run(S('landed', 10), t1 + 6, 4, mirror(wA), 120, true); w.sweep.run(t2 - 6, t3 + 60, 4, wB, 120, false); w.sweep.run(t2 - 6, t3 + 60, 4, mirror(wB), 120, true);
   // light line at eye height leads into the dark
   const line = (sd: number) => (s: number, hw: number): Pt[] => { void s; return [{ x: sd * (hw + 0.72), h: 0.9, m: LAMP }, { x: sd * (hw + 0.73), h: 1.0, m: LAMP }]; };
@@ -159,7 +167,7 @@ export function populate(w: World) {
   });
 
   // ───────── planting on every green slope ─────────
-  const n = Math.round(2600 * hi); let made = 0;
+  const n = Math.round(3000 * hi); let made = 0;
   for (let i = 0; i < n * 4 && made < n; i++) {
     const x = mix(1030, 2130, R()), z = mix(80, 640, R()), y = w.ground(x, z); if (y < 1.3 || site.at(site.dRoad, x, z) < 7.5) continue; const l = site.at(site.land, x, z), f = fbm2(x * 0.02 + 3, z * 0.02), s = site.at(site.sRoad, x, z);
     if (s > S('hairA', -10) && s < S('hairX', 10) && site.at(site.dRoad, x, z) < 56) continue; if (s > S('canyon') && s < S('canyonX', 20) && site.at(site.dRoad, x, z) < 13) continue; if (Math.hypot(x - hp.x, z - hp.z) < 118) continue;
@@ -167,9 +175,11 @@ export function populate(w: World) {
     const q = R(); if (l < 12) { if (q < 0.55) palmAt(w, x, z, 0.8 + R() * 0.45); else if (q < 0.7) prop.put('rock', w.w(x, y - 0.4, z, R() * 360, 0.4 + R() * 0.8), WHITE(R()), 50, 300); continue; }
     if (f > 0.52 ? q < 0.42 : q < 0.14) veg.put('tree', w.w(x, y - 0.2, z, R() * 360, 0.75 + R() * 0.6), R() < 0.42 ? WHITE(1 + R() * 0.99) : tint(R() < 0.5 ? '#f3c14a' : '#e9d9ff', 1 + R() * 0.99), 55, 800); else if (q < 0.55) palmAt(w, x, z, 0.8 + R() * 0.45); else veg.put(R() < 0.4 ? 'bush_f' : 'bush', w.w(x, y - 0.1, z, R() * 360, 1.4 + R() * 1.8), R() < 0.5 ? WHITE(R() * 0.99) : tint('#ffd9ef', R() * 0.99), 40, 300);
   }
+  // flower beds follow the road through the gardens
+  for (const [a, b, off] of [[S('out', 0), S('hairA', -4), 3.4], [S('hairX', 6), S('canyon', 0), 3.4], [S('splitX', 0), S('h2', 20), 3.6]] as const) w.each(a, b, 3.1, (s, i) => { for (const sd of [-1, 1]) { if (R() > hi) continue; const m = Math.floor(i / 9 + (sd > 0 ? 0 : 2)) % 4; veg.put(m === 1 ? 'bush' : 'bush_f', w.side(s, sd, off + R() * 1.2, -0.7, { yaw: R() * 360, scale: 1.1 + R() * 0.7 }), m === 0 ? WHITE(R() * 0.99) : tint(['#ffffff', '#ffd9ef', '#ffcf6a', '#fff4e0'][m], R() * 0.99), 34, 230); } });
   // city greens
   for (let i = 0; i < 520 * hi; i++) { const x = mix(-330, 460, R()), z = mix(-900, 380, R()); if (site.at(site.city, x, z) < 0.95 || site.at(site.land, x, z) < 22 || !w.free(x, z, 30)) continue; if (R() < 0.6) palmAt(w, x, z, 1); else veg.put('tree', w.w(x, w.ground(x, z), z, R() * 360, 0.9 + R() * 0.5), WHITE(1 + R() * 0.99), 55, 800); }
-  void DARK; void FACADE; void TRIM; void WOOD;
+  shell(w); void DARK; void FACADE; void TRIM; void WOOD;
 }
 
 const palmAt = (w: World, x: number, z: number, k: number) => { const y = w.ground(x, z); if (y < 0.7) return; w.veg.put(w.R() < 0.5 ? 'palm_a' : 'palm_b', w.w(x, y - 0.2, z, w.R() * 360, k), WHITE(1 + w.R() * 0.99), 60, 900); };
@@ -185,6 +195,23 @@ function clearBelow(w: World, s: number) { const f = w.T.frameAt(s, w.T.makeFram
 
 export function helix(T: TrackRuntime, S: Station) { const f = T.makeFrame(); let x = 0, z = 0, n = 0; const a = S('helixIn', 60), L = (S('helixOut', -60) - a) / 1.0; for (let i = 0; i < 200; i++) { T.frameAt(a + (L * i) / 200, f); const k = 1 / Math.max(1e-4, Math.abs(f.kappa)); x += f.pos.x + f.r.x * Math.sign(f.kappa) * k; z += f.pos.z + f.r.z * Math.sign(f.kappa) * k; n++; } return { x: x / n, z: z / n }; }
 export function hairpin(T: TrackRuntime, S: Station) { const f = T.makeFrame(), m = (S('hairA') + S('hairX')) / 2; T.frameAt(m, f); const R = 1 / Math.abs(f.kappa), sg = Math.sign(f.kappa), x = f.pos.x + f.r.x * sg * R, z = f.pos.z + f.r.z * sg * R; return { x, z, y: f.pos.y, r: R, a: Math.atan2(f.pos.z - z, f.pos.x - x) }; }
+
+/** The Shell: a fluted ivory conch that carries the wall-ride and curls over it. Lofted along the banked road. */
+function shell(w: World) {
+  const { T, S } = w, s0 = S('shellIn', 26), s1 = S('shellOut', -26), f = T.makeFrame(), n = 150, chunk = 15, rows: THREE.Vector3[][] = [], back: THREE.Vector3[][] = [], lip: THREE.Vector3[] = [], lipR: number[] = [];
+  const pt = (x: number, h: number) => new V(f.pos.x + f.r.x * x + f.u.x * h, f.pos.y + f.r.y * x + f.u.y * h, f.pos.z + f.r.z * x + f.u.z * h);
+  for (let i = 0; i <= n; i++) {
+    const g = i / n, s = mix(s0, s1, g); T.frameAt(s, f); const hw = f.width / 2, e = Math.pow(Math.sin(Math.PI * Math.min(1, g * 0.94 + 0.02)), 0.75), grow = e * (0.72 + 0.5 * g), R = 3 + 25 * grow, turn = 0.5 + 2.15 * Math.min(1, grow), fl = Math.abs(Math.sin((g * n * Math.PI) / 7.5)), row: THREE.Vector3[] = [], bk: THREE.Vector3[] = [];
+    const edge = -hw - 0.75; row.push(pt(edge, -0.9), pt(edge, -0.1)); // rises from the outer edge and rolls inwards, the flutes deepen towards the lip
+    for (let j = 0; j <= 20; j++) { const q = j / 20, a = q * turn, r = R * (1 - 0.30 * q * Math.min(1, grow)), d = (fl - 0.5) * (0.4 + 1.7 * q) * grow; row.push(pt(edge - 0.3 - Math.sin(a) * (r - d) * 1.12, (1 - Math.cos(a)) * (r - d) * 0.98)); }
+    for (let j = 20; j >= 0; j--) { const q = j / 20, a = q * turn, r = R * (1 - 0.30 * q * Math.min(1, grow)), d = (fl - 0.5) * (0.4 + 1.7 * q) * grow, th = mix(2.6, 0.35, Math.pow(q, 0.7)); bk.push(pt(edge - 0.3 - Math.sin(a) * (r - d + th) * 1.12, (1 - Math.cos(a)) * (r - d) * 0.98 - Math.cos(a) * th)); }
+    const under = pt(-hw * 0.4, -5.5 - 3 * grow), foot = pt(hw + 1.2, -4 - 2 * grow); bk.push(under, foot, new V(foot.x, Math.min(foot.y - 1, -5), foot.z)); rows.push(row); back.push(bk); lip.push(row[row.length - 1].clone().lerp(bk[0], 0.5)); lipR.push(0.32 + 0.5 * grow);
+  }
+  for (let a = 0; a < n; a += chunk) {
+    w.sweep.loft(rows.slice(a, a + chunk + 1), IVORY, 130, false, (i, j) => [j * 1.6, (a + i) * 3.2 * 0.8], (_i, j) => Math.min(1, 0.45 + j * 0.07)); w.sweep.loft(back.slice(a, a + chunk + 1), IVORY, 60, false, (i, j) => [j * 1.6, (a + i) * 3.2 * 0.8]);
+    const seg = lip.slice(a, a + chunk + 1); w.sweep.loft(seg.map((c, i) => { const p = lip[Math.min(n, a + i + 1)].clone().sub(lip[Math.max(0, a + i - 1)]).normalize(), u = new V().crossVectors(p, UP).normalize(), v = new V().crossVectors(u, p); return [0, 1, 2, 3, 4, 5, 6, 7, 0].map((k) => c.clone().addScaledVector(u, lipR[a + i] * Math.cos(k * 0.7854)).addScaledVector(v, lipR[a + i] * Math.sin(k * 0.7854))); }), BRASS); w.sweep.flush();
+  }
+}
 
 /** Stay cables of the downhill viaduct. */
 function cables(w: World, at: number[]) {

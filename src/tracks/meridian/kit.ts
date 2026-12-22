@@ -94,7 +94,8 @@ export class Batch {
       if (!items.length) continue; const b = this.meshes[q++];
       for (let i = this.cur; i < items.length; i += parts) {
         const e = items[i]; if (!e) continue; const d = Math.sqrt((e.x - cam.x) ** 2 + (e.y - cam.y) ** 2 + (e.z - cam.z) ** 2) - e.r;
-        const k = e.lod === 0 ? 1.08 : 1, lod = d > e.far * scale * (e.lod === -1 ? 1 : 1.04) ? -1 : e.geo[1] !== undefined && (d > e.near * scale * k || e.geo[0] === undefined) ? 1 : 0;
+        const k = e.near * scale; let lod = d > e.far * scale * (e.lod === -1 ? 1 : 1.04) ? -1 : d > k * 3.2 * (e.lod < 2 ? 1.06 : 1) ? 2 : d > k * (e.lod === 0 ? 1.08 : 1) ? 1 : 0;
+        while (lod > 0 && e.geo[lod] === undefined) lod--; if (lod === 0 && e.geo[0] === undefined) lod = e.geo[1] !== undefined ? 1 : 2;
         if (lod === e.lod) continue; const g = lod < 0 ? undefined : e.geo[lod]; b.setVisibleAt(e.id, g !== undefined); if (g !== undefined) b.setGeometryIdAt(e.id, g); e.lod = lod;
       }
     }

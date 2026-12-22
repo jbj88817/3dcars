@@ -109,9 +109,9 @@ void main() {
     float mul = max(agLine((fract(c.x + 0.5) - 0.5) * pn.x, 0.045, fw.x), max(agLine((fract(c.y + 0.5) - 0.5) * pn.y, 0.09, fw.y), agLine((f.y - 0.24) * pn.y, 0.035, fw.y)));
     vec2 tl = (agHash22(id + vTag * 61.0) - 0.5) * vec2(0.055, 0.035) * fade; N = normalize(N + tl.x * normalize(cross(vec3(0, 1, 0), N) + 1e-4) + vec3(0, tl.y, 0));
     float nv = max(dot(N, V), 0.02), F = pow(1.0 - nv, 5.0), h = agHash21(id * 1.7 + vTag * 37.0);
-    vec3 F0 = mix(vec3(0.50, 0.27, 0.085), vec3(0.62, 0.40, 0.18), h * fade), rf = skyRefl(reflect(-V, N), 0.06);
+    float gold = smoothstep(2.9, 3.0, vI.r + vI.g + vI.b); vec3 F0 = mix(mix(vec3(0.50, 0.27, 0.085), vec3(0.62, 0.40, 0.18), h * fade), vI.rgb * (0.34 + 0.12 * h * fade), 1.0 - gold), rf = skyRefl(reflect(-V, N), 0.06);
     vec3 inside = vec3(0.085, 0.040, 0.014) * (0.5 + h) + vec3(1.0, 0.50, 0.17) * (step(0.80, h) * 0.38 * fade + 0.07 * (1.0 - fade));
-    float thru = pow(max(dot(-V, L), 0.0), 3.0); inside += sun * vec3(0.50, 0.21, 0.05) * (0.035 + 0.20 * thru) * (0.6 + 0.4 * f.y); // low sun shines through both skins
+    float thru = pow(max(dot(-V, L), 0.0), 3.0); inside *= mix(vec3(0.45, 0.6, 0.7), vec3(1.0), gold); inside += sun * mix(vI.rgb * vI.rgb * 0.30, vec3(0.50, 0.21, 0.05), gold) * (0.035 + 0.20 * thru) * (0.6 + 0.4 * f.y); // low sun shines through both skins
     vec3 H = normalize(L + V); spec = sun * sh * max(nl, 0.0) * ggx(max(dot(N, H), 0.0), 0.012) * 0.02 * F0;
     vec3 c0 = inside * (1.0 - F) + rf * mix(F0, vec3(1.0), F);
     vec3 fr = vec3(0.70, 0.55, 0.38) * (agIrr(Ng) * ao + sun * max(dot(Ng, L), 0.0) * sh) / AG_PI;
@@ -257,7 +257,7 @@ void main() {
   float g = smoothstep(1.5, 2.7, vW.y + (a.g - 0.5) * 1.6 + (b.r - 0.5) * 1.2); vec3 alb = mix(sand, grass, g); alb = mix(alb, rock, smoothstep(0.30, 0.46, slope + (b.r - 0.5) * 0.16));
   // city ground: pale stone slabs with lawns
   if (vD.y > 0.01) { vec2 q = vW.xz / 2.4, f = fwidth(q); float j = max(agLine(fract(q.x + 0.5) - 0.5, 0.006, f.x), agLine(fract(q.y + 0.5) - 0.5, 0.006, f.y)); vec3 pv = mix(vec3(0.50, 0.42, 0.32), vec3(0.60, 0.51, 0.40), agHash21(floor(q)) * 0.5 + b.r * 0.5) * (1.0 - 0.35 * j);
-    alb = mix(alb, mix(pv, grass, smoothstep(0.50, 0.56, a.a * 0.7 + b.r * 0.25)), smoothstep(0.3, 0.7, vD.y)); }
+    alb = mix(alb, mix(pv, grass, smoothstep(0.42, 0.62, a.a * 0.7 + b.r * 0.25) * 0.75), smoothstep(0.3, 0.7, vD.y)); }
   float sh = agSunShadow(vW, N), nl = max(dot(N, L), 0.0), ao = mix(0.75, 1.0, d.r);
   vec3 c;
   if (uUnder > 0.5) { // sea bed seen from the tunnel

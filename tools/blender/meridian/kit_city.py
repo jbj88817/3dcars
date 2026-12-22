@@ -95,6 +95,8 @@ def terrace(planfn, floors, fh=3.9, back=1.9, k=72, ribs=14, seed=1, base=True, 
         if i == 0:
             m.append(plan_grid(lambda j, t: o * 1.0, (-3.0, z), len(th), STONE))
         m.append(slab(o, z, th=.55 if i else .4, tag=20, inset=back + 1.2))
+        if i:
+            m.append(cap(K.inset2d(o, 1.4), z + .02, STONE))
         if i < floors:
             zt = 5.2 + i * fh
             nxt = planfn((i + 1) / floors, th)
@@ -144,13 +146,13 @@ def terrace(planfn, floors, fh=3.9, back=1.9, k=72, ribs=14, seed=1, base=True, 
     return join(m)
 
 
-@piece('terrace_a', reach=7, lods=(1.0, .4), ground=.5)
+@piece('terrace_a', reach=7, lods=(1.0, .4, .16), ground=.5)
 def terrace_a():
     """Oval garden block, 7 floors, 46 x 30 m."""
     return terrace(lambda f, t: superlobe(t, 23 * (1 - .34 * f ** 1.4), 5, .045, f * 1.7, .66, 2.5) + [0, 3.2 * f], 7, seed=3, ribs=16)
 
 
-@piece('terrace_b', reach=7, lods=(1.0, .4), ground=.5)
+@piece('terrace_b', reach=7, lods=(1.0, .4, .16), ground=.5)
 def terrace_b():
     """Crescent block, 9 floors, 74 m wide, concave side towards -Y."""
     def plan(f, t):
@@ -161,13 +163,13 @@ def terrace_b():
     return terrace(plan, 9, seed=5, ribs=22, k=96, crown=False)
 
 
-@piece('terrace_c', reach=7, lods=(1.0, .4), ground=.5)
+@piece('terrace_c', reach=7, lods=(1.0, .4, .16), ground=.5)
 def terrace_c():
     """Twisting garden tower, 17 floors."""
     return terrace(lambda f, t: superlobe(t + 0 * f, 14.5 * (1 - .22 * f + .12 * math.sin(f * 5)), 3, .10, f * 3.0, .92, 2.2), 17, fh=3.8, back=1.6, seed=8, ribs=12, k=54, green=.8)
 
 
-@piece('terrace_d', reach=7, lods=(1.0, .4), ground=.5)
+@piece('terrace_d', reach=7, lods=(1.0, .4, .16), ground=.5)
 def terrace_d():
     """Low stepped waterfront house, 4 floors, 34 x 20 m."""
     return terrace(lambda f, t: superlobe(t, 17 * (1 - .42 * f ** 1.2), 2, .06, 1 + f, .62, 3.0) + [4.0 * f, 1.5 * f], 4, fh=4.2, seed=13, ribs=11, k=56)
@@ -218,24 +220,24 @@ def tower(h, prof, lobes, amp, twist, ribs, rk=.5, sq=1.0, k=60, rows=40, bands=
     return join(m)
 
 
-@piece('tower_a', reach=9, lods=(1.0, .35), ground=0)
+@piece('tower_a', reach=9, lods=(1.0, .35, .14), ground=0)
 def tower_a():
     return tower(168, [(0, 19), (.25, 15.5), (.62, 16.5), (1, 9)], 3, .10, 110, 9, rk=1.0, gardens=(.18, .40, .63, .84), crown=16, seed=2)
 
 
-@piece('tower_b', reach=9, lods=(1.0, .35), ground=0)
+@piece('tower_b', reach=9, lods=(1.0, .35, .14), ground=0)
 def tower_b():
     """Slim bundle with long straight fins."""
     return tower(214, [(0, 15), (.3, 13), (.75, 12), (1, 6.5)], 6, .06, 34, 12, rk=.8, bands=9, crown=26, seed=4, tag=160)
 
 
-@piece('tower_c', reach=9, lods=(1.0, .35), ground=0)
+@piece('tower_c', reach=9, lods=(1.0, .35, .14), ground=0)
 def tower_c():
     """Bulb: wide shoulders, waist, lattice."""
     return tower(118, [(0, 13), (.22, 11), (.68, 19.5), (.9, 15), (1, 9)], 0, 0, 150, 10, rk=.75, counter=True, crown=9, seed=6, tag=60, gardens=(.3, .92))
 
 
-@piece('tower_d', reach=9, lods=(1.0, .35), ground=0)
+@piece('tower_d', reach=9, lods=(1.0, .35, .14), ground=0)
 def tower_d():
     """Broad shell slab."""
     return tower(92, [(0, 24), (.4, 22), (.8, 17), (1, 10)], 2, .04, 26, 14, rk=.8, sq=.42, bands=5, crown=8, seed=9, tag=200)
@@ -280,12 +282,12 @@ def sail(h, chord, belly, rake, flip=1, tag=100, floors=True, nrib=13):
     return join(m)
 
 
-@piece('sail_a', reach=9, lods=(1.0, .35), ground=0)
+@piece('sail_a', reach=9, lods=(1.0, .35, .14), ground=0)
 def sail_a():
     return sail(196, 46, 15, 34, 1)
 
 
-@piece('sail_b', reach=9, lods=(1.0, .35), ground=0)
+@piece('sail_b', reach=9, lods=(1.0, .35, .14), ground=0)
 def sail_b():
     return sail(148, 38, 13, -14, -1, tag=150, nrib=10)
 
@@ -378,7 +380,7 @@ def lighthouse():
     return join(m)
 
 
-@piece('spire', reach=14, lods=(1.0, .3), ground=.2)
+@piece('spire', reach=14, lods=(1.0, .42, .16), ground=.2)
 def spire():
     """The Meridian Spire: 318 m. A golden bud of glass held by twelve twisting bones, open crown. The helix road (r = 86, +25..+59 m) circles it."""
     m = []

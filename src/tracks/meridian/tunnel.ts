@@ -21,7 +21,7 @@ ${CAUSTIC}
 void main() {
   if (vMat == 20.0 && vTag > 0.98) { vec2 q = vec2(atan(vU.x, vU.y) * 9.0, length(vU) * 11.0) + 0.6 * vec2(agNoise(vU * 9.0), agNoise(vU * 9.0 + 5.0)); vec2 f = abs(fract(q) - 0.5); if (max(f.x, f.y) < 0.30 && length(vU) > 0.12) discard; }
   vec3 V = normalize(cameraPosition - vW), N = normalize(vN); if (dot(N, V) < 0.0) N = -N; float warm = fract(vI.w), dep = max(-vW.y, 0.0); vec4 n = texture(agNoiseTex, vec2(vL.x + vL.z, vL.y) * 0.22);
-  vec3 a = vI.rgb * (0.70 + 0.6 * n.r); if (vMat == 19.0) a = mix(vec3(0.16, 0.13, 0.14), vI.rgb * 0.5, smoothstep(0.55, 0.75, n.g + N.y * 0.2)); if (vMat == 5.0) a = mix(vec3(0.10, 0.16, 0.03), vec3(0.26, 0.30, 0.06), n.r) * 1.3;
+  vec3 a = vI.rgb * (0.70 + 0.6 * n.r); if (vMat == 19.0) a = mix(vec3(0.16, 0.13, 0.14), vI.rgb * 0.5, smoothstep(0.55, 0.75, n.g + N.y * 0.2)); if (vMat == 5.0) a = mix(vec3(0.07, 0.085, 0.02), vec3(0.24, 0.20, 0.05), n.r + vL.y * 0.05);
   if (vMat == 20.0) a = mix(a, vec3(1.0, 0.85, 0.75), smoothstep(0.75, 1.0, vL.y * 0.35 + n.b * 0.3) * 0.35);
   if (vMat == 21.0) { float belly = smoothstep(0.25, -0.35, N.y); a = mix(vec3(0.045, 0.075, 0.095), vec3(0.58, 0.62, 0.60), belly * (0.75 + 0.25 * sin(vL.x * 14.0)) * step(vTag, 0.99)); a *= 0.8 + 0.5 * n.r; }
   float ca = caustic(vW.xz * 0.33 + vW.y * 0.1, agTime.x * 1.6) * smoothstep(-0.1, 0.7, N.y); vec3 down = vec3(0.12, 0.66, 0.70) * exp(-dep * 0.016);
@@ -70,13 +70,13 @@ export function buildTunnel(ctx: EnvContext, w: World, kit: Kit, group: THREE.Gr
     const m = new THREE.ShaderMaterial({ name: 'mbTube', ...PREMULT, uniforms: U, vertexShader: 'varying vec3 vW; varying vec3 vN; varying vec2 vU; void main() { vW = position; vN = normal; vU = uv; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }', fragmentShader: TUBE_FRAG }), q = new THREE.Mesh(g, m); q.name = 'mb.tube'; q.renderOrder = 10; q.layers.set(1); q.frustumCulled = false; ribs.add(q); own.push(g, m); }
   // ───── reef ─────
   const mat = new THREE.ShaderMaterial({ name: 'mbReef', vertexShader: KIT_VERT, fragmentShader: REEF_FRAG, uniforms: U, side: THREE.DoubleSide }); own.push(mat);
-  const reef = new Batch('reef', kit, { layer: 1, shadow: false, mat }), tints = ['#ff6a4a', '#ff9a3c', '#ff4f7a', '#ffd257', '#c45cff', '#ff7fae', '#4fe0c8', '#fff0d0', '#ff5a2e'].map((h) => new THREE.Color(h)), n = Math.round(1500 * hi); let made = 0;
+  const reef = new Batch('reef', kit, { layer: 1, shadow: false, mat }), tints = ['#ff6a4a', '#ff9a3c', '#ff4f7a', '#ffd257', '#c45cff', '#ff7fae', '#4fe0c8', '#fff0d0', '#ff5a2e'].map((h) => new THREE.Color(h)), n = Math.round(1900 * hi); let made = 0;
   const p0 = S('mouth', 20), p1 = S('out', -90);
   for (let i = 0; i < n * 5 && made < n; i++) {
     const s = p0 + (p1 - p0) * R(), sd = R() < 0.5 ? -1 : 1, near = R(); T.frameAt(s, fr); const off = TUBE_R + 1.5 + 46 * near * near, x = fr.pos.x + fr.r.x * sd * off, z = fr.pos.z + fr.r.z * sd * off, y = w.ground(x, z); if (y > -6 || site.at(site.dRoad, x, z) < 4.2) continue; const patch = fbm2(x * 0.045, z * 0.045); if (patch < 0.40) continue; made++;
-    const q = R(), c = tints[Math.floor((patch * 23 + R() * 2.4) % tints.length)], warm = 0.95 * Math.exp(-Math.max(0, off - TUBE_R) / 13), col = new THREE.Vector4(c.r, c.g, c.b, warm); const k = 0.9 + 1.3 * R() * R() + near * 1.2;
+    const q = R(), c = tints[Math.floor((patch * 23 + R() * 2.4) % tints.length)], warm = 0.95 * Math.exp(-Math.max(0, off - TUBE_R) / 13), col = new THREE.Vector4(c.r, c.g, c.b, warm); const k = 0.55 + 0.7 * R() * R() + near * 0.9;
     const kind = q < 0.26 ? 'coral_branch' : q < 0.50 ? 'coral_plate' : q < 0.68 ? 'coral_brain' : q < 0.84 ? 'coral_fan' : q < 0.94 ? 'rock' : 'kelp';
-    if (kind === 'kelp') for (let e = 0; e < 4; e++) reef.put('kelp', w.w(x + (R() - 0.5) * 8, y - 0.2, z + (R() - 0.5) * 8, R() * 360, 1.0 + R() * 0.8), new THREE.Vector4(1, 1, 1, 1 + warm * 0.8), 30, 110); else reef.put(kind, w.w(x, y - 0.15, z, R() * 360, kind === 'rock' ? k * 1.2 : k), col, 26, 120);
+    if (kind === 'kelp') for (let e = 0; e < 3; e++) reef.put('kelp', w.w(x + (R() - 0.5) * 7, y - 0.2, z + (R() - 0.5) * 7, R() * 360, 0.55 + R() * 0.75), new THREE.Vector4(1, 1, 1, 1 + warm * 0.8), 30, 110); else reef.put(kind, w.w(x, y - 0.15, z, R() * 360, kind === 'rock' ? k * 1.2 : k), col, 26, 120);
   }
   reef.build(group);
   // ───── fish ─────
