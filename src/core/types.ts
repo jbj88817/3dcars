@@ -126,7 +126,7 @@ export interface TrackRuntime {
 export type ItemId = 'surge' | 'surge3' | 'missile' | 'mine' | 'aegis' | 'emp' | 'comet';
 export type BoostKind = 'pad' | 'drift1' | 'drift2' | 'drift3' | 'surge' | 'slip' | 'trick' | 'start' | 'comet';
 export type Difficulty = 'cadet' | 'pro' | 'apex';
-export type GameMode = 'gp' | 'single' | 'trial' | 'attract';
+export type GameMode = 'gp' | 'single' | 'trial' | 'attract' | 'versus';
 
 export interface CarSpec {
   id: string;
@@ -495,6 +495,8 @@ export interface RaceSetup {
   carId: string;
   liveryId: string;
   laps?: number;
+  /** `versus`: what the second player drives. Left out: something that contrasts with the first car. */
+  p2?: { carId: string; liveryId: string };
 }
 
 export interface ResultRow { car: number; name: string; code: string; rank: number; time: number; bestLap: number; points: number; total: number; isPlayer: boolean; color: string }

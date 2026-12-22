@@ -10,6 +10,7 @@ import type { Entry, Race } from '../sim/race';
 import { ROSTER, type Racer } from '../sim/roster';
 import { STEP } from '../sim/tuning';
 import type { CamMode } from './camera';
+import { Duo, newFx } from './duo';
 import { ClearView } from './clearview';
 import { fallbackEngine, safeCars } from './fallback';
 import { GarageStage } from './garage';
@@ -49,7 +50,9 @@ export class App implements AppApi {
   loading = 0;
   readonly input = new Input();
   readonly engine: RenderEngine;
-  readonly fx: FrameFx = { speedFx: 0, boost: 0, flash: 0, flashColor: '#ffffff', fade: 1, glitch: 0, focus: null, dof: { enabled: false, focusDistance: 10, aperture: 0 }, motionBlur: 0.6, exposureBias: 0, filter: null };
+  readonly fx: FrameFx = newFx();
+  /** Second player and split screen, only in `versus`. */
+  private duo: Duo | null = null;
   stage: TrackStage | null = null;
   ready = false; frozen = false;
   /** Main-thread time per frame, smoothed. */
@@ -62,7 +65,7 @@ export class App implements AppApi {
   private camMode: 'chase' | 'far' | 'hood' = 'chase'; private focusCar = 0; private focusT = 0; private endT = 0; private fadeT = 0; private dead = false;
   private playerInput: DriverInput | null = null; private started = false; private lastSetup: RaceSetup | null = null; private settingsDirty = 0; private cineT = 0; private unlocked0 = false; private wasRace = false; private relaunching = false;
 
-  constructor(private canvas: HTMLCanvasElement, uiRoot: HTMLElement, readonly params: Params, private mod: Modules) {
+  constructor(private canvas: HTMLCanvasElement, private uiRoot: HTMLElement, readonly params: Params, private mod: Modules) {
     const visible = trackDefs.filter((t) => t.id !== 'proving');
     this.tracks = visible.length ? visible : trackDefs;
     this.lib = safeCars(params.plain ? { ...mod.cars, specs: [], liveries: [] } : mod.cars);
@@ -107,7 +110,7 @@ export class App implements AppApi {
     if (this.cars.some((c) => c.id === p.car)) this.setup.carId = p.car!; if (this.liveries.some((l) => l.id === p.livery)) this.setup.liveryId = p.livery!;
     if (p.track || p.skip) {
       const def = trackDefs.find((t) => t.id === p.track) ?? this.tracks[0];
-      this.setup = { mode: p.mode ?? 'single', trackId: def.id, difficulty: p.diff ?? 'pro', carId: this.setup.carId, liveryId: this.setup.liveryId, laps: p.laps };
+      this.setup = { mode: p.mode ?? 'single', trackId: def.id, difficulty: p.diff ?? 'pro', carId: this.setup.carId, liveryId: this.setup.liveryId, laps: p.laps, ...(p.car2 || p.livery2 ? { p2: this.second(this.setup, p.car2, p.livery2) } : {}) };
       if (p.mode === 'attract') { await this.attract(def.id); this.setScreen(p.screen ?? 'title'); this.ready = true; return; }
       if (p.mode === 'gp') this.beginGp(this.setup);
       await this.launch(this.setup, p.skip);
@@ -120,37 +123,49 @@ export class App implements AppApi {
   }
 
   private wire() {
-    const b = this.bus, me = (id: number) => id === this.race?.playerIndex && this.screen === 'race', In = this.input;
-    b.on('land', (e) => { if (me(e.car)) { this.stage!.rig.land(e.force); In.rumble(clamp01(e.force / 34), 0.4, 160); } });
-    b.on('wall', (e) => { if (me(e.car)) { this.stage!.rig.kick(clamp01(e.force / 34)); In.rumble(clamp01(e.force / 26), 0.3, 120); } });
-    b.on('bump', (e) => { if (me(e.a) || me(e.b)) { this.stage!.rig.kick(clamp01(e.force / 40)); In.rumble(clamp01(e.force / 20), 0.4, 110); } });
+    const b = this.bus, In = this.input;
+    /** Whose car is it? 0 and 1 are the seats of the people playing, -1 anybody else. */
+    const seat = (id: number) => this.screen !== 'race' ? -1 : id === this.race?.playerIndex ? 0 : this.duo && id === 1 ? 1 : -1, rig = (n: number) => n ? this.duo!.rig : this.stage!.rig, fx = (n: number) => n ? this.duo!.fx : this.fx;
+    b.on('land', (e) => { const n = seat(e.car); if (n >= 0) { rig(n).land(e.force); In.rumble(clamp01(e.force / 34), 0.4, 160, n); } });
+    b.on('wall', (e) => { const n = seat(e.car); if (n >= 0) { rig(n).kick(clamp01(e.force / 34)); In.rumble(clamp01(e.force / 26), 0.3, 120, n); } });
+    b.on('bump', (e) => { for (const id of [e.a, e.b]) { const n = seat(id); if (n >= 0) { rig(n).kick(clamp01(e.force / 40)); In.rumble(clamp01(e.force / 20), 0.4, 110, n); } } });
     b.on('hit', (e) => {
-      if (me(e.car)) {
-        this.stage!.rig.kick(e.blocked ? 0.35 : 0.9); In.pattern(e.blocked ? RUMBLE.blocked : RUMBLE.hit);
-        if (!e.blocked) { this.fx.glitch = e.item === 'emp' ? 1 : 0.55; this.flash(e.item === 'emp' ? '#9fd8ff' : '#ffd9a0', 0.15); if (e.item !== 'emp') this.warp(0.2, 0.05, 0.22); }
-      } else if (me(e.by) && !e.blocked && e.item === 'missile') { In.pattern(RUMBLE.scored); this.warp(0.5, 0.04, 0.16); }
+      const n = seat(e.car), m = seat(e.by);
+      if (n >= 0) {
+        rig(n).kick(e.blocked ? 0.35 : 0.9); In.pattern(e.blocked ? RUMBLE.blocked : RUMBLE.hit, n);
+        if (!e.blocked) { fx(n).glitch = e.item === 'emp' ? 1 : 0.55; this.flash(e.item === 'emp' ? '#9fd8ff' : '#ffd9a0', 0.15, fx(n)); if (e.item !== 'emp') this.warp(0.2, 0.05, 0.22); }
+      } else if (m >= 0 && !e.blocked && e.item === 'missile') { In.pattern(RUMBLE.scored, m); this.warp(0.5, 0.04, 0.16); }
     });
     b.on('boost', (e) => {
-      if (!me(e.car)) return; const big = e.kind === 'surge' || e.kind === 'drift3' || e.kind === 'comet', perfect = e.kind === 'start' && this.race!.cars[e.car].boostTime > 1.2;
-      this.stage!.rig.kick(big || perfect ? 0.24 : 0.1); this.stage!.rig.punch(PUNCH[e.kind] ?? 0.6); In.pattern(perfect ? RUMBLE.start : big ? RUMBLE.big : RUMBLE.small);
+      const n = seat(e.car); if (n < 0) return; const big = e.kind === 'surge' || e.kind === 'drift3' || e.kind === 'comet', perfect = e.kind === 'start' && this.race!.cars[e.car].boostTime > 1.2;
+      rig(n).kick(big || perfect ? 0.24 : 0.1); rig(n).punch(PUNCH[e.kind] ?? 0.6); In.pattern(perfect ? RUMBLE.start : big ? RUMBLE.big : RUMBLE.small, n);
       if (perfect) this.warp(0.3, 0.05, 0.24); else if (e.kind === 'drift3') this.warp(0.3, 0.05, 0.18);
     });
-    b.on('driftTier', (e) => { if (me(e.car)) In.pattern(e.tier === 1 ? RUMBLE.tier1 : e.tier === 2 ? RUMBLE.tier2 : RUMBLE.tier3); });
-    b.on('hop', (e) => { if (me(e.car)) In.rumble(0, 0.3, 35); });
-    b.on('nearMiss', (e) => { if (me(e.car)) { this.stage!.rig.punch(0.45); In.pattern(RUMBLE.near); this.warp(0.55, 0.03, 0.12); } });
-    b.on('finish', (e) => { if (e.car === this.race?.playerIndex && this.screen !== 'title') { this.race!.setAuto(e.car, true); this.stage!.rig.setMode(this.params.cam === 'cine' ? 'cine' : 'finish'); this.endT = 5; this.fx.boost = 0; } });
-    b.on('respawn', (e) => { if (me(e.car)) this.fadeT = 0.5; });
+    b.on('driftTier', (e) => { const n = seat(e.car); if (n >= 0) In.pattern(e.tier === 1 ? RUMBLE.tier1 : e.tier === 2 ? RUMBLE.tier2 : RUMBLE.tier3, n); });
+    b.on('hop', (e) => { const n = seat(e.car); if (n >= 0) In.rumble(0, 0.3, 35, n); });
+    b.on('nearMiss', (e) => { const n = seat(e.car); if (n >= 0) { rig(n).punch(0.45); In.pattern(RUMBLE.near, n); this.warp(0.55, 0.03, 0.12); } });
+    b.on('finish', (e) => {
+      if (this.duo) { this.duoFinish(e.car); return; }
+      if (e.car === this.race?.playerIndex && this.screen !== 'title') { this.race!.setAuto(e.car, true); this.stage!.rig.setMode(this.params.cam === 'cine' ? 'cine' : 'finish'); this.endT = 5; this.fx.boost = 0; } });
+    b.on('respawn', (e) => { if (seat(e.car) === 0) this.fadeT = 0.5; });
     b.on('go', () => { if (this.stage?.rig.mode === 'intro') this.stage.rig.setMode(this.camMode); });
   }
+  /** The race is over when both have arrived, or a while after the first one did. */
+  private duoFinish(car: number) {
+    const race = this.race!; if (car > 1 || this.results) return; race.setAuto(car, true); (car ? this.duo!.rig : this.stage!.rig).setMode('finish');
+    this.endT = race.cars[0].finished && race.cars[1].finished ? 4 : 25;
+  }
   /** Hit-stop: the world runs at `to` for `hold` seconds, then eases back. The interface and the input never slow down. */
-  private warp(to: number, hold: number, ease: number) { this.warpTo = to; this.warpHold = hold; this.warpEase = this.warpLen = ease; }
-  private warpTo = 1; private warpHold = 0; private warpEase = 0; private warpLen = 1; private warnT = 0;
+  private warp(to: number, hold: number, ease: number) {
+    if (this.duo) return; // both players share one clock
+    this.warpTo = to; this.warpHold = hold; this.warpEase = this.warpLen = ease; }
+  private warpTo = 1; private warpHold = 0; private warpEase = 0; private warpLen = 1; private warnT = 0; private warnT2 = 0;
   private timeScale(real: number) {
     if (this.warpHold > 0) { this.warpHold -= real; return this.warpTo; }
     if (this.warpEase > 0) { this.warpEase -= real; const k = clamp01(1 - this.warpEase / this.warpLen); return this.warpTo + (1 - this.warpTo) * k * k * (3 - 2 * k); }
     return 1;
   }
-  private flash(color: string, v: number) { this.fx.flashColor = color; this.fx.flash = this.save.settings.reduceFlash ? v * 0.25 : v; }
+  private flash(color: string, v: number, fx = this.fx) { fx.flashColor = color; fx.flash = this.save.settings.reduceFlash ? v * 0.25 : v; }
 
   // ── screens ──
   private setScreen(s: Screen) {
@@ -169,7 +184,7 @@ export class App implements AppApi {
     if (s === this.screen) return;
     if (s === 'race') { if (this.inRace) this.resume(); return; }
     if (s === 'pause') { if (this.screen !== 'race' && !this.inRace) return; if (this.fx.dof.enabled || this.screen === 'photo') this.leavePhoto(); this.setScreen('pause'); return; }
-    if (s === 'photo') { if (!this.race) return; this.setScreen('photo'); this.stage!.rig.setMode('free'); this.setupPhoto(); return; }
+    if (s === 'photo') { if (!this.race) return; this.splitView(false); this.setScreen('photo'); this.stage!.rig.setMode('free'); this.setupPhoto(); return; }
     if (s === 'results' && !this.results) return;
     if (s === 'podium') { this.showPodium(); return; }
     if (s === 'garage') { this.enterGarage(); this.setScreen('garage'); return; }
@@ -217,7 +232,7 @@ export class App implements AppApi {
   }
 
   private async attract(id: string) {
-    const my = ++this.seq, stage = await this.loadTrack(id, 0.35, 0.85);
+    this.endDuo(); const my = ++this.seq, stage = await this.loadTrack(id, 0.35, 0.85);
     if (my !== this.seq) return;
     const seed = this.params.seed ?? (Math.random() * 1e9) | 0;
     const race = stage.startRace({ mode: 'attract', difficulty: 'pro', laps: stage.def.laps, entries: this.field(seed, 8, null), seed, introTime: 0 }, this.quiet);
@@ -242,8 +257,20 @@ export class App implements AppApi {
     const racers: Racer[] = shuffle([...ROSTER]), specs = shuffle([...this.cars]), mine = player ? this.liveries.find((l) => l.id === player.liveryId) ?? this.liveries[0] : null;
     const paints = shuffle(this.liveries.filter((l) => l.id !== mine?.id)), out: Entry[] = [];
     if (player) { const name = this.save.playerName || 'You'; out.push({ spec: this.cars.find((c) => c.id === player.carId) ?? this.cars[0], livery: mine!, racer: racers[n % racers.length], isPlayer: true, name, code: name.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 3).toUpperCase().padEnd(3, 'X') }); }
+    if (player?.mode === 'versus') {
+      const q = player.p2 ?? this.second(player), l = this.liveries.find((v) => v.id === q.liveryId) ?? this.liveries[1] ?? this.liveries[0], k = paints.indexOf(l); if (k >= 0) paints.splice(k, 1);
+      out[0].name = 'Player 1'; out[0].code = 'P1'; out.push({ spec: this.cars.find((c) => c.id === q.carId) ?? this.cars[0], livery: l, racer: racers[(n + 1) % racers.length], isPlayer: true, name: 'Player 2', code: 'P2' });
+    }
     for (let i = 0; out.length < n; i++) { const r = racers[i]; out.push({ spec: specs[i % specs.length], livery: paints[i % Math.max(1, paints.length)] ?? this.liveries[0], racer: r, isPlayer: false, name: r.name, code: r.code }); }
     return out;
+  }
+
+  /** Car and paint for the second player: what was asked for, else another unlocked car in the paint least like the first one. */
+  private second(one: RaceSetup, carId?: string, liveryId?: string) {
+    const open = this.cars.filter((c) => c.id !== one.carId && this.unlocked('car', c.id)), a = new THREE.Color(this.liveries.find((l) => l.id === one.liveryId)?.base ?? '#888'), b = new THREE.Color();
+    const far = (l: Livery) => { b.set(l.base); return l.id === one.liveryId ? -1 : Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b); };
+    const paint = this.liveries.filter((l) => this.unlocked('livery', l.id)).sort((x, y) => far(y) - far(x))[0] ?? this.liveries[0];
+    return { carId: this.cars.some((c) => c.id === carId) ? carId! : open[0]?.id ?? one.carId, liveryId: this.liveries.some((l) => l.id === liveryId) ? liveryId! : paint.id };
   }
 
   startRace(setup: RaceSetup) {
@@ -259,7 +286,8 @@ export class App implements AppApi {
   }
 
   private async launch(setup: RaceSetup, skipIntro: boolean) {
-    const my = ++this.seq; this.started = false; this.results = null; this.leaveGarage();
+    const two = setup.mode === 'versus'; skipIntro ||= two; // two people share one screen: no fly-over, straight to the lights
+    const my = ++this.seq; this.endDuo(); this.started = false; this.results = null; this.leaveGarage();
     if (this.stage?.def.id !== setup.trackId || !this.ready) { this.loading = this.ready ? 0 : 0.35; }
     else this.loading = 0.6;
     this.setScreen('loading'); this.fx.fade = 1;
@@ -272,8 +300,10 @@ export class App implements AppApi {
     this.recorder = trial ? createRecorder(setup.carId, setup.liveryId) : null;
     let grid: number[] | undefined;
     if (this.gp && this.gp.lastRanks.length) { const by = this.gp.lastRanks.map((r, i) => ({ r, i })).sort((a, b) => b.r - a.r); grid = Array(8); by.forEach((q, slot) => { grid![q.i] = slot; }); } // reversed grid keeps rounds lively
+    if (two) grid = [6, 7, 0, 1, 2, 3, 4, 5]; // side by side on the last row
     const race = stage.startRace({ mode: setup.mode, difficulty: setup.difficulty, laps: setup.laps ?? stage.def.laps, entries, seed, introTime: skipIntro ? 0 : 6.4, recorder: this.recorder, steerAssist: this.save.settings.steerAssist, grid }, this.bus);
     if (ghost) { race.attachGhost(ghost); try { this.ghostCar = new GhostCar(race, stage.visuals[race.playerIndex], stage.group, this.engine, this.lib, this.liveries.find((l) => l.id === gd!.livery) ?? this.liveries[0], this.quality, this.mod.render); } catch (e) { console.warn('ghost:', e); } }
+    if (two) { this.duo = new Duo(this.engine, stage, race, this.uiRoot, seed); this.duo.rig.setMode(this.camMode); race.setAuto(1, !!this.params.demo); this.input.split = true; this.duo.show(true, this.quality); this.resize(); }
     race.setAuto(race.playerIndex, !!this.params.demo); this.playerInput = race.cars[race.playerIndex].input;
     this.focusCar = race.playerIndex; this.acc = 0; this.endT = 0; this.lastSetup = { ...setup }; this.fx.glitch = 0; this.fx.flash = 0; this.warpHold = this.warpEase = 0; this.wasRace = true;
     stage.rig.introDur = 6.4; stage.rig.setMode(skipIntro ? this.camMode : 'intro'); this.applyCamParam();
@@ -285,10 +315,13 @@ export class App implements AppApi {
     if (my !== this.seq) return;
     this.loading = 1; this.audio.setRace(race); this.started = true; this.fx.fade = skipIntro ? 0 : 1; this.setScreen('race');
   }
+  private endDuo() { const d = this.duo; if (!d) return; this.duo = null; this.input.split = false; d.dispose(this.quality); this.resize(); }
+  /** Split only while both are racing; menus over the race keep it, photo mode and the results take the whole screen. */
+  private splitView(on: boolean) { const d = this.duo; if (d && d.active !== on) { d.show(on, this.quality); this.resize(); } }
   private applyCamParam() {
     const c = this.params.cam, rig = this.stage?.rig; if (!c || !rig) return;
     if (c.startsWith('free:')) { const v = c.slice(5).split(',').map(Number); rig.setFree(v[0], v[1], v[2], v[3], v[4], v[5]); }
-    else { if (c === 'chase' || c === 'far' || c === 'hood') this.camMode = c; rig.setMode(c as CamMode); }
+    else { if (c === 'chase' || c === 'far' || c === 'hood') this.camMode = c; rig.setMode(c as CamMode); this.duo?.rig.setMode(c as CamMode); }
   }
 
   nextRound() {
@@ -308,23 +341,24 @@ export class App implements AppApi {
     const g = this.gp, rank = idx.indexOf(me) + 1;
     const rows: ResultRow[] = idx.map((i, k) => {
       const c = race.cars[i], pts = g ? POINTS[k] ?? 0 : 0; if (g) g.totals[i] += pts;
-      return { car: i, name: c.info.name, code: c.info.code, rank: k + 1, time: race.timeOf(i), bestLap: c.lapTimes.length ? Math.min(...c.lapTimes) : 0, points: pts, total: g ? g.totals[i] : 0, isPlayer: i === me, color: c.info.livery.base };
+      return { car: i, name: c.info.name, code: c.info.code, rank: k + 1, time: race.timeOf(i), bestLap: c.lapTimes.length ? Math.min(...c.lapTimes) : 0, points: pts, total: g ? g.totals[i] : 0, isPlayer: c.info.isPlayer, color: c.info.livery.base };
     });
     const lap = pc.lapTimes.length ? Math.min(...pc.lapTimes) : Infinity, full = race.laps === race.track.def.laps;
-    const newBestLap = lap < (sv.bestLap[key] ?? Infinity), newBestTotal = full && pc.finished && pc.finishTime < (sv.bestTotal[key] ?? Infinity);
+    const own = s.mode !== 'versus'; // records and stars belong to one person
+    const newBestLap = own && lap < (sv.bestLap[key] ?? Infinity), newBestTotal = own && full && pc.finished && pc.finishTime < (sv.bestTotal[key] ?? Infinity);
     if (newBestLap) sv.bestLap[key] = lap; if (newBestTotal) sv.bestTotal[key] = pc.finishTime;
     let medal: 0 | 1 | 2 | 3 | 4 = 0; const before = this.countStars();
     if (s.mode === 'trial' && full) {
       const k = medalTimes(race.track.def, s.difficulty), t = pc.finishTime; medal = t <= k[0] ? 4 : t <= k[1] ? 3 : t <= k[2] ? 2 : t <= k[3] ? 1 : 0;
       if (medal > (sv.medals[key] ?? 0)) sv.medals[key] = medal;
       if (newBestTotal && this.recorder) saveGhostData(s.trackId, s.difficulty, this.recorder.finish(pc.finishTime, pc.lapTimes));
-    } else if (full && rank < (sv.bestRank[key] ?? 99)) sv.bestRank[key] = rank;
+    } else if (own && full && rank < (sv.bestRank[key] ?? 99)) sv.bestRank[key] = rank;
     const gpDone = !!g && g.round >= g.order.length - 1;
     if (gpDone) { const pos = 1 + g!.totals.filter((t) => t > g!.totals[me]).length, cup = (pos === 1 ? 3 : pos === 2 ? 2 : pos === 3 ? 1 : 0) as 0 | 1 | 2 | 3; if (cup > (sv.cups[s.difficulty] ?? 0)) sv.cups[s.difficulty] = cup; }
     sv.stars = this.countStars(); this.dirty();
     this.results = { rows, mode: s.mode, trackId: s.trackId, newBestLap, newBestTotal, medal, starsEarned: sv.stars - before, gp: g ? { round: g.round + 1, rounds: g.order.length, finished: gpDone } : null };
     if (gpDone) void this.garage?.prepare(); // the podium set downloads while the results are read
-    this.stage!.rig.setMode('cine'); this.setScreen('results');
+    this.splitView(false); this.stage!.rig.setMode('cine'); this.setScreen('results');
   }
   /** Stars are derived from records, so they can never be farmed or lost. */
   private countStars() {
@@ -343,13 +377,14 @@ export class App implements AppApi {
     if (k === 'master' || k === 'music' || k === 'sfx') this.applyVolumes();
   }
   private applyVolumes() { const s = this.save.settings, m = this.params.mute ? 0 : s.master; this.audio.setVolumes(m, s.music, s.sfx); }
-  private setQuality(q: Quality) { if (q === this.quality) return; this.quality = q; this.engine.setQuality(q); this.resize(); }
+  private setQuality(q: Quality) { if (q === this.quality) return; this.quality = q; if (!this.duo?.active) this.engine.setQuality(q); this.resize(); }
   private dirty() { this.settingsDirty = 0.5; }
   private flush() { if (this.settingsDirty > 0 || this.started) { this.settingsDirty = 0; writeSave(this.save); } }
 
   resize() {
     const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), rs = this.save.settings.renderScale;
     let dpr = Math.min(devicePixelRatio || 1, 2); const px = w * h * dpr * dpr, cap = MAX_PIXELS[this.quality]; if (px > cap) dpr *= Math.sqrt(cap / px);
+    if (this.duo?.active && this.stage) { this.duo.resize(w, h, dpr * rs, this.stage.rig.state.camera); return; }
     this.engine.resize(w, h, dpr * rs);
     for (const c of [this.stage?.rig?.state.camera, this.garage?.camera]) if (c) { c.aspect = w / h; c.updateProjectionMatrix(); }
   }
@@ -377,15 +412,15 @@ export class App implements AppApi {
   };
   private photoDist = 8;
   private setupPhoto() { this.photoDist = clamp(this.stage!.rig.state.camera.position.distanceTo(this.race!.cars[this.focusCar].pos) - 2, 1.5, 60); this.fx.dof.focusDistance = this.photoDist; }
-  private leavePhoto() { this.fx.dof.enabled = false; this.fx.dof.aperture = 0; this.fx.exposureBias = 0; this.fx.filter = null; this.stage?.rig.setMode(this.race?.phase === 'finished' ? 'finish' : this.camMode); }
+  private leavePhoto() { this.fx.dof.enabled = false; this.fx.dof.aperture = 0; this.fx.exposureBias = 0; this.fx.filter = null; this.splitView(!this.results); this.stage?.rig.setMode(this.race?.phase === 'finished' ? 'finish' : this.camMode); }
 
   private cycleCamera() {
     const rig = this.stage?.rig, r = this.race; if (!rig || !r) return;
     if (r.phase === 'intro') { this.skipIntro(); return; }
-    this.camMode = this.camMode === 'chase' ? 'far' : this.camMode === 'far' ? 'hood' : 'chase'; if (r.phase !== 'finished') rig.setMode(this.camMode);
+    this.camMode = this.camMode === 'chase' ? 'far' : this.camMode === 'far' ? 'hood' : 'chase'; if (r.phase !== 'finished') rig.setMode(this.camMode); if (this.duo && !r.cars[1].finished) this.duo.rig.setMode(this.camMode);
   }
   private skipIntro() { const r = this.race; if (r?.phase === 'intro') { r.time = -3.2; this.stage!.rig.setMode(this.camMode); this.fx.fade = 0.8; } }
-  private rigSet() { const s = this.save.settings; return { fov: s.fov, shake: s.cameraShake, lookBack: this.screen === 'race' && !!this.playerInput?.lookBack }; }
+  private rigSet(inp = this.playerInput) { const s = this.save.settings; return { fov: s.fov, shake: s.cameraShake, lookBack: this.screen === 'race' && !!inp?.lookBack }; }
 
   // ── loop ──
   private loop = (now: number) => {
@@ -401,14 +436,17 @@ export class App implements AppApi {
 
   /** One displayed frame. `dt` drives the world (0 while frozen), `real` the interface. */
   private tick(dt: number, real: number) {
-    this.input.poll(real, this.playerInput && this.screen === 'race' && !this.params.demo && this.race && !this.race.cars[this.race.playerIndex].finished ? this.playerInput : idle);
+    const race = this.race, two = this.duo && race && this.screen === 'race' && !this.params.demo;
+    if (two) this.input.pollTwo(real, race.cars[0].finished ? idle : race.cars[0].input, race.cars[1].finished ? idle2 : race.cars[1].input);
+    else this.input.poll(real, this.playerInput && this.screen === 'race' && !this.params.demo && this.race && !this.race.cars[this.race.playerIndex].finished ? this.playerInput : idle);
     if (this.settingsDirty > 0 && (this.settingsDirty -= real) <= 0) { this.settingsDirty = 0; writeSave(this.save); }
     this.ui?.update(real);
     const cam = this.inGarage && this.garage ? this.garage.camera : this.stage?.rig?.state.camera;
     if (this.inGarage && this.garage) { this.time += dt; this.garage.update(dt, this.time); this.fade(real, this.garage.loaded ? 0 : 1); this.garage.frameFx(this.fx); this.draw(this.garage.camera, dt); }
     else if (this.stage?.race && (this.started || this.race!.mode === 'attract' || this.screen === 'loading')) {
       const halted = this.screen === 'pause' || this.screen === 'photo' || this.screen === 'loading' || (this.screen === 'settings' && this.inRace);
-      this.world(halted ? 0 : this.screen === 'race' ? dt * this.timeScale(real) : dt, true, real); this.fade(real, this.screen === 'loading' ? 1 : 0); this.draw(this.stage.rig.state.camera, halted ? 0 : dt);
+      this.world(halted ? 0 : this.screen === 'race' ? dt * this.timeScale(real) : dt, true, real); this.fade(real, this.screen === 'loading' ? 1 : 0); 
+      if (this.duo?.active) { this.duo.display(this.save.settings.units === 'mph'); this.duo.draw(this.stage.rig.state.camera, this.fx, halted ? 0 : dt, this.time); } else this.draw(this.stage.rig.state.camera, halted ? 0 : dt);
     }
     if (cam) this.audio.update(real, cam);
   }
@@ -428,7 +466,7 @@ export class App implements AppApi {
       if (race.phase === 'intro' && rig.introT > rig.introDur - 0.28) this.fx.fade = Math.max(this.fx.fade, 0.0);
       if (race.mode === 'attract' && !this.params.cam) { // the show behind the title: src/app/stages/director.ts picks car, shot and cut
         const i = (this.director ??= new Director(stage.track, this.engine, this.quality, race.steps)).update(dt, race, rig.state, this.fx); if (i !== this.focusCar) { this.focusCar = i; stage.trackCars(i); }
-      } else { if (this.director) { this.director = null; this.fx.dof.enabled = false; } rig.update(dt, race, this.focusCar, this.rigSet()); }
+      } else { if (this.director) { this.director = null; this.fx.dof.enabled = false; } rig.update(dt, race, this.focusCar, this.rigSet()); if (this.duo?.active) this.duo.update(dt, this.rigSet(race.cars[1].input), this.save.settings); }
     }
     // attract: follow the action, change car now and then
     if (!this.params.cam && race.mode !== 'attract' && this.results) { this.focusT -= dt; if (this.focusT <= 0) { this.focusT = 11 + (race.steps % 7); const near = race.order[(race.steps >> 3) % Math.min(5, race.cars.length)]; if (near !== this.focusCar) { this.focusCar = near; rig.snap(); stage.trackCars(near); } } }
@@ -443,9 +481,10 @@ export class App implements AppApi {
       const v = me.V / me.p.top; this.audio.setIntensity(race.phase === 'intro' ? 0.2 : clamp01(0.25 + v * 0.35 + (me.lap >= race.laps ? 0.25 : 0) + (me.rank <= 3 ? 0.1 : 0) + me.boostVis * 0.1));
       this.input.hum(me.wallT < 0.1 ? 0.4 : me.drift ? 0.12 + me.driftCharge * 0.07 : me.boostVis * 0.2 + me.slipstream * 0.18);
       if (me.threat > 0 && me.threat < 2.5) { if ((this.warnT -= real) <= 0) { this.warnT = 0.1 + me.threat * 0.16; this.input.pattern(RUMBLE.warn); } } else this.warnT = 0;
+      if (this.duo) { const c = race.cars[1]; this.input.hum(c.wallT < 0.1 ? 0.4 : c.drift ? 0.12 + c.driftCharge * 0.07 : c.boostVis * 0.2 + c.slipstream * 0.18, 1); if (c.threat > 0 && c.threat < 2.5) { if ((this.warnT2 -= real) <= 0) { this.warnT2 = 0.1 + c.threat * 0.16; this.input.pattern(RUMBLE.warn, 1); } } else this.warnT2 = 0; }
       if (this.endT > 0 && (this.endT -= dt) <= 0) this.finishRace();
       const inp = this.playerInput; if (race.phase === 'intro' && inp && (inp.drift || inp.item)) { inp.item = false; this.skipIntro(); }
-    } else this.input.hum(0);
+    } else { this.input.hum(0); this.input.hum(0, 1); }
     void clamp; void this.cineT; void this.wasRace;
   }
 
@@ -466,11 +505,12 @@ export class App implements AppApi {
     s -= lead * (speed ?? T.line(s, race.cars[me].p.top).speed * 0.96); // still rolling when the picture is taken at s
     for (const z of T.features.zones) if (z.kind === 'gap' && T.delta(z.s0 - 4, s) > 0 && T.delta(s, z.s1 + 4) > 0) s = z.s0 - 45; // never dropped into a gap: take the ramp and fly there
     race.cars.forEach((c, i) => { const q = race.track.wrap(s + (i === me ? 0 : off[i % off.length])), v = speed ?? race.track.line(q, c.p.top).speed * 0.96, L = race.track.line(q, 90).x; race.place(i, q, v, i === me ? L : clamp(L + (i % 2 ? 3.4 : -3.4), -race.track.widthAt(q) / 2 + 2.5, race.track.widthAt(q) / 2 - 2.5)); });
-    this.stage!.rig.snap(); if (this.stage!.rig.mode === 'intro') this.stage!.rig.setMode(this.camMode); this.applyCamParam(); this.acc = 0; race.interpolate(1); this.advance(0.7);
+    this.stage!.rig.snap(); this.duo?.rig.snap(); if (this.stage!.rig.mode === 'intro') this.stage!.rig.setMode(this.camMode); this.applyCamParam(); this.acc = 0; race.interpolate(1); this.advance(0.7);
     for (let i = 0; i < 180 && T.delta(race.cars[me].s, want) > 1.5 && T.delta(race.cars[me].s, want) < 200; i++) this.advance(1 / 60);
   }
 }
 const idle: DriverInput = { throttle: 0, brake: 0, steer: 0, drift: false, item: false, lookBack: false, respawn: false };
+const idle2 = { ...idle };
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 /** First guess from the GPU name; `adapt` corrects it while playing. */

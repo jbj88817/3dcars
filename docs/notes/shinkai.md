@@ -1,7 +1,7 @@
 # Shinkai-9, driving notes
-Fast and lively: 74 s laps at Pro, 4.7 s per lap won by drifting. It has the most wall contact of the four, about 100 per race at Pro against 45-60 elsewhere: the road is 18.5-20 m wide where the others have 21-22 m.
+Fast and lively: 74 s laps at Pro, 4.7 s per lap won by drifting. It has the most wall contact of the four, about 100 per race at Pro against 40-60 elsewhere: the road is 18.5-20 m wide where the others have 21-22 m.
 
-1. **`under` → `underX` → `home` (s 5900-6200): the worst spot, 28 hits per race at Pro and 45 at Apex.** The flooded underpass bends right, straightens for 50 m and then turns 86° at R 58 on 19 m of road.
+1. **`under` → `underX` → `home` (s 5900-6200): the worst spot, 27 hits per race at Pro and 40 at Apex.** The flooded underpass bends right, straightens for 50 m and then turns 86° at R 58 on 19 m of road.
    The first bend throws cars on to the inside wall of the second. Widen `under`…`home` to 22 m, lengthen the last straight from 50 to 90 m, or open `home` to R 70.
 2. **`market` entry (s 500-600): 7 hits at Pro, 14 at Apex, inside right.** Eight cars arrive side by side in the first seconds at 350 km/h while the road narrows from 24 to 18.5 m and turns at once.
    Keep 21 m until `e1`, or let the narrowing end 60 m before the turn.

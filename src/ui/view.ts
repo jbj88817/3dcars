@@ -39,7 +39,7 @@ export const DIFF: Record<Difficulty, { name: string; text: string }> = {
   apex: { name: 'Apex', text: 'Everything faster. Rivals defend every line.' },
 };
 export const DIFFS: Difficulty[] = ['cadet', 'pro', 'apex'];
-export const MODE_NAME = { gp: 'Grand Prix', single: 'Single Race', trial: 'Time Trial', attract: 'Demo' } as const;
+export const MODE_NAME = { gp: 'Grand Prix', single: 'Single Race', trial: 'Time Trial', attract: 'Demo', versus: 'Versus' } as const;
 
 type Btn = Parameters<typeof glyph>[0];
 /** Prompt strip along the bottom edge. `data-act` prompts can be clicked too. */

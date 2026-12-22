@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /**
  * Is the player's car always fully on screen and where it should be? No browser needed.
- *   node tools/camera.mjs [--track <id>] [--cam chase|far] [--diff pro] [--verbose]
+ *   node tools/camera.mjs [--track <id>] [--cam chase|far] [--diff pro] [--aspect 0.89] [--verbose]
  * Races one lap with every car and prints, per kind of road, where the car sits (-1 bottom/left edge, 1 top/right edge) and how often it is cropped.
  * Exit code 1 if the car is cropped in more than 0.2% of the frames.
  */
 import { importTs } from './lib/ts.mjs';
-const val = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1]; }, only = val('track'), mode = val('cam', 'chase'), diffs = val('diff') ? [val('diff')] : ['cadet', 'pro', 'apex'];
+const val = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1]; }, only = val('track'), mode = val('cam', 'chase'), aspect = +val('aspect', 16 / 9), diffs = val('diff') ? [val('diff')] : ['cadet', 'pro', 'apex'];
 const { measure, SPECS } = await importTs('src/app/camcheck.ts');
 const defs = only ? [(await importTs(`src/tracks/${only}/layout.ts`)).def] : (await importTs('src/tracks/index.ts')).trackDefs;
 const q = (a, p) => a[Math.min(a.length - 1, Math.floor(a.length * p))], sort = (f, k) => f.map((x) => x[k]).sort((a, b) => a - b); let bad = 0;
 for (const def of defs) for (const d of diffs) {
-  const all = SPECS.flatMap((s) => measure(def, s, d, mode).map((f) => ({ ...f, car: s.id })));
+  const all = SPECS.flatMap((s) => measure(def, s, d, mode, 3, 1, aspect).map((f) => ({ ...f, car: s.id })));
   const cropped = all.filter((f) => f.lo < -1 || f.l < -1 || f.r > 1 || f.hi > 1), share = cropped.length / all.length; if (share > 0.002) bad++;
   console.log(`${def.id} ${d} ${mode}: ${all.length} frames, cropped ${(share * 100).toFixed(2)}%`);
   for (const tag of [...new Set(all.map((f) => f.tag))].sort()) {

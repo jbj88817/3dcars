@@ -8,8 +8,12 @@ export interface FreeCam { x: number; y: number; z: number; yaw: number; pitch: 
 
 const KEYS = {
   gas: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  drift: ['ShiftLeft', 'ShiftRight', 'Space'], item: ['KeyE', 'Enter'],
+  drift: ['ShiftLeft', 'ShiftRight', 'Space'], item: ['KeyE', 'Enter'], look: ['KeyQ'], respawn: ['KeyR'],
 };
+type KeyMap = typeof KEYS;
+/** Two people on one keyboard. */
+const KEYS_LEFT: KeyMap = { gas: ['KeyW'], brake: ['KeyS'], left: ['KeyA'], right: ['KeyD'], drift: ['ShiftLeft', 'Space'], item: ['KeyE'], look: ['KeyQ'], respawn: ['KeyR'] };
+const KEYS_RIGHT: KeyMap = { gas: ['ArrowUp'], brake: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], drift: ['ShiftRight', 'Slash', 'Numpad0'], item: ['Enter', 'Period', 'NumpadEnter'], look: ['Comma'], respawn: ['Backspace'] };
 const NAV: Record<string, NavAction> = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Enter: 'ok', Space: 'ok', Escape: 'back', Backspace: 'back', Tab: 'alt', KeyF: 'alt',
 };
@@ -27,11 +31,11 @@ export class Input {
   device: 'keyboard' | 'gamepad' | 'touch' = 'keyboard';
   readonly free: FreeCam = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, zoom: 0, fast: false };
   private down = new Set<string>();
-  private itemEdge = false; private respawnEdge = false;
-  private steerKey = 0; private padIndex = -1; private padPrev: boolean[] = [];
+  /** Two people: one pad = keyboard and pad, two pads = one each, none = WASD and arrows. */
+  split = false;
+  private hands = [new Hand(), new Hand()] as const; private fresh = new Set<string>(); private padIndex = -1;
   private navHold: { a: NavAction; t: number } | null = null;
   private touchItem = false; private dragX = 0; private dragY = 0; private wheel = 0;
-  private rumbleUntil = 0; private rumbleS = 0; private rumbleW = 0; private continuous = 0; private lastRumble = 0;
 
   constructor(target: Window = window) {
     target.addEventListener('keydown', (e) => this.key(e, true));
@@ -41,11 +45,11 @@ export class Input {
     target.addEventListener('pointermove', (e) => { if (this.mode === 'photo' && e.buttons & 1 && (e.target as HTMLElement)?.tagName === 'CANVAS') { this.dragX += e.movementX; this.dragY += e.movementY; } });
     target.addEventListener('wheel', (e) => { if (this.mode === 'photo') this.wheel += e.deltaY; }, { passive: true });
     target.addEventListener('gamepadconnected', (e) => { this.padIndex = (e as GamepadEvent).gamepad.index; });
-    target.addEventListener('gamepaddisconnected', (e) => { if ((e as GamepadEvent).gamepad.index === this.padIndex) { this.padIndex = -1; if (this.mode === 'race' && this.device === 'gamepad') this.onPause(); } });
+    target.addEventListener('gamepaddisconnected', (e) => { if ((e as GamepadEvent).gamepad.index === this.padIndex) { this.padIndex = -1; if (this.mode === 'race' && this.device === 'gamepad' && !this.split) this.onPause(); } if (this.split && this.mode === 'race') this.onPause(); });
   }
 
   /** Let go of everything (blur, pause). */
-  release() { this.down.clear(); this.steerKey = 0; this.navHold = null; this.itemEdge = false; this.respawnEdge = false; }
+  release() { this.down.clear(); this.fresh.clear(); this.navHold = null; for (const h of this.hands) { h.steer = 0; h.item = h.respawn = false; } }
 
   private key(e: KeyboardEvent, on: boolean) {
     const t = e.target as HTMLElement | null;
@@ -57,9 +61,8 @@ export class Input {
     const first = !this.down.has(e.code); this.down.add(e.code);
     if (this.mode === 'race') {
       if (!first || e.repeat) return;
-      if (KEYS.item.includes(e.code)) this.itemEdge = true;
-      else if (e.code === 'KeyR') this.respawnEdge = true;
-      else if (e.code === 'KeyC') this.onCamera();
+      this.fresh.add(e.code);
+      if (e.code === 'KeyC') this.onCamera();
       else if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
     } else if (this.mode === 'menu') { const a = NAV[e.code]; if (a && (first || !['ok', 'back', 'alt'].includes(a))) this.onNav(a); }
     else if (this.mode === 'photo' && first) {
@@ -76,35 +79,54 @@ export class Input {
     return p;
   }
 
+  private keys(h: Hand, map: KeyMap, dt: number, out: DriverInput) {
+    // keyboard steering ramps like a thumb on a stick: quick in, quicker back through the centre
+    const want = (this.held(map.right) ? 1 : 0) - (this.held(map.left) ? 1 : 0);
+    // bites at once, then eases towards full lock: taps give small corrections, holding gives the full turn
+    if (want && h.steer * want < 0.32) h.steer = want * 0.32;
+    const k = h.steer, near = Math.abs(k) < 0.72; h.steer += (want - k) * (1 - Math.exp(-(want === 0 ? 15 : near ? 13 : 7.5) * dt)); if (Math.abs(want - h.steer) < 0.01) h.steer = want;
+    out.steer = h.steer; out.throttle = this.held(map.gas) ? 1 : 0; out.brake = this.held(map.brake) ? 1 : 0; out.drift = this.held(map.drift); out.lookBack = this.held(map.look);
+    for (const c of map.item) if (this.fresh.has(c)) h.item = true; for (const c of map.respawn) if (this.fresh.has(c)) h.respawn = true;
+  }
+  /** Adds a gamepad to what the keyboard said. */
+  private stick(h: Hand, p: Gamepad, out: DriverInput) {
+    const b = (i: number) => !!p.buttons[i]?.pressed, v = (i: number) => p.buttons[i]?.value ?? 0, edge = (i: number) => b(i) && !h.prev[i];
+    const s = dz(p.axes[0] ?? 0) + (b(15) ? 1 : 0) - (b(14) ? 1 : 0); if (Math.abs(s) > Math.abs(out.steer)) out.steer = clamp(s, -1, 1);
+    out.throttle = Math.max(out.throttle, clamp01((v(7) - 0.04) / 0.9)); out.brake = Math.max(out.brake, clamp01((v(6) - 0.04) / 0.9)); out.drift ||= b(5) || b(0); out.lookBack ||= b(1);
+    if (edge(2) || edge(4)) h.item = true; if (edge(3)) this.onCamera(); if (edge(9)) this.onPause(); if (edge(8)) h.respawn = true;
+  }
+  private done(h: Hand, out: DriverInput) {
+    if (this.settings?.autoThrottle && out.brake < 0.1) out.throttle = 1;
+    if (h.item) out.item = true; if (h.respawn) out.respawn = true; h.item = h.respawn = false;
+  }
+  private remember(h: Hand, p: Gamepad) { if (h.prev.length !== p.buttons.length) h.prev = p.buttons.map((q) => q.pressed); else for (let i = 0; i < p.buttons.length; i++) h.prev[i] = p.buttons[i].pressed; }
+
+  /** Two players, once per frame while racing. */
+  pollTwo(dt: number, one: DriverInput, two: DriverInput) {
+    let p: Gamepad | null = null, q: Gamepad | null = null; for (const g of navigator.getGamepads?.() ?? []) if (g?.connected) { if (!p) p = g; else if (!q) q = g; }
+    if (p && !q) { q = p; p = null; } // a single pad belongs to player two, player one has the keyboard
+    const [a, b] = this.hands; this.keys(a, q ? KEYS : KEYS_LEFT, dt, one);
+    if (q) { two.steer = two.throttle = two.brake = 0; two.drift = two.lookBack = false; this.stick(b, q, two); this.remember(b, q); } else this.keys(b, KEYS_RIGHT, dt, two);
+    if (p) { this.stick(a, p, one); this.remember(a, p); }
+    this.done(a, one); this.done(b, two); this.fresh.clear();
+    const on = !!this.settings?.rumble; a.rumble.drive(p, on); b.rumble.drive(q, on);
+  }
+
   /** Poll once per frame. Fills `out` in race mode; sends nav events in menus. */
   poll(dt: number, out: DriverInput) {
-    const p = this.pad(), b = (i: number) => !!p?.buttons[i]?.pressed, v = (i: number) => p?.buttons[i]?.value ?? 0;
-    const edge = (i: number) => b(i) && !this.padPrev[i];
-    const dz = (x: number, d = 0.12) => { const a = Math.abs(x); return a < d ? 0 : Math.sign(x) * Math.pow((a - d) / (1 - d), 1.35); };
+    const h = this.hands[0], p = this.pad(), b = (i: number) => !!p?.buttons[i]?.pressed, v = (i: number) => p?.buttons[i]?.value ?? 0;
+    const edge = (i: number) => b(i) && !h.prev[i];
     if (p && (p.buttons.some((q) => q.pressed) || Math.abs(p.axes[0] ?? 0) > 0.3 || Math.abs(p.axes[1] ?? 0) > 0.3)) { if (this.device !== 'gamepad') this.device = 'gamepad'; if (p.buttons.some((q) => q.pressed)) this.onGesture(); }
     if (touchInput.active && (touchInput.steer || touchInput.drift || touchInput.item)) this.device = 'touch';
 
     if (this.mode === 'race') {
-      // keyboard steering ramps like a thumb on a stick: quick in, quicker back through the centre
-      const want = (this.held(KEYS.right) ? 1 : 0) - (this.held(KEYS.left) ? 1 : 0);
-      // bites at once, then eases towards full lock: taps give small corrections, holding gives the full turn
-      if (want && this.steerKey * want < 0.32) this.steerKey = want * 0.32;
-      const k = this.steerKey, near = Math.abs(k) < 0.72; this.steerKey += (want - k) * (1 - Math.exp(-(want === 0 ? 15 : near ? 13 : 7.5) * dt)); if (Math.abs(want - this.steerKey) < 0.01) this.steerKey = want;
-      let steer = this.steerKey, gas = this.held(KEYS.gas) ? 1 : 0, brake = this.held(KEYS.brake) ? 1 : 0, drift = this.held(KEYS.drift), look = this.down.has('KeyQ');
-      if (p) {
-        const s = dz(p.axes[0] ?? 0) + (b(15) ? 1 : 0) - (b(14) ? 1 : 0); if (Math.abs(s) > Math.abs(steer)) steer = clamp(s, -1, 1);
-        gas = Math.max(gas, clamp01((v(7) - 0.04) / 0.9)); brake = Math.max(brake, clamp01((v(6) - 0.04) / 0.9)); drift ||= b(5) || b(0); look ||= b(1);
-        if (edge(2) || edge(4)) this.itemEdge = true; if (edge(3)) this.onCamera(); if (edge(9)) this.onPause(); if (edge(8)) this.respawnEdge = true;
-      }
+      this.keys(h, KEYS, dt, out); if (p) this.stick(h, p, out);
       if (touchInput.active) {
-        if (Math.abs(touchInput.steer) > Math.abs(steer)) steer = touchInput.steer;
-        gas = Math.max(gas, touchInput.throttle); brake = Math.max(brake, touchInput.brake); drift ||= touchInput.drift;
-        if (touchInput.item && !this.touchItem) this.itemEdge = true; this.touchItem = touchInput.item;
+        if (Math.abs(touchInput.steer) > Math.abs(out.steer)) out.steer = touchInput.steer;
+        out.throttle = Math.max(out.throttle, touchInput.throttle); out.brake = Math.max(out.brake, touchInput.brake); out.drift ||= touchInput.drift;
+        if (touchInput.item && !this.touchItem) h.item = true; this.touchItem = touchInput.item;
       }
-      if (this.settings?.autoThrottle && brake < 0.1) gas = 1;
-      out.steer = steer; out.throttle = gas; out.brake = brake; out.drift = drift; out.lookBack = look;
-      if (this.itemEdge) out.item = true; if (this.respawnEdge) out.respawn = true;
-      this.itemEdge = this.respawnEdge = false;
+      this.done(h, out);
     } else {
       out.steer = 0; out.throttle = 0; out.brake = 0; out.drift = false; out.lookBack = false;
       if (p) {
@@ -124,26 +146,37 @@ export class Input {
         this.dragX = this.dragY = this.wheel = 0;
       }
     }
-    if (p) { if (this.padPrev.length !== p.buttons.length) this.padPrev = p.buttons.map((q) => q.pressed); else for (let i = 0; i < p.buttons.length; i++) this.padPrev[i] = p.buttons[i].pressed; }
-    this.driveRumble(p);
+    if (p) this.remember(h, p); this.fresh.clear();
+    h.rumble.drive(p, !!this.settings?.rumble && this.device === 'gamepad');
   }
 
-  /** One-off kick. */
-  rumble(strong: number, weak: number, ms: number) {
-    const now = performance.now(), live = now < this.rumbleUntil;
-    this.rumbleS = Math.max(live ? this.rumbleS : 0, strong); this.rumbleW = Math.max(live ? this.rumbleW : 0, weak); this.rumbleUntil = Math.max(live ? this.rumbleUntil : 0, now + ms); this.lastRumble = 0;
-  }
+  /** One-off kick for player `seat`. */
+  rumble(strong: number, weak: number, ms: number, seat = 0) { this.hands[seat].rumble.kick(strong, weak, ms); }
   /** A short figure: [strong, weak, ms, pause after] steps. A new figure replaces a running one. */
-  pattern(steps: readonly (readonly [number, number, number, number])[]) { this.steps = steps; this.stepAt = performance.now(); this.stepI = 0; }
-  private steps: readonly (readonly [number, number, number, number])[] | null = null; private stepAt = 0; private stepI = 0;
+  pattern(steps: Figure, seat = 0) { this.hands[seat].rumble.play(steps); }
   /** Background texture (drift, scrape, boost), 0..1, set every frame. */
-  hum(v: number) { this.continuous = v; }
-  private driveRumble(p: Gamepad | null) {
+  hum(v: number, seat = 0) { this.hands[seat].rumble.texture = v; }
+}
+
+export type Figure = readonly (readonly [number, number, number, number])[];
+/** Vibration of one controller. */
+class Rumble {
+  texture = 0;
+  private until = 0; private s = 0; private w = 0; private last = 0; private steps: Figure | null = null; private stepAt = 0; private stepI = 0;
+  kick(strong: number, weak: number, ms: number) {
+    const now = performance.now(), live = now < this.until;
+    this.s = Math.max(live ? this.s : 0, strong); this.w = Math.max(live ? this.w : 0, weak); this.until = Math.max(live ? this.until : 0, now + ms); this.last = 0;
+  }
+  play(steps: Figure) { this.steps = steps; this.stepAt = performance.now(); this.stepI = 0; }
+  drive(p: Gamepad | null, allowed: boolean) {
     const now = performance.now();
-    if (this.steps && now >= this.stepAt) { const q = this.steps[this.stepI++]; if (q) { this.rumble(q[0], q[1], q[2]); this.stepAt = now + q[2] + q[3]; } else this.steps = null; }
-    if (!p?.vibrationActuator || !this.settings?.rumble || this.device !== 'gamepad' || now - this.lastRumble < 60) return;
-    const on = now < this.rumbleUntil, s = on ? this.rumbleS : 0, w = Math.max(on ? this.rumbleW : 0, this.continuous);
+    if (this.steps && now >= this.stepAt) { const q = this.steps[this.stepI++]; if (q) { this.kick(q[0], q[1], q[2]); this.stepAt = now + q[2] + q[3]; } else this.steps = null; }
+    if (!allowed || !p?.vibrationActuator || now - this.last < 60) return;
+    const on = now < this.until, s = on ? this.s : 0, w = Math.max(on ? this.w : 0, this.texture);
     if (s < 0.01 && w < 0.01) return;
-    this.lastRumble = now; p.vibrationActuator.playEffect('dual-rumble', { duration: 90, strongMagnitude: clamp01(s), weakMagnitude: clamp01(w) }).catch(() => {});
+    this.last = now; p.vibrationActuator.playEffect('dual-rumble', { duration: 90, strongMagnitude: clamp01(s), weakMagnitude: clamp01(w) }).catch(() => {});
   }
 }
+/** What one player holds: steering memory, last button state, vibration. */
+class Hand { steer = 0; prev: boolean[] = []; item = false; respawn = false; readonly rumble = new Rumble(); }
+const dz = (x: number, d = 0.12) => { const a = Math.abs(x); return a < d ? 0 : Math.sign(x) * Math.pow((a - d) / (1 - d), 1.35); };

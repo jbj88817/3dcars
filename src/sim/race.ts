@@ -87,7 +87,7 @@ export function createRace(o: RaceOptions): Race {
     const slot = solo ? 0 : slots[i], d = 9 + slot * 7.5, side = slot % 2 ? 1 : -1;
     c.s = track.wrap(track.startS - d); c.x = solo ? 0 : side * Math.min(3.4, track.widthAt(c.s) * 0.18); c.progress = -d; c.safeS = c.s; c.safeX = c.x; c.rank = slot + 1;
     snap(c); interpolateCar(track, c, 1);
-    if (!solo && o.mode !== 'attract' && i !== playerIndex) c.band = SKILL[o.difficulty].top;
+    if (!solo && o.mode !== 'attract' && !c.info.isPlayer) c.band = SKILL[o.difficulty].top;
     if (solo && c.info.isPlayer) { c.item = 'surge3'; c.itemCount = 3; }
   });
   order.sort((a, b) => cars[b].progress - cars[a].progress);
@@ -163,6 +163,8 @@ export function createRace(o: RaceOptions): Race {
     inp.steer = clamp(inp.steer + (track.isTube(c.s) ? 0 : add), -1, 1);
   }
 
+  /** Where the people are: one car, or the middle between two. */
+  function people() { let a = 0, m = 0; for (let i = 0; i < n; i++) if (cars[i].info.isPlayer) { a += cars[i].progress; m++; } return m ? a / m : cars[playerIndex].progress; }
   /**
    * Race director: keeps company around the person playing. The best rival behind should be within `near` metres, the next one `step` further back, and so on;
    * the leader should not be more than `lead` ahead. Outside that, drivers commit more in corners (`push`) and find a little engine, or ease off.
@@ -170,10 +172,11 @@ export function createRace(o: RaceOptions): Race {
    */
   function direct() {
     if (o.mode === 'attract' || solo) return;
-    const pl = cars[playerIndex], q = DIRECTOR[o.difficulty], base = SKILL[o.difficulty].top, tight = lerp(1, 0.6, clamp01(pl.progress / (laps * L) * 3 - 2)); let k = 0;
+    const q = DIRECTOR[o.difficulty], base = SKILL[o.difficulty].top, at = people(); let k = 0;
+    const tight = lerp(1, 0.6, clamp01(at / (laps * L) * 3 - 2));
     for (let p = 0; p < n; p++) {
-      const i = order[p]; if (i === playerIndex) continue;
-      const c = cars[i], d = drivers[i], g = c.progress - pl.progress, lo = -(q.near + q.step * k) * tight, hi = Math.max(20, q.lead * tight - q.step * k); k++;
+      const i = order[p]; if (cars[i].info.isPlayer) continue;
+      const c = cars[i], d = drivers[i], g = c.progress - at, lo = -(q.near + q.step * k) * tight, hi = Math.max(20, q.lead * tight - q.step * k); k++;
       const want = g < lo ? clamp01((lo - g) / q.reach) : g > hi ? -clamp01((g - hi) / q.reach) : 0;
       d.push += ((want > 0 ? want * q.push : want * q.ease) - d.push) * 0.006;
       c.band += (base + (want > 0 ? want * q.motor : want * q.motor * 0.8) - c.band) * 0.006;
