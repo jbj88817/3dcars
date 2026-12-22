@@ -87,7 +87,7 @@ void main() {
 export function setMaterial(u: SetUniforms, name = 'stage-set', extra: THREE.ShaderMaterialParameters = {}): THREE.ShaderMaterial { return new THREE.ShaderMaterial({ name, uniforms: u, vertexShader: VERT, fragmentShader: FRAG, ...extra }); }
 
 /** Polished floor. Reflections come from a mirrored render (mirror.ts): sharp where things touch the floor, softer the further away they are. */
-export function floorMaterial(u: SetUniforms, m: { tMirror: THREE.IUniform; tMirrorZ: THREE.IUniform; uMirrorVP: THREE.IUniform; uMirrorPZ: THREE.IUniform; uMirrorCam: THREE.IUniform }, detail: string, own: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
+export function floorMaterial(u: SetUniforms, m: { tMirror: THREE.IUniform; tMirrorZ: THREE.IUniform; uMirrorVP: THREE.IUniform; uMirrorPZ: THREE.IUniform; uMirrorCam: THREE.IUniform }, /** GLSL: void floorDetail(...) and float farFade(vec3 p, float metres) */ detail: string, own: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     name: 'stage-floor', uniforms: { ...u, ...m, ...own }, vertexShader: VERT,
     fragmentShader: SET_PARS + /* glsl */`
@@ -100,11 +100,13 @@ float mirrorDist(vec2 uv) {
     return d >= 1.0 ? 900.0 : uMirrorPZ.y / (d * 2.0 - 1.0 + uMirrorPZ.x);
   #endif
 }
+float gFar = 0.0; // how far behind the floor the reflected thing is, metres
 vec3 mirror(vec3 p, vec2 bend, float spread) {
   vec4 h = uMirrorVP * vec4(p, 1.0); vec2 uv = h.xy / h.w * 0.5 + 0.5 + bend; float z0 = h.w, size = float(textureSize(tMirror, 0).y), asp = size / float(textureSize(tMirror, 0).x);
   float n = agDither(gl_FragCoord.xy) * 6.2832; vec3 s = vec3(0.0); float w = 0.0;
   // how far behind the floor the reflected thing is: a few probes, nearest wins softly
-  vec2 j = vec2(cos(n) * asp, sin(n) * 2.0) * 0.0015; float dz = min(max(min(mirrorDist(uv), mirrorDist(uv + j)) - z0, 0.0), 40.0);
+  float q0 = 0.0; for (int i = 0; i < 7; i++) { float a = n * 0.5 + float(i) * 2.399963, e = i == 0 ? 0.0 : 0.004 + 0.0035 * float(i); q0 += 1.0 / (clamp(mirrorDist(uv + vec2(cos(a) * asp, sin(a)) * e) - z0, 0.0, 40.0) + 0.35); }
+  float dz = 7.0 / q0 - 0.35; gFar = dz;
   float r = spread * dz / (dz + z0); r = max(r, 0.7 / size); float lod = clamp(log2(r * size * 0.55), 0.0, 5.0);
   for (int i = 0; i < 10; i++) {
     float a = n + float(i) * 2.399963, q = sqrt((float(i) + 0.5) / 10.0) * r; vec2 t = uv + vec2(cos(a) * asp * 0.6, sin(a) * 1.7) * q;
@@ -120,7 +122,7 @@ void main() {
   float f = pow(1.0 - clamp(V.y, 0.0, 1.0), 5.0), k = (0.05 + 0.85 * f) * shine;
   vec3 c = alb * irr + emi;
   if (agCam.w > 0.5) c += agEnvRadiance(reflect(-V, N), 0.4) * k * 0.6;
-  else c += mirror(vP, bend, spread) * k;
+  else { vec3 m = mirror(vP, bend, spread); c += m * k * farFade(vP, gFar); }
   gl_FragColor = vec4(c, 0.0);
 }
 `,

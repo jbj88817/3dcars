@@ -42,8 +42,8 @@ void main() {
   vec3 p = position, q = position + normal * 0.01; if (aPart.x > 0.5) { float s = aPart.x < 1.5 ? -1.0 : 1.0; p = armPose(p, s, aJ); q = armPose(q, s, aJ); }
   vec3 w = place(p + bob(aJ)), w2 = place(q + bob(aJ)); vP = w; vN = normalize(w2 - w);
   float s = aJ.x, h = fract(s * 91.7); vec3 cloth = mix(vec3(0.030, 0.034, 0.045), vec3(0.16, 0.15, 0.15), step(0.72, fract(s * 13.1)) * fract(s * 5.0)); cloth = h < 0.16 ? uTeam[0] * 0.24 : h < 0.21 ? uTeam[1] * 0.20 : h < 0.26 ? uTeam[2] * 0.20 : cloth;
-  vec3 skin = mix(vec3(0.42, 0.24, 0.15), vec3(0.10, 0.052, 0.032), fract(s * 23.0)); vec3 hair = vec3(0.018, 0.013, 0.010);
-  vC = aPart.y > 0.9 ? (position.z < 0.0 || position.y > 1.70 ? hair : skin) : aPart.y > 0.4 ? vec3(0.022, 0.024, 0.032) : aPart.y > 0.1 && position.y < 0.93 ? skin : cloth;
+  vec3 skin = mix(vec3(0.30, 0.155, 0.095), vec3(0.050, 0.024, 0.014), pow(fract(s * 23.0), 0.7)); float hs = fract(s * 47.0); vec3 hair = hs < 0.55 ? vec3(0.014, 0.010, 0.008) : hs < 0.72 ? vec3(0.09, 0.045, 0.018) : hs < 0.86 ? cloth * 1.6 + 0.02 : vec3(0.22, 0.21, 0.20); // some wear caps
+  vC = aPart.y > 0.9 ? (position.z < 0.035 || position.y > 1.655 ? hair : skin) : aPart.y > 0.4 ? vec3(0.022, 0.024, 0.032) : aPart.y > 0.1 && position.y < 0.93 ? skin : cloth;
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
 }`,
     fragmentShader: `#include <ag_common>

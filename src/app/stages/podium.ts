@@ -26,6 +26,7 @@ const DRUMS = [[0, 0, 2.75, 0.92, 2.58], [-4.6, -4.0, 2.62, 0.62, 2.50], [4.6, -
 const STAND = { r: 12.6, rows: 7, dr: 0.92, dy: 0.46 }, LAND = 2.7, MOVE = 6.6;
 
 const FLOOR = /* glsl */`
+float farFade(vec3 p, float d) { return 1.0; }
 uniform vec3 uRing; uniform vec3 uTeam[3]; uniform float uPulse;
 void floorDetail(vec3 p, inout vec3 alb, inout vec3 emi, inout float spread, inout float shine, inout vec2 bend) {
   float r = length(p.xz), fr = fwidth(r), a = atan(p.x, p.z), w = (fwidth(p.x) + fwidth(p.z)) / max(r, 0.5) / 6.2831853; float n = agFbm(p.xz * 0.8);
@@ -49,7 +50,7 @@ export class PodiumSet implements StageSet {
   loaded = false; private loading: Promise<void> | null = null; private real: boolean; private t = 0; private cars3: ShowCar[] = [];
   private u: SetUniforms; private scale = [1, 1, 1, 1]; private mirror: FloorMirror | null = null; private flat: THREE.Object3D[] = []; private glow = new THREE.Vector4(-0.10, 1.3, -1, 1.15);
   private team = { value: [new THREE.Vector3(1, 0.4, 0.2), new THREE.Vector3(0.4, 0.6, 1), new THREE.Vector3(0.7, 0.7, 0.7)] }; private lampC = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
-  private own = { uRing: { value: new THREE.Vector3() }, uTeam: this.team, uPulse: { value: 9 } }; private uCheer = { value: 0 }; private uKey = { value: new THREE.Vector3() }; private uRim = { value: new THREE.Vector3() }; private uBurst = { value: 99 }; private uAmount = { value: 0.6 }; private uBeam = { value: new THREE.Vector3() };
+  private own = { uRing: { value: new THREE.Vector3() }, uTeam: this.team, uPulse: { value: 9 } }; private uCheer = { value: 0 }; private uKey = { value: new THREE.Vector3() }; private uKeyFar = { value: new THREE.Vector3() }; private uRim = { value: new THREE.Vector3() }; private uBurst = { value: 99 }; private uAmount = { value: 0.6 }; private uBeam = { value: new THREE.Vector3() };
   private faces: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; tall: boolean }[] = [];
 
   constructor(private engine: RenderEngine, private cars: CarLibrary, private quality: Quality) {
@@ -68,7 +69,7 @@ export class PodiumSet implements StageSet {
     const back: Place[] = [], pit: Place[] = []; const face = (x: number, z: number) => Math.atan2(-x, -1.5 - z);
     for (const s of [-1, 1]) for (let i = 0; i < STAND.rows; i++) { const r = STAND.r + i * STAND.dr + 0.26, step = (low ? 0.95 : 0.56) / r; for (let a = 0.50 + rng() * 0.02; a < 1.72; a += step * (0.85 + 0.3 * rng())) { if (rng() < 0.07) continue; const x = Math.sin(a) * r * s, z = -Math.cos(a) * r; back.push({ x, y: 0.30 + i * STAND.dy, z, yaw: face(x, z) }); } }
     for (let j = 0; j < 6; j++) { const r = 13.0 + j * 0.78; for (let a = -0.74 + rng() * 0.04; a < 0.74; a += (0.60 * (0.8 + 0.4 * rng())) / r) { const x = Math.sin(a) * (r + 0.24 * rng()), z = Math.cos(a) * (r + 0.24 * rng()); if (rng() < 0.08) continue; pit.push({ x, y: 0, z, yaw: face(x, z) }); } }
-    const cu = { uCheer: this.uCheer, uKey: this.uKey, uRim: this.uRim, uTeam: this.team }; g.add(crowd(back, cu), crowd(pit, cu, !low, 8));
+    const cu = { uCheer: this.uCheer, uKey: this.uKey, uRim: this.uRim, uTeam: this.team }; g.add(crowd(back, { ...cu, uKey: this.uKeyFar }), crowd(pit, cu, !low, 8));
     g.add(confetti(low ? 420 : 1100, { uTeam: this.team, uBurst: this.uBurst, uAmount: this.uAmount }));
     g.add(searchlights([{ p: [-13, 4, -19], tilt: -0.30, swing: 0.30, speed: 0.21, phase: 0 }, { p: [-8.5, 3, -20], tilt: 0.16, swing: 0.26, speed: 0.25, phase: 2.1 }, { p: [8.5, 3, -20], tilt: -0.16, swing: 0.26, speed: 0.23, phase: 4.0 }, { p: [13, 4, -19], tilt: 0.30, swing: 0.30, speed: 0.19, phase: 5.5 }, { p: [-40, -20, -120], tilt: 0.35, swing: 0.30, speed: 0.13, phase: 1.0 }, { p: [60, -20, -150], tilt: -0.30, swing: 0.34, speed: 0.12, phase: 3.0 }], this.engine.shared, this.uBeam));
     this.boards(); this.mirror = new FloorMirror(this.engine);
@@ -84,7 +85,7 @@ export class PodiumSet implements StageSet {
   private boards() {
     const add = (geo: THREE.BufferGeometry, w: number, h: number, dots: [number, number], tall: boolean) => { const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h; const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
       const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ name: 'stage-led', uniforms: { tMap: { value: tex }, uK: { value: new THREE.Vector4(1, dots[0], dots[1], 0) } }, vertexShader: 'varying vec2 vUv; varying vec3 vP; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }', fragmentShader: LED })); this.faces.push({ mesh, canvas, tex, tall }); this.group.add(mesh); return mesh; };
-    for (const [x, z, r, h] of DRUMS) { const y0 = 0.165, y1 = h - 0.135, A = 1.02, g = new THREE.CylinderGeometry(r + 0.078, r + 0.078, y1 - y0, 64, 1, true, -A, A * 2); const W = 2 * A * (r + 0.078), H = y1 - y0, px = Math.round((2048 * H) / W); const m = add(g, 2048, px, [Math.round(W / 0.022), Math.round(H / 0.022)], false); m.position.set(x, (y0 + y1) / 2, z); m.rotation.y = x > 0 ? -0.34 : x < 0 ? 0 : 0.16; /* clear of the cup and of the champion's name on the interface */ }
+    for (const [x, z, r, h] of DRUMS) { const y0 = 0.165, y1 = h - 0.135, A = 1.02, g = new THREE.CylinderGeometry(r + 0.078, r + 0.078, y1 - y0, 64, 1, true, -A, A * 2); const W = 2 * A * (r + 0.078), H = y1 - y0, px = Math.round((2048 * H) / W); const m = add(g, 2048, px, [Math.round(W / (x ? 0.0105 : 0.0135)), Math.round(H / (x ? 0.0105 : 0.0135))], false); m.position.set(x, (y0 + y1) / 2, z); m.rotation.y = x > 0 ? -0.34 : x < 0 ? 0 : 0.16; /* clear of the cup and of the champion's name on the interface */ }
     for (const x of [-6.9, 6.9]) add(new THREE.PlaneGeometry(1.78, 5.7), 512, 1640, [81, 259], true).position.set(x, 3.08, -9.31);
   }
   private top: PodiumEntry[] = [];
@@ -133,7 +134,7 @@ export class PodiumSet implements StageSet {
     const w = this.lampC[0]; u.uLight.value[3].set(w.r, w.g, w.b).multiplyScalar(S[3] * (0.34 + 0.5 * pop) * on);
     col('#ffa766', (2.6 + 1.6 * pop) * on, u.uEmi.value[1]); col('#ffa766', (1.5 + 0.8 * pop) * on, u.uEmi.value[2]); col('#fff2e2', 5.0 * on, u.uEmi.value[3]); col('#9fc4ff', 0.55, u.uEmi.value[4]); col('#cfe2ff', 0.75 * on, u.uEmi.value[8]); col('#dcebff', 1.25 * on, u.uEmi.value[9]);
     for (let i = 0; i < 3; i++) { const c = this.lampC[i]; u.uEmi.value[5 + i].set(c.r, c.g, c.b).multiplyScalar((1.6 + (i ? 0 : 2 * pop)) * on).addScalar(0.10 * on); } u.uSweep.value.set(0.5, 10, 1, 0); u.uCube.value = 5;
-    this.own.uRing.value.set(1, 0.62, 0.34).multiplyScalar(on); this.uRim.value.set(1, 0.66, 0.42).multiplyScalar(on); this.uKey.value.set(1.0, 0.86, 0.70).multiplyScalar(0.55 * on + 0.35 * pop); this.uBeam.value.set(0.62, 0.80, 1.0).multiplyScalar(on * 0.55);
+    this.own.uRing.value.set(1, 0.62, 0.34).multiplyScalar(on); this.uRim.value.set(1, 0.60, 0.36).multiplyScalar(on * 0.6); this.uKey.value.set(1.0, 0.86, 0.70).multiplyScalar(0.55 * on + 0.35 * pop); this.uKeyFar.value.copy(this.uKey.value).multiplyScalar(0.62); this.uBeam.value.set(0.62, 0.80, 1.0).multiplyScalar(on * 0.55);
     this.faces.forEach((f, i) => { const k = f.mesh.material.uniforms.uK.value as THREE.Vector4; k.x = f.tall ? 0.70 : 1.0; k.w = clamp01((t - (i === 0 ? LAND + 0.1 : i < 3 ? 0.5 + i * 0.35 : 0.6 + i * 0.2)) / 0.7); });
   }
   /** One move: behind the crowd, up over the heads, down to the winner; then it breathes. */

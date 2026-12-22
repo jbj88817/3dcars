@@ -96,8 +96,8 @@ export function traffic(count: number, lanes: { from: [number, number, number]; 
     vertexShader: /* glsl */`
 #include <ag_common>
 attribute vec4 aA; attribute vec4 aB; attribute vec4 aC; varying vec2 vQ; varying vec4 vC;
-void main() { vec3 d = aB.xyz - aA.xyz; float L = length(d), t = fract(aA.w + agTime.x * aB.w / L); vec3 p = aA.xyz + d * t; vec4 v = viewMatrix * vec4(p, 1.0); float px = -v.z * 0.0011; v.xy += position.xy * max(px * 1.6, 0.9); vQ = position.xy; vC = aC; vC.a *= smoothstep(0.0, 0.06, t) * smoothstep(1.0, 0.94, t); gl_Position = projectionMatrix * v; }`,
-    fragmentShader: 'varying vec2 vQ; varying vec4 vC; void main() { float r = dot(vQ, vQ); if (r > 1.0) discard; float k = exp(-r * 5.0) * vC.a; gl_FragColor = vec4(vC.rgb * k * 3.2, k * 0.25); }' });
+void main() { vec3 d = aB.xyz - aA.xyz; float L = length(d), t = fract(aA.w + agTime.x * aB.w / L); vec3 p = aA.xyz + d * t; vec4 v = viewMatrix * vec4(p, 1.0); float px = -v.z * 0.0011; v.xy += position.xy * max(px * 2.2, 0.7); vQ = position.xy; vC = aC; vC.a *= smoothstep(0.0, 0.06, t) * smoothstep(1.0, 0.94, t); gl_Position = projectionMatrix * v; }`,
+    fragmentShader: 'varying vec2 vQ; varying vec4 vC; void main() { float r = dot(vQ, vQ); if (r > 1.0) discard; float k = (exp(-r * 14.0) + 0.10 * exp(-r * 3.5) * (1.0 - r)) * vC.a; gl_FragColor = vec4(vC.rgb * k * 2.6, k * 0.2); }' });
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.name = 'stage-traffic'; mesh.layers.set(1); return mesh;
 }
 

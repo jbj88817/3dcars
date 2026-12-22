@@ -21,11 +21,13 @@ export const ATELIER: Look = {
 };
 
 const FLOOR = /* glsl */`
+// in front of the car the lamps of the ceiling fade out of the floor: the car's own reflection stays, the interface gets a calm ground
+float farFade(vec3 p, float d) { return mix(1.0, 0.30, smoothstep(1.5, 5.0, d) * smoothstep(1.0, 3.2, p.z)); }
 uniform vec3 uRing; uniform vec4 uTable; // table angle, landing pulse radius, pulse strength, -
 void floorDetail(vec3 p, inout vec3 alb, inout vec3 emi, inout float spread, inout float shine, inout vec2 bend) {
   float r = length(p.xz), fr = fwidth(r); vec2 q = p.xz / vec2(3.05, 4.0) + vec2(0.0, 0.32), fq = fwidth(q);
   float n = agFbm(p.xz * 0.9), n2 = agNoise(p.xz * 7.0);
-  shine *= mix(1.0, 0.13, smoothstep(2.6, 5.4, p.z)); alb *= 0.75 + 0.5 * n; spread = mix(0.035, 0.075, smoothstep(0.35, 0.75, n)) + 0.01 * n2; bend = (vec2(agNoise(p.xz * 1.3 + 7.0), agNoise(p.xz * 1.3 + 31.0)) - 0.5) * 0.0005;
+  shine *= mix(1.0, 0.22, smoothstep(3.0, 5.8, p.z)); alb *= 0.75 + 0.5 * n; spread = mix(0.035, 0.075, smoothstep(0.35, 0.75, n)) + 0.01 * n2; bend = (vec2(agNoise(p.xz * 1.3 + 7.0), agNoise(p.xz * 1.3 + 31.0)) - 0.5) * 0.0005;
   float seam = max(agLine(abs(fract(q.x) - 0.5) - 0.5, 0.0012, fq.x), agLine(abs(fract(q.y) - 0.5) - 0.5, 0.0009, fq.y)) * step(3.52, r);
   shine *= 1.0 - 0.75 * seam; alb *= 1.0 - 0.6 * seam;
   // turntable: brushed ring with a scale like a watch bezel, hairline of light at its edge
@@ -65,7 +67,7 @@ export class GarageSet implements StageSet {
 
   private build() {
     const g = this.group, city = cityMesh({ seed: 11, altitude: 300, count: this.quality === 'low' ? 220 : 420, rMin: 950, rMax: 7000, sector: 0.50, rise: [70, 330] }, this.glow);
-    g.add(city, traffic(70, [{ from: [-260, 12, -420], to: [260, 22, -380], speed: 24 }, { from: [300, 30, -560], to: [-300, 20, -600], speed: 28 }, { from: [-90, -8, -200], to: [160, 34, -900], speed: 34 }, { from: [420, 58, -900], to: [-420, 66, -860], speed: 30 }]));
+    g.add(city, traffic(44, [{ from: [-260, 12, -420], to: [260, 22, -380], speed: 24 }, { from: [300, 30, -560], to: [-300, 20, -600], speed: 28 }, { from: [-90, -8, -200], to: [160, 34, -900], speed: 34 }, { from: [420, 58, -900], to: [-420, 66, -860], speed: 30 }]));
     const card = (w: number, h: number, c: string, k: number, fall: number, p: [number, number, number], look: [number, number, number]) => { const m = lightCard(w, h, c, k, fall); m.position.set(...p); m.lookAt(...look); this.cards.push(m); m.userData.k = k; g.add(m); return m; };
     // lamps only the paint can see: a long strip overhead, a rim strip behind, a tall graded wall behind the camera, two uprights
     card(10, 0.32, '#fff6ea', 16, 0.0, [0, 3.7, 0.9], [0, 0.6, 0]); card(12, 0.34, '#eaf2ff', 14, 0.0, [0, 3.0, -5.8], [0, 0.6, 0]);
@@ -94,7 +96,7 @@ export class GarageSet implements StageSet {
 #include <ag_soft>
 varying vec3 vU; varying vec3 vP; uniform vec3 uK; uniform vec4 uSweep;
 void main() { float k = vU.z < 0.5 ? uK.x : vU.z < 1.5 ? uK.y : uK.z; float s = (vU.x - uSweep.x) / uSweep.y; k *= uSweep.z + uSweep.w * exp(-s * s) * 1.5; float d = length(cameraPosition - vP);
-  float n = 0.55 + 0.9 * agFbm(vec3(vP.xz * 0.5, vP.y * 0.8 - agTime.x * 0.03)); float f = pow(1.0 - vU.y, 2.2) * n * smoothstep(3.0, 9.0, d) * agSoft(0.5);
+  float n = 0.55 + 0.9 * agFbm(vec3(vP.xz * 0.5, vP.y * 0.8 - agTime.x * 0.03)); float f = pow(1.0 - vU.y, 2.2) * n * smoothstep(0.0, 0.16, vU.x) * smoothstep(1.0, 0.84, vU.x) * smoothstep(3.0, 9.0, d) * agSoft(0.5);
   gl_FragColor = vec4(vec3(0.93, 0.97, 1.0) * k * f * 0.055, 0.0); }` });
     const mesh = new THREE.Mesh(g, m); mesh.name = 'stage-haze'; mesh.layers.set(1); mesh.renderOrder = 4; return mesh;
   }
