@@ -11,15 +11,15 @@ import { clamp, clamp01, damp, lerp, primeNumbers } from '../core/math';
 import type { TrackRuntimeEx } from './track';
 import { ACCEL_REF, BRAKE_REF, CLASS_TOP, FEEL, GRAVITY, gripScale, latScale, STEP, TOP_REF } from './tuning';
 
-export interface CarParams { /** class speed */ cls: number; top: number; accel: number; lat: number; response: number; charge: number; drift: number; mass: number; halfW: number; halfL: number; brake: number; /** grip and boost scale of the class */ ls: number; kIn: number; kOut: number; kYaw: number; kBeta: number }
+export interface CarParams { /** class speed */ cls: number; /** walls brake a slow class harder, or leaning on them would hardly cost anything there */ wall: number; top: number; accel: number; lat: number; response: number; charge: number; drift: number; mass: number; halfW: number; halfL: number; brake: number; /** grip and boost scale of the class */ ls: number; kIn: number; kOut: number; kYaw: number; kBeta: number }
 
 export function carParams(spec: CarSpec, difficulty: Difficulty): CarParams {
   const st = spec.stats, cls = CLASS_TOP[difficulty], q = (v: number, a: number, b: number) => lerp(a, b, clamp(v, 0, 10) / 10);
   const ls = latScale(cls);
   const response = q(st.handling, 0.88, 1.14);
   return {
-    cls, ls, kIn: damp(FEEL.steerIn * response, STEP), kOut: damp(FEEL.steerOut * response, STEP), kYaw: damp(FEEL.yawRate * response, STEP), kBeta: damp(9 * response, STEP), top: cls * q(st.speed, 0.972, 1.022), accel: ACCEL_REF * ls * q(st.accel, 0.8, 1.22), lat: 60 * ls * q(st.handling, 0.93, 1.08),
-    response, charge: q(st.drift, 0.86, 1.16), drift: q(st.drift, 0.95, 1.05), mass: q(st.weight, 0.72, 1.35),
+    cls, wall: Math.max(1, (TOP_REF / cls) ** 2), ls, kIn: damp(FEEL.steerIn * response, STEP), kOut: damp(FEEL.steerOut * response, STEP), kYaw: damp(FEEL.yawRate * response, STEP), kBeta: damp(9 * response, STEP), top: cls * q(st.speed, 0.972, 1.022), accel: ACCEL_REF * ls * q(st.accel, 0.8, 1.22), lat: 60 * ls * q(st.handling, 0.93, 1.08),
+    response, charge: q(st.drift, 0.86, 1.16) * Math.max(1, (cls / TOP_REF) ** 1.5), /* a faster class is through the same bend sooner */ drift: q(st.drift, 0.95, 1.05), mass: q(st.weight, 0.72, 1.35),
     halfW: spec.size[0] / 2, halfL: spec.size[2] / 2, brake: BRAKE_REF * ls,
   };
 }
@@ -296,7 +296,7 @@ export function stepCar(w: World, c: Car, dt: number) {
   else if (onGround) acc -= V * FEEL.scrub * Math.min(1, Math.abs(Math.sin(c.beta))) ;
   if (stunned) acc -= V * STUN_DRAG;
   // leaning on the barrier
-  if (c.wallT < 0.12 && c.grind > FEEL.grindFree) { const g = (c.grind - FEEL.grindFree) / (1 - FEEL.grindFree); acc -= V * FEEL.grindDrag * g * g; }
+  if (c.wallT < 0.12 && c.grind > FEEL.grindFree) { const g = (c.grind - FEEL.grindFree) / (1 - FEEL.grindFree); acc -= V * FEEL.grindDrag * p.wall * g * g; }
   c.V += acc * dt;
   if (Math.abs(c.V) > 260) c.V = 260;
 

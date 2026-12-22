@@ -75,7 +75,7 @@ export const FEEL = {
   // walls
   wallBounce: 0.22, wallLoss: 0.5, wallScrape: 9,
   /** `grind` (0..1) grows with every knock and every second along the wall and fades away from it. Up to `grindFree` it costs nothing extra: a brush is forgiven, leaning on the barrier is not. */
-  grindHit: 0.1, grindAngle: 1.3, grindTime: 0.95, grindFade: 0.32, grindFree: 0.22, grindDrag: 1.15, grindHitLoss: 1.6,
+  grindHit: 0.1, grindAngle: 1.3, grindTime: 0.95, grindFade: 0.32, grindFree: 0.22, grindDrag: 1.28, grindHitLoss: 1.6,
   /** Unrailed edges pull a car back that slides out slowly: metres of reach and the most it can do, m/s². */
   edgeReach: 3.4, edgePull: 60,
   /** Extra shove of the engine at low speed, so nobody crawls after the lights, a hit or a rescue. */
