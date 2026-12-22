@@ -30,7 +30,7 @@ varying vec2 vQ; varying vec3 vC;
 void main() {
   float t = agTime.x - a0.w, a = t / a1.w; if (a < 0.0 || a >= 1.0) AG_DEAD
   vec3 v, p = agPath(t, a4.w, 0.42, v);
-  vec3 D = (v - uCamVel * 0.5) * min(t, 0.012 + 0.004 * a3.x); float dl = length(D);
+  vec3 D = (v - uCamVel * (a3.x > 1.5 ? 0.9 : 0.5)) * min(t, 0.012 + 0.004 * a3.x); float dl = length(D); // growth = shutter time: long ones streak past the camera, not past the road
   vec3 V = cameraPosition - p; float dist = length(V); V /= dist;
   vec3 dir = dl > 1e-4 ? D / dl : a4.xyz, side = normalize(cross(dir, V) + vec3(1e-6, 0.0, 0.0));
   float w0 = a2.w * (1.0 - 0.55 * a), w = max(w0, agPixel(dist) * 0.9);
@@ -59,7 +59,7 @@ void main() {
   float t = agTime.x - a0.w, a = t / a1.w; if (a < 0.0 || a >= 1.0) AG_DEAD
   vec3 v, p = agPath(t, -1.0, 0.0, v);
   float size = a2.w + a3.x * (1.0 - exp(-3.2 * a)), seed = fract(float(gl_InstanceID) * 0.6180339), rot = seed * 6.28 + (seed - 0.5) * 1.6 * a;
-  vec3 V = cameraPosition - p; float dist = length(V); V /= dist;
+  vec3 V = cameraPosition - p; float dist = length(V); V /= dist; size = min(size, 0.35 + 0.22 * dist); // one puff never takes more than a third of the picture
   float near = smoothstep(0.6, 1.2 + size * 1.3, dist); if (near <= 0.001) AG_DEAD
   vec3 R = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), U = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   float cs = cos(rot), sn = sin(rot); vR = R; vU = U; vec2 q = position.xy; vec2 o = vec2(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
@@ -89,7 +89,7 @@ void main() {
   float r2 = dot(vQ.xy, vQ.xy); if (r2 > 1.0) discard;
   float a = vQ.w; vec2 s = vec2(vQ.z * 7.3, vQ.z * 3.1); vec4 n = texture(agNoiseTex, vQ.xy * 0.19 + s + a * 0.05), m = texture(agNoiseTex, vQ.xy * 0.47 - s - a * 0.08);
   float nz = n.r * 0.62 + m.g * 0.38, d = 1.0 - r2 - (0.30 + 0.95 * a) * (1.0 - nz), al = smoothstep(0.0, 0.55, d) * vC.a;
-  al *= agSoft(0.5) * smoothstep(1.4, 6.5, vNear); if (al < 0.003) discard; // never let a puff wash over the lens
+  al *= agSoft(0.5) * (vHot > 0.0 ? smoothstep(3.0, 11.0, vNear) : smoothstep(1.4, 6.5, vNear)); if (al < 0.003) discard; // never let a puff wash over the lens
   float z = sqrt(1.0 - r2); vec3 V = normalize(cross(vR, vU)), N = normalize(vR * (vQ.x + (n.g - 0.5) * 0.9) + vU * (vQ.y + (m.r - 0.5) * 0.9) + V * z);
   float mu = 0.5 + 0.5 * dot(N, agSunDir.xyz), back = pow(max(dot(-V, agSunDir.xyz), 0.0), 3.0) * (1.0 - al) * 0.8;
   vec3 light = agAmbient(N) * 1.25 + vSun * (mu * mu * 0.42 + back) / 1.6 + vLit; vec3 c = vC.rgb * light * 0.62 * (0.72 + 0.5 * nz);
@@ -110,7 +110,7 @@ void main() {
   else if (k == 5) { X = normalize(cross(up, V)); Y = up; }
   else { X = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); Y = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); p += V * min(0.4, s * 0.3); }
   vec2 q = position.xy; vec3 P = p + (X * q.x + Y * (k == 5 ? (q.y * 0.5 + 0.5) * 0.7 : q.y)) * s;
-  vQ = q; vK = float(k); vA = a; vC = vec4(a2.rgb * pow(1.0 - a, a3.y) * agFog(p).a * (k == 0 || k == 1 || k == 4 ? smoothstep(0.6, 4.5, dist) * min(1.0, agSq(dist / (s * 1.7))) : // a light that would fill the picture gives way to it
+  vQ = q; vK = float(k); vA = a; vC = vec4(a2.rgb * pow(1.0 - a, a3.y) * agFog(p).a * (k == 0 || k == 1 || k == 4 ? smoothstep(1.0, 6.0, dist) * min(1.0, agSq(dist / (s * 3.0))) : // a light that would fill the picture gives way to it
      k == 2 ? smoothstep(1.0, 9.0, length(cameraPosition - P)) : 1.0), fract(float(gl_InstanceID) * 0.618));
   gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.0);
 }
@@ -141,7 +141,7 @@ void main() {
   vec3 ax = normalize(h - 0.5 + 1e-3); float an = (conf ? 5.0 : 13.0) * (0.4 + h.x) * t * (conf ? 1.0 : exp(-t * 0.6)) + h.y * 6.28, c = cos(an), s = sin(an);
   if (conf) p += vec3(sin(t * (2.0 + h.x * 2.0) + h.y * 6.28), 0.0, cos(t * (1.6 + h.z * 2.0) + h.x * 6.28)) * 0.35 * min(t, 1.0);
   vec3 q = position * (shape < 0.5 ? vec3(1.0, 0.5 + 0.4 * h.y, 0.7) : conf ? vec3(1.0, 0.03, 0.6) : vec3(1.3, 0.22, 0.6 * (0.7 + h.x))); if (shape > 0.5 && !conf) q.x *= 0.5 + position.z;
-  q *= a2.w * smoothstep(1.0, 0.85, a); q = q * c + cross(ax, q) * s + ax * dot(ax, q) * (1.0 - c);
+  q *= a2.w * smoothstep(1.0, 0.85, a) * (conf ? 1.0 : smoothstep(0.8, 5.0, distance(cameraPosition, p))); q = q * c + cross(ax, q) * s + ax * dot(ax, q) * (1.0 - c);
   vP = p + q; vC = a2.rgb; vG = shape; vE = shape > 0.5 ? a2.rgb * a3.y * (1.0 - a) * (0.6 + 0.8 * h.z) : agFire(a3.y * (1.0 - a * 1.6)) ;
   gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
 }
@@ -245,7 +245,7 @@ varying vec3 vB; varying vec3 vI; varying vec3 vN; varying vec3 vW; varying vec4
 void main() {
   if (iK.x <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 R = cross(iF.xyz, iU.xyz), l = position, ext = vec3(iC.w, iU.w, iF.w); vL = l; float kind = iP.w;
-  if (kind > 0.5) { float tail = smoothstep(-0.2, 1.0, l.z); float n = agNoise(vec3(l.xy * 2.2, l.z * 1.6 - agTime.x * 7.0)); l *= 1.0 + (0.10 + 0.35 * tail) * n; l.z *= 1.0 + 1.3 * tail; }
+  if (kind > 0.5) { float tail = smoothstep(-0.2, 1.0, l.z); float n = agNoise(vec3(l.xy * 2.2, l.z * 1.6 - agTime.x * 7.0)); l *= 1.0 + (0.10 + 0.35 * tail) * n; l.z *= 1.0 + 0.9 * tail; }
   else { float g = iK.w; l *= 1.0 + g * (0.35 + 0.9 * aIds.x); }
   vN = normalize(R * l.x / ext.x + iU.xyz * l.y / ext.y - iF.xyz * l.z / ext.z);
   vec3 p = iP.xyz + R * l.x * ext.x + iU.xyz * l.y * ext.y - iF.xyz * l.z * ext.z;
@@ -262,6 +262,7 @@ varying vec3 vB; varying vec3 vI; varying vec3 vN; varying vec3 vW; varying vec4
 void main() {
   vec3 V = normalize(cameraPosition - vW), N = normalize(vN); float nv = abs(dot(N, V)), fr = pow(1.0 - nv, 3.0), dist = length(cameraPosition - vW), near = smoothstep(0.3, 1.2, dist);
   if (vKind >= 1.0) {
+    near = smoothstep(4.0, 8.5, dist); // the tail reaches back to the camera: it must not lie over the road ahead
     float n = agFbm(vec3(vL.xy * 3.0, vL.z * 2.0 - agTime.x * 9.0)), tail = smoothstep(-0.7, 1.0, vL.z), d = smoothstep(0.25 + 0.45 * tail, 0.85, n + (1.0 - nv) * 0.35 - tail * 0.1);
     float T = d * (1.0 - 0.45 * tail) * vK.x, nose = pow(max(-vL.z, 0.0), 3.0) * fr; vec3 c = (vec3(T * 3.4, T * T * 1.7, T * T * T * T * 1.2) * (0.35 + 1.1 * T) * (0.12 + 0.75 * fr) + vec3(1.0, 0.50, 0.20) * nose * 3.0) * vK.x * vC.a * near;
     gl_FragColor = vec4(c, clamp(agLuma(c) * 0.3, 0.0, 0.6)); return;

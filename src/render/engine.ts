@@ -98,9 +98,11 @@ export class Engine implements RenderEngine {
   debug = '';
   dynamicScale = true;
   /** Car light rig (agCarRig): light on a surface of albedo 1 as it reaches the screen, so the values do not depend on the exposure. */
-  readonly rig = { night: 0.42, day: 1.1, rim: 0.9, box: 4.5, rival: 0.5, tint: 0.4 };
+  readonly rig = { night: 0.50, day: 1.1, rim: 0.9, box: 4.5, rival: 1.2, tint: 0.18 };
   /** Wetness of the current road surface (set by the road view), 0..1. */
   roadWet = 0;
+  /** How far outside the edge of the road the inner face of the rail stands at bumper height (set by the road view). */
+  railAt = 0.12;
   /** 0 daylight .. 1 night, from the key light of the current look. */
   get darkness() { const v = this.view.look.v, l = Math.max(v[LK.sun], v[LK.sun + 1], v[LK.sun + 2]) * Math.max(0, Math.min(1, v[1] * 4 + 0.6)); return Math.min(1, Math.max(0, (1.7 - l) / 1.2)); }
   readonly weather = { rain: 0, snow: 0, dust: 0, embers: 0 };

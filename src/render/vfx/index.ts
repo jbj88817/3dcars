@@ -23,7 +23,7 @@ class CarFx {
   readonly fwd = new THREE.Vector3(); readonly up = new THREE.Vector3(); readonly right = new THREE.Vector3(); readonly road = new THREE.Vector3(); readonly nrm = new THREE.Vector3();
   readonly glow = new THREE.Color(1, 1, 1); readonly base = new THREE.Color(1, 1, 1); glowId = ''; dist = 0; high = 0; near = 0; trail = 0;
   smoke = 0; spark = 0; spray = 0; fire = 0; haze = 0; shield = 0; shieldOn = false; hitAge = 9; readonly hitDir = new THREE.Vector3(0, 0, -1); burst = 0; comet = 0; beam = 0;
-  tierFlash = 0; boostFlash = 0; readonly boostCol = [1, 1, 1]; wasRespawn = 0;
+  scrape = 0; scrapeK = 0; wall = 0; tierFlash = 0; boostFlash = 0; readonly boostCol = [1, 1, 1]; wasRespawn = 0;
 }
 interface Flash { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; g: number; b: number; k: number; rad: number; t: number; life: number }
 
@@ -50,7 +50,7 @@ export class Vfx implements VfxSystem {
     this.glow = new Pool(420, board, mat(G.GLOW_VERT, G.GLOW_FRAG, { ...cv, ...soft }), 36, 'fx-glow');
     this.debris = new Pool(Math.round(640 * k), new THREE.BoxGeometry(1, 1, 1), mat(G.DEBRIS_VERT, G.DEBRIS_FRAG, { ...cv, ...env }, { transparent: false, blending: THREE.NoBlending, depthWrite: true }), 0, 'fx-debris');
     this.distort = new Pool(48, board, mat(G.DISTORT_VERT, G.DISTORT_FRAG, { ...cv, ...soft }, { blending: THREE.CustomBlending, blendDst: THREE.OneFactor, depthTest: false }), 0, 'fx-distort');
-    this.trails = new Ribbons(16, q === 'low' ? 120 : 250, q === 'low' ? 1.8 : 3.8, mat(G.RIBBON_VERT, G.TRAIL_FRAG, { uLife: { value: 1 }, uGain: { value: 1 }, agNoiseTex: S.agNoiseTex }, { defines: { FACING: 0, HALO: '7.0' } }), 12, 'fx-trails');
+    this.trails = new Ribbons(24, q === 'low' ? 120 : 250, q === 'low' ? 1.8 : 3.8, mat(G.RIBBON_VERT, G.TRAIL_FRAG, { uLife: { value: 1 }, uGain: { value: 1 }, agNoiseTex: S.agNoiseTex }, { defines: { FACING: 0, HALO: '7.0' } }), 12, 'fx-trails');
     this.tails = new Ribbons(28, 30, 0.34, mat(G.RIBBON_VERT, G.TAIL_FRAG, { uLife: { value: 1 } }, { defines: { FACING: 1, HALO: '1.0' } }), 34, 'fx-tails');
     this.arcs = new Dyn(96, ['a0', 'a1', 'a2'], stripGeometry(14), mat(G.ARC_VERT, G.ARC_FRAG), 38, 'fx-arcs');
     this.shells = new Dyn(16, ['iP', 'iF', 'iU', 'iC', 'iK', 'iH'], shellGeometry(q === 'low' ? 4 : 6), mat(G.SHELL_VERT, G.SHELL_FRAG, { ...soft, ...env }), 44, 'fx-shells');
@@ -120,11 +120,11 @@ export class Vfx implements VfxSystem {
     const big = kind === 'surge' || kind === 'drift3' || kind === 'start' || kind === 'comet' ? 1.35 : kind === 'drift1' || kind === 'pad' ? 0.8 : 1, ex = this.cars[i].anchors.exhausts, v = c.vel;
     for (const e of ex) { this.glow.put(e.x, e.y, e.z, this.t, v.x, v.y, v.z, 0.16, col[0] * 2.6 * big, col[1] * 2.6 * big, col[2] * 2.6 * big, 0.25, 0.8 * big, 1.8, 0.01, 0, 0, 1, 0, 0); this.sparkBurst(e, v, 0.55, Math.round(12 * big), 9, col, 0.25, 0.45, f.nrm); }
     const p = ex[0] ?? c.pos, q = ex[ex.length - 1] ?? c.pos; _a.copy(p).add(q).multiplyScalar(0.5);
-    // the ring stays where the car lit it: you punch through and leave it behind
-    this.glow.put(_a.x, _a.y, _a.z, this.t, v.x * 0.72, v.y * 0.72, v.z * 0.72, 0.34, col[0] * 0.9 * big, col[1] * 0.9 * big, col[2] * 0.9 * big, 0.4, 2.4 * big, 1.8, 0.01, 0, 0, 1, 0, 1);
-    this.glow.put(f.road.x, f.road.y, f.road.z, this.t, v.x * 0.6, v.y * 0.6, v.z * 0.6, 0.42, col[0] * 0.8 * big, col[1] * 0.8 * big, col[2] * 0.8 * big, 0.8, 5.0 * big, 1.8, 0.01, 0, f.nrm.x, f.nrm.y, f.nrm.z, 2);
-    this.distort.put(_a.x, _a.y, _a.z, this.t, v.x * 0.85, v.y * 0.85, v.z * 0.85, 0.40, 0.8 * big, 0, 0, 0.4, 4.2 * big, 0, 0.01, 0, 0, 1, 0, 0);
-    this.flash(_a, v, col, 9 * big, 13, 0.36);
+    // a tight ring round the exhausts, lower than the wing: the road ahead stays clear. The air does the rest.
+    this.glow.put(_a.x, _a.y, _a.z, this.t, v.x * 0.94, v.y * 0.94, v.z * 0.94, 0.20, col[0] * 1.1 * big, col[1] * 1.1 * big, col[2] * 1.1 * big, 0.25, 0.75 * big, 1.6, 0.01, 0, 0, 1, 0, 1);
+    this.glow.put(f.road.x, f.road.y, f.road.z, this.t, v.x * 0.9, v.y * 0.9, v.z * 0.9, 0.30, col[0] * 0.55 * big, col[1] * 0.55 * big, col[2] * 0.55 * big, 0.9, 1.9 * big, 1.8, 0.01, 0, f.nrm.x, f.nrm.y, f.nrm.z, 2);
+    this.distort.put(_a.x, _a.y, _a.z, this.t, v.x * 0.92, v.y * 0.92, v.z * 0.92, 0.34, 0.8 * big, 0, 0, 0.4, 2.4 * big, 0, 0.01, 0, 0, 1, 0, 0);
+    this.flash(_a, v, col, 5 * big, 10, 0.30);
   }
   private onLand(i: number, force: number) {
     const f = this.fx[i], c = this.race!.cars[i], k = clamp01((force - 2) / 14); if (k <= 0 || f.dist > 180) return; const n = Math.round(8 + 8 * k), wet = this.engine.roadWet, a0 = wet > 0.3 ? 0.50 : 0.55;
@@ -133,12 +133,25 @@ export class Vfx implements VfxSystem {
     if (k > 0.5) this.distort.put(f.road.x, f.road.y, f.road.z, this.t, c.vel.x * 0.9, c.vel.y * 0.9, c.vel.z * 0.9, 0.35, 0.6 * k, 0, 0, 0.6, 3.5, 0, 0.01, 0, 0, 1, 0, 0);
   }
   private onWall(e: GameEvents['wall']) {
-    const f = this.fx[e.car], c = this.race!.cars[e.car]; if (f.dist > 200) return; const k = clamp01(e.force / 22), n = e.force < 3.2 ? 7 : Math.round(16 + 64 * k), v = c.vel, t = this.t;
-    for (let i = 0; i < n; i++) { const s = (2 + 9 * rnd() * (0.4 + k)), u = (0.5 + 5.5 * rnd()) * (0.5 + 0.7 * k), h = 0.35 + 0.55 * rnd(), I = 9 * (0.5 + rnd()), j = rs() * 1.6;
-      this.sparks.put(e.pos.x + f.nrm.x * rs() * 0.25, e.pos.y + f.nrm.y * rs() * 0.25, e.pos.z + f.nrm.z * rs() * 0.25, t, v.x * h + e.normal.x * s + f.nrm.x * u + f.fwd.x * j, v.y * h + e.normal.y * s + f.nrm.y * u + f.fwd.y * j, v.z * h + e.normal.z * s + f.nrm.z * u + f.fwd.z * j, 0.25 + 0.85 * rnd() * (0.5 + k), I, I * 0.6, I * 0.3, 0.010 + 0.012 * rnd(), 1, 1, 0.7, 11, f.nrm.x, f.nrm.y, f.nrm.z, 0.5); }
-    if (e.force >= 3.2) { this.glow.put(e.pos.x, e.pos.y, e.pos.z, t, v.x * 0.9, v.y * 0.9, v.z * 0.9, 0.12, 9, 5, 2, 0.25, 0.9 * (0.5 + k), 1.5, 0.01, 0, 0, 1, 0, 4); this.flash(e.pos, v, FIRE, 6 + 18 * k, 9, 0.16);
-      if (k > 0.3) for (let i = 0; i < 6; i++) this.debris.put(e.pos.x, e.pos.y, e.pos.z, t, v.x * 0.7 + e.normal.x * 3 + rs() * 3, v.y * 0.7 + 2 + rnd() * 3, v.z * 0.7 + e.normal.z * 3 + rs() * 3, 1.0 + rnd() * 0.6, 0.08, 0.08, 0.09, 0.06 + 0.10 * rnd(), 0, 0.3, 0.6, 11, f.nrm.x, f.nrm.y, f.nrm.z, 0.5); }
-    else if (rnd() < 0.5) this.flash(e.pos, v, FIRE, 4, 5, 0.08);
+    const f = this.fx[e.car], c = this.race!.cars[e.car]; if (f.dist > 200) return; const k = clamp01(e.force / 22), hit = e.force >= 3.2, v = c.vel, t = this.t, w = e.normal, n = f.nrm, me = e.car === this.race!.playerIndex, q = me ? 1 : 0.45;
+    f.scrape = 0.14; f.wall = w.dot(f.right) < 0 ? 1 : -1; f.scrapeK = Math.max(f.scrapeK, hit ? 0.6 + 0.4 * k : 0.55); if (!hit) return;
+    // the blow: a fan of long streaks off the wall, thrown forward and in
+    for (let i = Math.round((34 + 110 * k) * q); i > 0; i--) { const s = (1.5 + 10 * rnd() * rnd()) * (0.5 + k), u = 0.5 + 6 * rnd() * rnd() * (0.5 + k), h = 0.40 + 0.65 * rnd(), I = 8 + 10 * rnd(), j = rs() * 0.25;
+      this.sparks.put(e.pos.x + n.x * j, e.pos.y + n.y * j, e.pos.z + n.z * j, t, v.x * h + w.x * s + n.x * u, v.y * h + w.y * s + n.y * u, v.z * h + w.z * s + n.z * u, 0.35 + 0.9 * rnd(), I, I * 0.6, I * 0.3, 0.007 + 0.009 * rnd(), 4, 1, 0.6, 12, n.x, n.y, n.z, 0.5); }
+    this.glow.put(e.pos.x, e.pos.y, e.pos.z, t, v.x * 0.95, v.y * 0.95, v.z * 0.95, 0.10, 8, 4.6, 2, 0.2, 0.7 * (0.5 + k), 1.5, 0.01, 0, 0, 1, 0, 4); this.flash(e.pos, v, FIRE, 6 + 14 * k, 9, 0.18);
+    // chips of paint and carbon that tumble back past the camera
+    for (let i = Math.round((5 + 16 * k) * q); i > 0; i--) { const h = 0.45 + 0.4 * rnd(), s = 1 + 5 * rnd(), u = 1 + 4.5 * rnd(), p = rnd() < 0.45, z = 0.03 + 0.09 * rnd() * rnd() + 0.05 * k; this.debris.put(e.pos.x, e.pos.y, e.pos.z, t, v.x * h + w.x * s + n.x * u, v.y * h + w.y * s + n.y * u, v.z * h + w.z * s + n.z * u, 0.9 + 0.7 * rnd(), p ? f.base.r : 0.08, p ? f.base.g : 0.08, p ? f.base.b : 0.09, z, p ? 1 : 0, 0, 0.6, 12, n.x, n.y, n.z, 0.5); }
+    for (let i = Math.round((2 + 5 * k) * q); i > 0; i--) { const h = 0.55 + 0.3 * rnd(); this.puff(e.pos.x, e.pos.y, e.pos.z, v.x * h + w.x * 2 + n.x, v.y * h + w.y * 2 + n.y, v.z * h + w.z * 2 + n.z, 0.35 + 0.4 * rnd(), 0.30, 0.28, 0.26, 0.15, 0.9 + 0.6 * k, 0, 2, -0.6, n, 0.30); }
+  }
+  /** As long as the flank rubs along: a steady shower from the contact line and a groove that stays hot on the rail. */
+  private grind(i: number, c: VehicleState, f: CarFx, x: number) {
+    const T = this.race!.track, dt = this.dt, t = this.t, me = i === this.race!.playerIndex, v = c.vel, sp = clamp01((Math.abs(c.speed) - 8) / 50), k = f.scrapeK * sp, n = f.nrm, side = f.wall; if (k <= 0.02) return;
+    for (let m = dt * (me ? 420 : 110) * k + rnd(); m >= 1; m--) {
+      T.toWorld(c.s + rs() * 1.9, x - side * 0.10, 0.22 + 0.35 * rnd(), _a); const h = 0.50 + 0.48 * Math.sqrt(rnd()), s = -side * (0.3 + 4.2 * rnd() * rnd()), u = 0.4 + 4.6 * rnd() * rnd(), I = 6 + 10 * rnd(), j = rnd() * dt;
+      this.sparks.put(_a.x, _a.y, _a.z, t - j, v.x * h + _r.x * s + n.x * u, v.y * h + _r.y * s + n.y * u, v.z * h + _r.z * s + n.z * u, 0.25 + 0.75 * rnd(), I, I * 0.6, I * 0.3, 0.006 + 0.007 * rnd(), 5, 1, 0.6, 12, n.x, n.y, n.z, 0.4);
+    }
+    if (rnd() < dt * 16 * k) this.puff(_a.x, _a.y, _a.z, v.x * 0.75 - _r.x * side * 1.5, v.y * 0.75 + 0.6, v.z * 0.75 - _r.z * side * 1.5, 0.4 + 0.3 * rnd(), 0.30, 0.28, 0.26, 0.12, 0.8, 0, 2, -0.8, n, 0.22);
+    T.toWorld(c.s + 0.6, x - side * 0.25, 0.45, _a); this.light(_a, null, 0, FIRE[0], FIRE[1], FIRE[2], 7 * k * (0.55 + 0.9 * rnd()), 7);
   }
   private onHit(e: GameEvents['hit']) {
     const f = this.fx[e.car], c = this.race!.cars[e.car]; f.hitAge = 0; const o = this.race!.cars[e.by]; if (o && o !== c) f.hitDir.copy(o.pos).sub(c.pos).normalize(); else f.hitDir.set(rs(), 0.4, rs()).normalize(); _q.copy(c.quat).invert(); f.hitDir.applyQuaternion(_q);
@@ -149,14 +162,16 @@ export class Vfx implements VfxSystem {
   }
   explode(p: THREE.Vector3, up: THREE.Vector3, electric = false) {
     const t = this.t, d = p.distanceTo(this.camPrev), n = d < 120 ? 1 : 0.5, C = electric ? ELEC : FIRE; _b.copy(p).addScaledVector(up, 0.5);
-    this.glow.put(_b.x, _b.y, _b.z, t, 0, 0, 0, 0.16, 30, 22, 14, 2.0, 5.5, 1.2, 0.01, 0, up.x, up.y, up.z, 0); this.glow.put(_b.x, _b.y, _b.z, t, 0, 0, 0, 0.22, 22 * (electric ? 0.5 : 1), 16, electric ? 26 : 9, 3.5, 6, 1.6, 0.01, 0, up.x, up.y, up.z, 4);
-    this.ground(p, up, 2, electric ? ELEC : [1.0, 0.55, 0.22], 3.6, 1.0, 11, 0.5); this.ground(p, up, 3, C, 6, 3.5, 3, 0.7, 2); this.distort.put(_b.x, _b.y, _b.z, t, 0, 0, 0, 0.6, 1.6, 0, 0, 0.8, 12, 0, 0.01, 0, 0, 1, 0, 0);
+    // `E`: a blast next to the camera is a smaller one, it already fills enough of the picture; at night its light goes a long way
+    const E = 0.42 + 0.58 * clamp01((d - 6) / 26), L = E * E * (1 - 0.45 * this.engine.darkness);
+    this.glow.put(_b.x, _b.y, _b.z, t, 0, 0, 0, 0.16, 30 * L, 22 * L, 14 * L, 2.0 * E, 5.5 * E, 1.2, 0.01, 0, up.x, up.y, up.z, 0); this.glow.put(_b.x, _b.y, _b.z, t, 0, 0, 0, 0.22, 22 * L * (electric ? 0.5 : 1), 16 * L, (electric ? 26 : 9) * L, 3.5 * E, 6 * E, 1.6, 0.01, 0, up.x, up.y, up.z, 4);
+    this.ground(p, up, 2, electric ? ELEC : [1.0, 0.55, 0.22], 3.6 * E, 1.0, 11 * E, 0.5); this.ground(p, up, 3, C, 6 * E, 3.5, 3, 0.7, 2); this.distort.put(_b.x, _b.y, _b.z, t, 0, 0, 0, 0.6, 1.6, 0, 0, 0.8, 12, 0, 0.01, 0, 0, 1, 0, 0);
     // fireball: hot puffs that expand fast, stall and turn to smoke
-    for (let i = 0; i < 20 * n; i++) { const a = rnd() * TAU, z = rnd(), q = Math.sqrt(1 - z * z), s = 5 + 10 * rnd();  _c.set(Math.cos(a) * q, 0, Math.sin(a) * q).addScaledVector(up, 0.2 + z); this.puff(_b.x + _c.x * 0.4, _b.y + _c.y * 0.4, _b.z + _c.z * 0.4, _c.x * s, _c.y * s, _c.z * s, 0.55 + 0.75 * rnd(), 0.10, 0.095, 0.09, 0.7, 2.2 + 1.4 * rnd(), 0.75 + 0.45 * rnd(), 4.2, -2.2, up, 0.92); }
-    for (let i = 0; i < 9 * n; i++) { const a = rnd() * TAU; this.puff(_b.x + Math.cos(a) * 0.8, _b.y + 0.4, _b.z + Math.sin(a) * 0.8, Math.cos(a) * 4 + up.x * 3, 2.5 + 3 * rnd(), Math.sin(a) * 4 + up.z * 3, 1.6 + 1.0 * rnd(), 0.13, 0.125, 0.12, 1.0, 3.6, 0.0, 2.4, -1.6, up, 0.55); }
+    for (let i = 0; i < 20 * n; i++) { const a = rnd() * TAU, z = rnd(), q = Math.sqrt(1 - z * z), s = (5 + 10 * rnd()) * E;  _c.set(Math.cos(a) * q, 0, Math.sin(a) * q).addScaledVector(up, 0.2 + z); this.puff(_b.x + _c.x * 0.4, _b.y + _c.y * 0.4, _b.z + _c.z * 0.4, _c.x * s, _c.y * s, _c.z * s, 0.55 + 0.75 * rnd(), 0.10, 0.095, 0.09, 0.7 * E, (2.2 + 1.4 * rnd()) * E, 0.75 + 0.45 * rnd(), 4.2, -2.2, up, 0.92); }
+    for (let i = 0; i < 9 * n; i++) { const a = rnd() * TAU; this.puff(_b.x + Math.cos(a) * 0.8, _b.y + 0.4, _b.z + Math.sin(a) * 0.8, Math.cos(a) * 4 + up.x * 3, 2.5 + 3 * rnd(), Math.sin(a) * 4 + up.z * 3, 1.6 + 1.0 * rnd(), 0.13, 0.125, 0.12, E, 3.6 * E, 0.0, 2.4, -1.6, up, 0.55 * E); }
     this.sparkBurst(_b, null, 0, Math.round(90 * n), 26, electric ? ELEC : FIRE, electric ? 0 : 1, 1.1, up, 0.026); this.sparkBurst(_b, null, 0, Math.round(40 * n), 13, electric ? ELEC : FIRE, electric ? 0.1 : 1, 1.5, up, 0.018);
     for (let i = 0; i < 20 * n; i++) { const a = rnd() * TAU, s = 5 + 13 * rnd(); this.debris.put(_b.x, _b.y, _b.z, t, Math.cos(a) * s + up.x * 6, up.y * (4 + 9 * rnd()) + rs(), Math.sin(a) * s + up.z * 6, 1.3 + rnd(), 0.05, 0.05, 0.05, 0.10 + 0.22 * rnd() * rnd(), 0, 0.9, 0.7, 11, up.x, up.y, up.z, 0.5); }
-    this.flash(_b, null, electric ? [0.45, 0.65, 1.0] : [1.0, 0.62, 0.30], 120, 38, 0.18); this.flash(_b, null, C, 46, 26, 0.75);
+    this.flash(_b, null, electric ? [0.45, 0.65, 1.0] : [1.0, 0.62, 0.30], 120 * L, 38, 0.18); this.flash(_b, null, C, 46 * L, 26, 0.75);
   }
   private onBox(e: GameEvents['itemBox']) {
     const b = this.race!.boxes[e.index], c = this.race!.cars[e.car], f = this.fx[e.car]; if (!b || f.dist > 200) return; const p = b.pos, v = c.vel, k = 0.55, tint: RGB[] = [[1.0, 0.62, 0.22], [0.35, 0.80, 1.0], [1.0, 0.35, 0.45], [0.95, 0.95, 1.0], [0.40, 1.0, 0.70]];
@@ -207,6 +222,12 @@ export class Vfx implements VfxSystem {
     // project each wheel onto the surface itself: banked, curved and ramped roads would swallow a flat ribbon
     if (f.trail > 0) { const fr = this.frame!; T.frameAt(c.s, fr); T.toWorld(c.s, c.x, rh, _c, undefined, _r); for (let k = 0; k < 2; k++) { const w = wl[2 + k]; _v.copy(w).sub(f.road); const s1 = c.s + _v.dot(fr.t), x1 = c.x + _v.dot(_r); T.toWorld(s1, x1, T.rampHeight(s1, x1) + 0.015, _c); this.trails.set(i * 2 + k, t, _c.x, _c.y, _c.z, _b.x * tw, _b.y * tw, _b.z * tw, tc[0], tc[1], tc[2], c.grounded ? f.trail : 0); } }
     else for (let k = 0; k < 2; k++) { const w = wl[2 + k]; this.trails.set(i * 2 + k, t, w.x, w.y, w.z, _b.x * tw, _b.y * tw, _b.z * tw, tc[0], tc[1], tc[2], 0); }
+    // ── flank on the wall ──
+    f.scrape = Math.max(0, f.scrape - dt); f.scrapeK *= Math.exp(-dt * (f.scrape > 0 ? 0.6 : 14));
+    if (f.scrape > 0 && over && !ghost) {
+      const fr = this.frame!, hw = 0.5 * (c as unknown as { spec?: { size: number[] } }).spec?.size[0]! || 1; T.frameAt(c.s, fr); const e = fr.width * 0.5, x = e - c.x * f.wall < hw + 1.6 ? f.wall * (e + this.engine.railAt) : c.x + f.wall * (hw + 0.05);
+      T.toWorld(c.s + 0.4, x, 0.46, _c, _v, _r); this.trails.set(16 + i, t, _c.x, _c.y, _c.z, _v.x * 0.045, _v.y * 0.045, _v.z * 0.045, 1.0, 0.36, 0.06, clamp01(0.5 + f.scrapeK * 0.5)); if (dt > 0 && f.dist < 170) this.grind(i, c, f, x);
+    } else this.trails.set(16 + i, t, c.pos.x, c.pos.y, c.pos.z, 0, 0.045, 0, 1.0, 0.36, 0.06, 0);
     // ── tail-light ribbons ──
     const sp = c.speed, tk = ghost || c.empTime > 0 ? 0 : clamp01((sp - 40) / 45) * 0.24 * night + boost * (0.45 + 0.35 * night), tg = v.anchors.tail; const rr = G_.r + (bc[0] - G_.r) * boost * 0.7, rg = G_.g + (bc[1] - G_.g) * boost * 0.7, rb = G_.b + (bc[2] - G_.b) * boost * 0.7;
     for (let k = 0; k < 2; k++) this.tails.set(i * 2 + k, t, tg[k].x, tg[k].y, tg[k].z, 0.013 + 0.016 * boost, 0, 0, rr, rg, rb, tk * 2.4);
@@ -215,7 +236,7 @@ export class Vfx implements VfxSystem {
     const on = c.shieldTime > 0; if (on) { if (!f.shieldOn) { f.shieldOn = true; f.shield = 0; f.burst = 0; } f.shield = Math.min(1, f.shield + dt * 2.2); } else if (f.shieldOn) { f.shieldOn = false; if (f.burst === 0) f.burst = 0.001; }
     if (f.burst > 0) { f.burst += dt * 1.9; if (f.burst >= 1) { f.burst = 0; f.shield = 0; } } f.hitAge += dt * 1.4;
     if (on || f.burst > 0) { const blink = on && c.shieldTime < 1.4 ? 0.55 + 0.45 * Math.sin(t * 26) : 1; this.shell(f, c, 0, 0.42 * blink, 0.80 * blink, 1.0 * blink, f.shield, f.burst, 1.42, 0.98, 2.85, 0.5); if (on) this.light(c.pos, f.up, 0.8, 0.35, 0.7, 1.0, 5, 8); }
-    f.comet += ((c.cometTime > 0.15 ? 1 : 0) - f.comet) * (1 - Math.exp(-dt / 0.12)); if (f.comet > 0.02) { this.shell(f, c, 1, 1, 0.5, 0.15, f.comet, 0, 1.55, 1.15, 2.9, 0.45); this.light(c.pos, f.up, 1.2, 1.0, 0.45, 0.12, 20 * f.comet, 20); }
+    f.comet += ((c.cometTime > 0.15 ? 1 : 0) - f.comet) * (1 - Math.exp(-dt / 0.12)); if (f.comet > 0.02) { this.shell(f, c, 1, 1, 0.5, 0.15, f.comet, 0, 1.45, 1.05, 2.9, 0.45); this.light(c.pos, f.up, 1.2, 1.0, 0.45, 0.12, 11 * f.comet, 16); }
     // ── persistent lights ──
     if (!ghost && f.near > 0) {
       const e = v.anchors.exhausts[0] ?? c.pos; if (boost > 0.05) this.light(e, f.up, 0.25, bc[0], bc[1], bc[2], 5.5 * boost * (0.85 + 0.3 * rnd()), 10);
