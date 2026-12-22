@@ -17,7 +17,7 @@ A('edge1', emi=5, group=3, power=10); A('edge2', emi=6, group=3, power=10); A('e
 A('floor', .022, .2)
 A('x_key', group=0, power=26, export=False); A('x_sky', group=2, power=.35, export=False)
 
-DRUMS = ((0, 0, 2.75, .92), (-4.6, -4.0, 2.62, .62), (4.6, -4.0, 2.62, .48))
+DRUMS = ((0, 0, 2.75, .92), (-5.36, -3.14, 2.62, .62), (5.36, -3.14, 2.62, .48))
 RING_C, RING_R, RING_Z = 3.75, 3.30, -8.0
 R0, ROWS, DR, DY = 12.6, 7, .92, .46
 
@@ -63,7 +63,7 @@ def stands():
     """Two banks of steps either side of the ring. Angles count from -z."""
     o = []
     for s in (-1, 1):
-        an = np.radians(np.linspace(27, 100, 40)); D = np.stack([np.sin(an) * s, 0 * an, -np.cos(an)], 1)
+        an = np.radians(np.linspace(27, 113, 46)); D = np.stack([np.sin(an) * s, 0 * an, -np.cos(an)], 1)
         prof = [(R0 - .55, 0), (R0 - .55, .98), (R0 - .50, 1.02), (R0 - .42, 1.02), (R0 - .40, .30)]
         prof += [(R0, .30)]
         for i in range(ROWS): r, y = R0 + i * DR, .30 + i * DY; prof += [(r, y + .001), (r + DR - .05, y + .001), (r + DR - .05, y + DY)]

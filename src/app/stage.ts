@@ -43,6 +43,7 @@ export class TrackStage {
     try { this.vfx = this.render.createVfx(this.engine); this.vfx.bind(race, this.visuals, bus); } catch (e) { console.warn('vfx:', (e as Error).message); this.vfx = nullVfx(); }
     this.group.add(this.vfx.group); this.trackCars();
     this.rig = new CameraRig(this.track, o.seed);
+    this.rig.state.camera.aspect = innerWidth / innerHeight; // a resize event may never come
     return race;
   }
   /** Slot 0 is the car the camera follows: it stays sharp. */

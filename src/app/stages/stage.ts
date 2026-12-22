@@ -11,7 +11,7 @@ export class GarageStage {
   readonly group = new THREE.Group();
   mode: 'turntable' | 'podium' = 'turntable';
   private garage: GarageSet; private pod: PodiumSet; private set: StageSet;
-  constructor(private engine: RenderEngine, cars: CarLibrary, quality: Quality) { this.garage = new GarageSet(engine, cars, quality); this.pod = new PodiumSet(engine, cars, quality); this.set = this.garage; this.group.add(this.garage.group); }
+  constructor(private engine: RenderEngine, cars: CarLibrary, quality: Quality) { this.garage = new GarageSet(engine, cars, quality); this.pod = new PodiumSet(engine, cars, quality); this.set = this.garage; this.group.add(this.garage.group); this.camera.aspect = innerWidth / innerHeight; /* a resize event may never come */ }
   get look() { return this.set.look; } get sky() { return this.set.sky; } get camera() { return this.set.camera; } get focus() { return this.set.focus; }
   /** The room has been downloaded and its shaders are compiled. Until then the picture should stay dark. */
   get loaded() { return this.set.loaded; }

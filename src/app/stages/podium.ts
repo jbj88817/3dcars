@@ -25,13 +25,13 @@ const NIGHT: Look = {
   grade: { lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1], saturation: 1.06, contrast: 1.06, shadowTint: '#5f7fa6', highlightTint: '#94806a', tintStrength: 0.14 },
 };
 /** x, z, radius, height of the drums; heading of the cars. Same numbers as DRUMS in podium.py. */
-const DRUMS = [[0, 0, 2.75, 0.92, 2.58], [-4.6, -4.0, 2.62, 0.62, 2.50], [4.6, -4.0, 2.62, 0.48, -2.50]] as const;
+const DRUMS = [[0, 0, 2.75, 0.92, 2.58], [-5.36, -3.14, 2.62, 0.62, 2.73], [5.36, -3.14, 2.62, 0.48, -2.73]] as const;
 const STAND = { r: 12.6, rows: 7, dr: 0.92, dy: 0.46 };
 const SCREEN = [8.35, 4.95, -9.5, 6.6, 3.3, 24] as const; // SCREEN as in podium.py
 /** The running order in seconds: the car lands, cut to the champion, the cup goes up, the camera pulls back, everything stands. */
 const LAND = 2.5, CUT = 3.3, LIFT = 5.0, PULL = 7.6, END = 11.4;
 /** Where the drivers stand (on their drums) and where they look: x, z, heading. */
-const MARKS = [[1.42, 1.02, 0.10], [-3.05, -2.55, 0.16], [3.02, -2.55, -0.16]] as const;
+const MARKS = [[1.42, 1.02, 0.10], [-3.56, -1.74, 0.16], [3.56, -1.74, -0.16]] as const;
 /** Lamp heads at the tips of the six blades. */
 const HEADS = [31, 61, 91].flatMap((a) => [-1, 1].map((k): [number, number, number] => { const r = 14.2, w = (a * Math.PI) / 180; return [Math.sin(w) * r * k, 13.4, -Math.cos(w) * r]; }));
 
@@ -81,7 +81,7 @@ export class PodiumSet implements StageSet {
     g.add(sparks([-1.25, -0.72, -0.2, 0.32, 0.84].map((a) => [Math.sin(Math.PI + a) * 2.5, DRUMS[0][3], Math.cos(Math.PI + a) * 2.5] as [number, number, number]), low ? 60 : 150, this.uSparks));
     // people: two banks behind, a standing crowd in front of the stage
     const back: Place[] = [], pit: Place[] = []; const face = (x: number, z: number) => Math.atan2(-x, -1.5 - z);
-    for (const s of [-1, 1]) for (let i = 0; i < STAND.rows; i++) { const r = STAND.r + i * STAND.dr + 0.26, step = (low ? 0.95 : 0.56) / r; for (let a = 0.50 + rng() * 0.02; a < 1.72; a += step * (0.85 + 0.3 * rng())) { if (rng() < 0.07) continue; const x = Math.sin(a) * r * s, z = -Math.cos(a) * r; back.push({ x, y: 0.30 + i * STAND.dy, z, yaw: face(x, z) }); } }
+    for (const s of [-1, 1]) for (let i = 0; i < STAND.rows; i++) { const r = STAND.r + i * STAND.dr + 0.26, step = (low ? 0.95 : 0.56) / r; for (let a = 0.50 + rng() * 0.02; a < 1.945; a += step * (0.85 + 0.3 * rng())) { if (rng() < 0.07) continue; const x = Math.sin(a) * r * s, z = -Math.cos(a) * r; back.push({ x, y: 0.30 + i * STAND.dy, z, yaw: face(x, z) }); } }
     for (let j = 0; j < 6; j++) { const r = 13.0 + j * 0.78; for (let a = -0.74 + rng() * 0.04; a < 0.74; a += (0.60 * (0.8 + 0.4 * rng())) / r) { const x = Math.sin(a) * (r + 0.24 * rng()), z = Math.cos(a) * (r + 0.24 * rng()); if (rng() < 0.08) continue; pit.push({ x, y: 0, z, yaw: face(x, z) }); } }
     const cu = { uCheer: this.uCheer, uKey: this.uKey, uRim: this.uRim, uTeam: this.team }; const front = crowd(pit, cu, !low, 8); g.add(crowd(back, { ...cu, uKey: this.uKeyFar }), front);
     g.add(confetti(low ? 520 : 1900, { uTeam: this.team, uBurst: this.uBurst, uAmount: this.uAmount }));
@@ -182,12 +182,12 @@ export class PodiumSet implements StageSet {
   /** Over the crowd; low and close on the champion; back to the whole stage, which then breathes. */
   private shoot(t: number) {
     const cam = this.camera; cam.up.set(0, 1, 0); const shot = t < CUT ? 0 : 1; if (shot !== this.shot) { if (this.shot >= 0) (this.engine as unknown as { snapLook?: () => void }).snapLook?.(); this.shot = shot; }
-    if (!shot) { const k = smoothstep(-0.6, CUT + 0.8, t); cam.position.set(lerp(-6.4, -3.4, k), lerp(2.0, 4.6, k), lerp(20.5, 17.0, k)); cam.lookAt(lerp(-0.6, 0, k), lerp(4.1, 3.2, k), -4); setLens(cam, lerp(38, 35, k), 0, 0); }
+    if (!shot) { const k = smoothstep(-0.6, CUT + 0.8, t); cam.position.set(lerp(-4.4, -0.7, k), lerp(2.0, 4.6, k), lerp(20.5, 17.0, k)); cam.lookAt(lerp(-0.6, 0, k), lerp(4.1, 3.2, k), -4); setLens(cam, lerp(38, 35, k), lerp(0, 0.05, k), lerp(0, 0.06, k)); }
     else {
       const k = clamp01((t - CUT) / (PULL - CUT)), e = ease(clamp01((t - PULL) / (END - PULL))), a = Math.max(0, t - PULL - 1.5) * 0.11, d = smoothstep(PULL + 1.5, END + 2, t), s = 1 - (1 - k) * (1 - k);
       // hero: from the knees of the champion to the chest
-      const hx = lerp(2.85, 2.15, s), hy = lerp(1.0, 1.18, s), hz = lerp(8.3, 7.0, s), ex = 0.35 + Math.sin(a) * 0.55 * d, ey = 1.75 + (1 - Math.cos(a * 0.8)) * 0.08 * d, ez = 11.85 + Math.sin(a * 0.7) * 0.15 * d; cam.position.set(lerp(hx, ex, e), lerp(hy, ey, e) + 0.5 * Math.sin(Math.PI * e), lerp(hz, ez, e));
-      const tx = lerp(lerp(0.85, 0.80, s), 0.12, e), ty = lerp(lerp(1.75, 1.95, s), ey, e); cam.lookAt(tx, ty, lerp(0.9, 0, e)); setLens(cam, lerp(lerp(34, 31, s), 38, e), lerp(0.0, 0.035, e), lerp(0.05, 0.08, e));
+      const hx = lerp(2.85, 2.15, s), hy = lerp(1.0, 1.18, s), hz = lerp(8.3, 7.0, s), ex = -0.25 + Math.sin(a) * 0.5 * d, ey = 2.5 + (1 - Math.cos(a * 0.8)) * 0.08 * d, ez = 11.84 + Math.sin(a * 0.7) * 0.12 * d; cam.position.set(lerp(hx, ex, e), lerp(hy, ey, e) + 0.5 * Math.sin(Math.PI * e), lerp(hz, ez, e));
+      const tx = lerp(lerp(0.85, 0.80, s), -0.09, e), ty = lerp(lerp(1.75, 1.95, s), ey, e); cam.lookAt(tx, ty, lerp(0.9, 0, e)); setLens(cam, lerp(lerp(34, 31, s), 44.8, e), lerp(0.0, 0.07, e), lerp(0.05, 0.09, e));
     }
     cam.updateProjectionMatrix(); cam.updateMatrixWorld(); const m = MARKS[0]; this.focus.set(lerp(m[0], 0.4, ease(clamp01((t - PULL) / 3))), 2.2, t < CUT ? 0 : m[1]);
   }
