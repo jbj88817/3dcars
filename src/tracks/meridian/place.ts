@@ -1,0 +1,193 @@
+/** Where everything stands. Reads top to bottom along the lap; `S('mark', metres)` are stations from layout.ts. */
+import * as THREE from 'three';
+import type { TrackRuntime } from '../../core/types';
+import { Batch, DARK, FACADE, GREEN, IVORY, LAMP, STONE, Sweeper, TRIM, WATER, WOOD, mix, type Kit, type Pt } from './kit';
+import { ISLES, QUAY, fbm2, ss, type Site } from './site';
+
+export type Station = (mark: string, m?: number) => number;
+const V = THREE.Vector3, UP = new V(0, 1, 0);
+export const rng = (seed: number) => () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+export const tint = (hex: string, w = 0.5) => { const c = new THREE.Color(hex); return new THREE.Vector4(c.r, c.g, c.b, w); };
+const WHITE = (w: number) => new THREE.Vector4(1, 1, 1, w);
+
+export class World {
+  big: Batch; prop: Batch; veg: Batch; far: Batch; sweep: Sweeper; private fr; private m = new THREE.Matrix4(); private X = new V(); private Y = new V(); private Z = new V(); private P = new V(); R = rng(77);
+  constructor(readonly T: TrackRuntime, readonly S: Station, readonly site: Site, kit: Kit, readonly density: number) {
+    this.big = new Batch('big', kit, { layer: 0, shadow: true }); this.prop = new Batch('prop', kit, { layer: 1, shadow: true }); this.veg = new Batch('veg', kit, { layer: 1, shadow: true }); this.far = new Batch('far', kit, { layer: 0 }); this.sweep = new Sweeper(T); this.fr = T.makeFrame();
+  }
+  hw(s: number) { return this.T.frameAt(s, this.fr).width / 2; }
+  /** Matrix at a track position: local +X points to the right of the road (or to the road when side > 0 mirrors it), -Z forward. */
+  at(s: number, x: number, h: number, o: { yaw?: number; scale?: number; lean?: boolean; abs?: boolean; sy?: number } = {}) {
+    const f = this.T.frameAt(s, this.fr); this.X.set(f.r.x, 0, f.r.z).normalize(); this.Y.copy(UP); this.Z.set(-f.t.x, 0, -f.t.z).normalize();
+    this.P.set(f.pos.x, f.pos.y, f.pos.z).addScaledVector(this.X, x); if (o.abs) this.P.y = h; else this.P.y += h + f.r.y * Math.max(-f.width / 2, Math.min(f.width / 2, x));
+    if (o.lean) { this.X.copy(f.r); this.Y.copy(f.u); this.Z.copy(f.t).negate(); this.P.copy(f.pos).addScaledVector(f.r, x).addScaledVector(f.u, h); }
+    this.m.makeBasis(this.X, this.Y, this.Z); if (o.yaw) this.m.multiply(R1.makeRotationY((o.yaw * Math.PI) / 180)); const k = o.scale ?? 1; if (k !== 1 || o.sy) this.m.scale(this.X.set(k, k * (o.sy ?? 1), k)); return this.m.setPosition(this.P);
+  }
+  /** Matrix from world coordinates. yaw 0 = local -Z to the north. */
+  w(x: number, y: number, z: number, yaw = 0, scale = 1, sy = 1) { return this.m.makeRotationY((yaw * Math.PI) / 180).scale(this.X.set(scale, scale * sy, scale)).setPosition(x, y, z); }
+  /** Beside the road, facing it. off = metres from the road edge. */
+  side(s: number, sd: number, off: number, h = 0, o: { yaw?: number; scale?: number; abs?: boolean } = {}) { return this.at(s, sd * (this.hw(s) + off), h, { ...o, yaw: (o.yaw ?? 0) + (sd > 0 ? 180 : 0) }); }
+  each(s0: number, s1: number, step: number, f: (s: number, i: number) => void) { const n = Math.max(1, Math.round((s1 - s0) / step)); for (let i = 0; i < n; i++) f(mix(s0, s1, (i + 0.5) / n), i); }
+  ground(x: number, z: number) { return this.site.at(this.site.h, x, z); }
+  free(x: number, z: number, r: number) { return this.site.at(this.site.dRoad, x, z) > r; }
+}
+const R1 = new THREE.Matrix4();
+
+export function populate(w: World) {
+  const { T, S, site, big, prop, veg, far, R } = w, fr = T.makeFrame(), hi = w.density;
+  const lamp = (s: number, sd: number, off = 2.2) => prop.put('lamp', w.side(s, sd, off, 0), WHITE(0.5), 45, 520);
+  const board = (s: number, sd: number, off = 1.7) => prop.put('board', w.side(s, sd, off, -0.1), WHITE(4 + R() * 0.99), 1e9, 420);
+  const palm = (s: number, sd: number, off: number, h = 0, k = 1) => { if (R() > hi) return; const a = R() < 0.72; veg.put(a ? 'palm_a' : 'palm_b', w.side(s, sd, off, h, { yaw: R() * 360, scale: k * (0.88 + R() * 0.3) }), WHITE(1 + R() * 0.99), 60, 900); };
+  const flag = (s: number, sd: number, off: number) => prop.put('flag', w.side(s, sd, off, 0, { yaw: sd > 0 ? 180 : 0 }), WHITE(R() * 0.99), 1e9, 380);
+
+  // ───────── A. grand boulevard ─────────
+  const A0 = S('shellOut', 30) - T.length, A1 = S('t1'), start = S('start');
+  const front = (s: number, hw: number): Pt[] => { const q = hw + QUAY; void s; return [
+    { x: hw + 0.6, h: -0.55, m: STONE, abs: false }, { x: hw + 0.6, h: 0.10, m: STONE }, { x: hw + 4.4, h: 0.12, m: STONE, tag: 10 }, { x: hw + 4.4, h: 0.42, m: STONE }, { x: hw + 4.8, h: 0.42, m: GREEN }, { x: hw + 7.6, h: 0.50, m: GREEN }, { x: hw + 7.9, h: 0.42, m: STONE }, { x: hw + 7.9, h: 0.12, m: STONE },
+    { x: q - 0.5, h: 0.12, m: STONE }, { x: q - 0.5, h: 0.34, m: IVORY }, { x: q + 0.35, h: 0.34, m: IVORY }, { x: q + 0.35, h: -0.25, m: STONE }, { x: q, h: -0.45, m: STONE }, { x: q, h: -14, m: STONE, abs: false }]; };
+  const left = (width: number) => (s: number, hw: number): Pt[] => { void s; return [{ x: -hw - width, h: -1.2, m: STONE }, { x: -hw - width, h: 0.12, m: STONE }, { x: -hw - 0.6, h: 0.10, m: STONE }, { x: -hw - 0.6, h: -0.55 }]; };
+  for (const [a, b] of [[Math.max(0, A0), A1 + 4], [T.length + A0, T.length]]) if (b > a) { w.sweep.run(a, b, 6, front, 150, false); w.sweep.run(a, b, 6, left(27), 150, false); }
+  const bul = (s: number) => (s + T.length) % T.length;
+  w.each(A0, S('t1x', 20), 6, (s) => prop.put('balustrade', w.at(bul(s), w.hw(bul(s)) + QUAY - 0.1, 0.34), WHITE(0.5), 40, 200));
+  w.each(A0 + 20, A1 - 210, 13.5, (s) => palm(bul(s), 1, 6.2, 0.45));
+  w.each(A0 + 26, S('t1x', -20), 40, (s) => lamp(bul(s), 1, 3.0));
+  w.each(start - 110, start + 118, 12, (s) => flag(s, 1, 2.3)); w.each(start - 104, start + 100, 16, (s) => { board(s, 1, 1.6); });
+  // grandstands on the city side, crowd added by life.ts from the same stations
+  for (const s of STANDS(start)) big.put('stand', w.side(s, -1, 5.2, 0), WHITE(R() * 0.99), 110);
+  big.put('gantry', w.at(start, 0, 0), WHITE(0.5)); prop.put('timing_tower', w.side(start - 33, 1, 5, 0, { yaw: 180 }), WHITE(0.5), 200); prop.put('timing_tower', w.side(start + 122, -1, 7, 0), WHITE(0.5), 200);
+  // rib colonnade between the sun and the road: this is what flickers
+  w.each(A1 - 196, A1 + 12, 11, (s, i) => big.put('sickle', w.side(s, 1, 3.4, 0, { scale: 1.08 + 0.1 * Math.sin(i * 0.7) }), WHITE(0.5), 140, 900));
+  w.each(A1 - 196, A1 - 10, 22, (s) => { palm(s, 1, 9.5, 0.1); prop.put('planter', w.side(s + 11, 1, 9.6, 0.1), WHITE(0.5), 60, 260); });
+  w.each(A0 + 4, start - 132, 14, (s) => { palm(bul(s), -1, 5.5 + 3 * R(), 0.1); }); w.each(A0 + 10, start - 132, 28, (s) => prop.put('planter', w.side(bul(s), -1, 3, 0.1), WHITE(0.5), 60, 260));
+  w.each(start + 134, A1 + 40, 15, (s) => palm(s, -1, 6 + 4 * R(), 0.1)); w.each(start + 140, A1, 30, (s) => { prop.put('planter', w.side(s, -1, 3, 0.1), WHITE(0.5), 60, 260); lamp(s + 12, -1, 2.2); });
+  big.put('arch_b', w.at(bul(A0 + 58), 0, 0), WHITE(0.5), 160); big.put('arch_a', w.at(start - 150, 0, 0), WHITE(0.5), 160); big.put('arch_b', w.at(A1 - 214, 0, 0, { scale: 1.02 }), WHITE(0.5), 160);
+  // first row of the city: hanging gardens, one after another, never the same rhythm
+  const row = ['terrace_a', 'terrace_d', 'terrace_b', 'terrace_a', 'terrace_c', 'terrace_d', 'terrace_b', 'terrace_a', 'terrace_d'];
+  w.each(A0 - 150, A1 + 20, 74, (s, i) => big.put(row[i % row.length], w.side(bul(s), -1, 60 + (i % 3) * 7, -0.4, { yaw: 180 * (i % 2) + (R() - 0.5) * 24, scale: 0.92 + R() * 0.22 }), WHITE(R() * 0.99), 210));
+
+  // ───────── B. marina sweeper ─────────
+  w.sweep.run(A1 + 4, S('t1x', 34), 5, front, 150, false); w.sweep.run(A1 + 4, S('t1x', 60), 5, left(24), 150, false);
+  w.each(A1 + 10, S('t1x', 30), 14, (s, i) => { palm(s, 1, 9, 0.45); if (i % 2) lamp(s, -1, 2.2); else palm(s, -1, 7, 0.1); });
+  w.each(A1 + 14, S('t1x', -30), 10.6, (s) => board(s, -1, 1.5));
+  big.put('arch_a', w.at(A1 + 62, 0, 0), WHITE(0.5), 160); big.put('arch_a', w.at(A1 + 142, 0, 0), WHITE(0.5), 160); big.put('arch_b', w.at(S('t1x', -18), 0, 0), WHITE(0.5), 160);
+  w.each(A1 + 60, S('t1x', 60), 84, (s, i) => big.put(['terrace_b', 'terrace_a', 'terrace_d', 'terrace_a'][i % 4], w.side(s, -1, 56 + 8 * (i % 2), -0.4, { yaw: i * 70 }), WHITE(R() * 0.99), 210));
+
+  // ───────── the city behind ─────────
+  const kinds = ['terrace_a', 'tower_a', 'terrace_c', 'tower_b', 'tower_c', 'terrace_b', 'tower_d', 'terrace_d'], placed: [number, number, number][] = [];
+  T.frameAt(S('t1', 60), fr); const c0 = fr.pos.clone();
+  for (let i = 0; i < 900 && placed.length < 74 * (0.5 + hi * 0.5); i++) {
+    const a = R() * Math.PI * 2, d = 90 + 1250 * Math.pow(R(), 1.5), x = c0.x - 60 + Math.cos(a) * d, z = c0.z + 200 + Math.sin(a) * d * 0.95; if (x < -690 || z < -1240 || z > 900) continue;
+    if (site.at(site.land, x, z) < 34 || site.at(site.city, x, z) < 0.9 || !w.free(x, z, 52)) continue; const tall = R(), k = tall < 0.55 ? kinds[Math.floor(R() * 8)] : ['tower_a', 'tower_b', 'tower_c', 'tower_d'][Math.floor(R() * 4)], r = k[1] === 'e' ? 46 : 36;
+    if (big.meshes.length || placed.some(([px, pz, pr]) => (px - x) ** 2 + (pz - z) ** 2 < (pr + r) ** 2)) continue; if (nearRow(w, x, z)) continue; placed.push([x, z, r]);
+    big.put(k, w.w(x, w.ground(x, z) - 1, z, R() * 360, 0.85 + R() * 0.45, 0.8 + R() * 0.65), WHITE(R() * 0.99), 190);
+  }
+  // skyline across the water, in the haze
+  for (let i = 0; i < 46 * (0.4 + 0.6 * hi); i++) { const a = mix(-1.42, 0.36, R()), d = 1500 + 1500 * R(), x = 300 + Math.sin(a) * d * 1.05, z = -300 - Math.cos(a) * d * 0.92; if (x > 1050 && z > -1500) continue; far.put(['tower_a', 'tower_b', 'tower_c', 'tower_d', 'sail_a'][Math.floor(R() * 5)], w.w(x, -2, z, R() * 360, 1.2 + R() * 1.1, 0.9 + R() * 0.8), WHITE(R() * 0.99), 0); }
+  for (let i = 0; i < 26; i++) { const a = 1.35 + (i / 26) * 2.6 + R() * 0.12, d = 2100 + 3600 * R(), k = 0.7 + 1.5 * R(); if (Math.abs(a - 1.01) < 0.16) continue; far.put('karst', w.w(900 + Math.sin(a) * d, -6, -100 - Math.cos(a) * d, R() * 360, k, 0.8 + 0.9 * R()), WHITE(R()), 0); }
+  for (const [a, d, k] of [[0.62, 3900, 1.5], [0.80, 5200, 2.0], [1.24, 4600, 1.7], [0.42, 3000, 1.2]] as const) far.put('karst', w.w(900 + Math.sin(a) * d, -6, -100 - Math.cos(a) * d, a * 200, k), WHITE(0.3), 0);
+
+  // ───────── C. viaduct esses between the sail towers ─────────
+  const C0 = S('t1x', 40), C1 = S('helixIn');
+  w.each(C0 + 30, C1 + 20, 52, (s) => pier(w, s)); w.each(C0 + 10, C1, 34, (s, i) => lamp(s, i % 2 ? 1 : -1, 1.0));
+  w.each(S('esses', -10), S('helixIn', -20), 62, (s, i) => big.put(i % 3 === 1 ? 'arch_b' : 'arch_a', w.at(s, 0, 0, { yaw: i % 2 ? 180 : 0, scale: 0.98 }), WHITE(0.5), 170));
+  for (const [m, d, sd, off, k, yaw, sc] of [['esses', 40, 1, 66, 'sail_a', 200, 1], ['e1', -10, -1, 62, 'sail_b', 40, 1.12], ['e1', 92, 1, 74, 'sail_b', 160, 1.05], ['e2', 30, -1, 78, 'sail_a', 20, 0.96], ['helixIn', -30, 1, 70, 'sail_b', 230, 0.9]] as const) {
+    const s = S(m, d); T.frameAt(s, fr); const x = fr.pos.x + fr.r.x * sd * off, z = fr.pos.z + fr.r.z * sd * off; big.put('sail_base', w.w(x, 0, z, yaw), WHITE(0.5), 170); big.put(k, w.w(x, 6, z, yaw, sc), WHITE(0.5), 300);
+  }
+  w.each(S('e1', 20), S('e2', -20), 10.6, (s) => board(s, -1, 1.2));
+
+  // ───────── D. the spire and its helix ─────────
+  const H = helix(T, S); big.put('spire', w.w(H.x, 6, H.z, 20), WHITE(0.5), 420); big.put('spire_base', w.w(H.x, 0, H.z), WHITE(0.5), 300);
+  w.each(S('helixIn', 30), S('helixOut', -10), 60, (s) => { T.frameAt(s, fr); const a = Math.atan2(-(fr.pos.z - H.z), fr.pos.x - H.x), hw = fr.width / 2, d = Math.hypot(fr.pos.x - H.x, fr.pos.z - H.z) - hw - 62; big.put('strut', w.w(H.x + Math.cos(a) * d, fr.pos.y - 0.2, H.z - Math.sin(a) * d, (a * 180) / Math.PI), WHITE(0.5), 260); });
+  w.each(S('helixIn', 20), S('helixOut'), 30, (s) => lamp(s, -1, 1.0));
+  for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.283, r = 58; veg.put('palm_a', w.w(H.x + Math.cos(a) * r, 2.6, H.z + Math.sin(a) * r, i * 77, 1.1), WHITE(1 + R() * 0.99), 60, 900); }
+
+  // ───────── E. downhill, F. harbour jump ─────────
+  for (const s of [S('crest', -46), S('crest', 62), S('crest', 170)]) big.put('pylon', w.at(s, 0, 0, { yaw: s > S('crest') ? 0 : 0 }), WHITE(0.5), 320);
+  cables(w, [S('crest', -46), S('crest', 62), S('crest', 170)]);
+  w.each(S('helixOut', 20), S('jump.lip', -10), 48, (s, i) => { if (Math.min(...[S('crest', -46), S('crest', 62), S('crest', 170)].map((q) => Math.abs(q - s))) > 14) pier(w, s); lamp(s, i % 2 ? 1 : -1, 1.0); });
+  w.each(S('run', -60), S('jump.lip', -36), 10.6, (s) => { board(s, 1, 1.2); board(s, -1, 1.2); });
+  big.put('tusk', w.at(S('jump.lip', -6), 0, 0), WHITE(0.5), 260); big.put('tusk', w.at(S('jump.land', 16), 0, 0, { yaw: 180 }), WHITE(0.5), 260); big.put('arch_b', w.at(S('jump.lip', -96), 0, 0), WHITE(0.5), 170);
+  { T.frameAt(S('jump.land', 40), fr); const x = fr.pos.x + fr.r.x * -44, z = fr.pos.z + fr.r.z * -44; big.put('lighthouse', w.w(x, 1, z, 0, 1.15), WHITE(0.5), 300); for (let i = 0; i < 22; i++) { const a = R() * 6.28, r = 9 + R() * 14; prop.put('rock', w.w(x + Math.cos(a) * r, 0.2 + R() * 1.2, z + Math.sin(a) * r, R() * 360, 1 + R() * 1.6), WHITE(R()), 70, 700); } }
+
+  // ───────── G. breakwater, trench, H. tunnel mouth ─────────
+  const [t0, t1, t2, t3] = site.tun, wall = (a: number, b: number) => (s: number, hw: number, y: number): Pt[] => { const k = ss(a, a + 24, s) * ss(b + 0.1, b - 0.1, s), top = Math.max(y + 0.05, mix(y + 0.05, 4.2, k)); return [{ x: hw + 0.7, h: y - 1.3, abs: true, m: IVORY }, { x: hw + 0.9, h: top, abs: true, m: IVORY }, { x: hw + 1.6, h: top + 0.35, abs: true, m: IVORY }, { x: hw + 3.4, h: top + 0.35, abs: true, m: STONE }, { x: hw + 11, h: top - 0.2, abs: true, m: STONE }, { x: hw + 11, h: top - 7, abs: true }]; };
+  const mirror = (f: (s: number, hw: number, y: number) => Pt[]) => (s: number, hw: number, y: number) => f(s, hw, y).map((p) => ({ ...p, x: -p.x }));
+  const wA = wall(S('landed', 20), t1 + 8), wB = (s: number, hw: number, y: number): Pt[] => { const k = ss(t3 + 26, t2 + 4, s), top = Math.max(y + 0.05, mix(y + 0.05, 5.6, k)); return [{ x: hw + 0.7, h: y - 1.3, abs: true, m: IVORY }, { x: hw + 0.9, h: top, abs: true, m: IVORY }, { x: hw + 1.6, h: top + 0.35, abs: true, m: IVORY }, { x: hw + 3.4, h: top + 0.35, abs: true, m: STONE }, { x: hw + 11, h: top - 0.2, abs: true, m: STONE }, { x: hw + 11, h: top - 7, abs: true }]; };
+  w.sweep.run(S('landed', 10), t1 + 6, 4, wA, 120, false); w.sweep.run(S('landed', 10), t1 + 6, 4, mirror(wA), 120, true); w.sweep.run(t2 - 6, t3 + 60, 4, wB, 120, false); w.sweep.run(t2 - 6, t3 + 60, 4, mirror(wB), 120, true);
+  // light line at eye height leads into the dark
+  const line = (sd: number) => (s: number, hw: number): Pt[] => { void s; return [{ x: sd * (hw + 0.72), h: 0.9, m: LAMP }, { x: sd * (hw + 0.73), h: 1.0, m: LAMP }]; };
+  w.sweep.run(t0 - 30, t1, 4, line(1), 120); w.sweep.run(t0 - 30, t1, 4, line(-1), 120, true);
+  big.put('portal', w.at(t1 + 1, 0, 0), WHITE(0.5), 220); big.put('portal', w.at(t2 - 1, 0, 0, { yaw: 180 }), WHITE(0.5), 220);
+  w.each(S('jump.land', 60), t1 - 8, 15, (s, i) => { palm(s, i % 2 ? 1 : -1, 14 + 7 * R(), 0); if (i % 3 === 0) lamp(s, i % 2 ? -1 : 1, 2.2); }); w.each(S('jump.land', 70), t0 - 20, 10.6, (s, i) => { if (i % 5 < 3) board(s, 1, 1.6); });
+  w.each(S('jump.land', 20), t1 + 10, 9, (s) => { for (const sd of [-1, 1]) { if (R() > 0.75 * hi + 0.2) continue; T.frameAt(s, fr); const o = sd * (fr.width / 2 + 19 + 9 * R()), x = fr.pos.x + fr.r.x * o, z = fr.pos.z + fr.r.z * o; prop.put('rock', w.w(x, Math.max(-0.6, w.ground(x, z) - 0.3), z, R() * 360, 0.6 + R() * 1.2), WHITE(R()), 60, 420); } });
+
+  // ───────── I. exit, amphitheatre hairpin ─────────
+  const hp = hairpin(T, S);
+  for (let i = -8; i <= 8; i++) { const a = hp.a + (i * 11.25 * Math.PI) / 180; big.put('amphi', w.w(hp.x + 0, hp.y - 0.6, hp.z, (-a * 180) / Math.PI, 1.06), WHITE(R() * 0.99), 170); }
+  big.put('tide', w.w(hp.x, hp.y - 0.4, hp.z, 40, 1.25), WHITE(0.5), 260);
+  for (let i = 0; i < 20; i++) { const a = (i / 20) * 6.283, r = 33 + 5 * (i % 2); palmAt(w, hp.x + Math.cos(a) * r, hp.z + Math.sin(a) * r, 1); }
+  w.each(S('hairA', 4), S('hairX', -10), 10.6, (s) => board(s, -1, 1.4)); w.each(S('hairA', 6), S('hairX'), 26, (s) => { lamp(s, 1, 2.0); flag(s + 9, 1, 2.6); });
+  w.each(t3 + 30, S('hairA', 30), 13, (s, i) => { palm(s, i % 2 ? 1 : -1, 6 + 5 * R(), -0.6); });
+  big.put('arch_a', w.at(S('hairA', -14), 0, 0), WHITE(0.5), 170); big.put('arch_b', w.at(S('hairX', 34), 0, 0), WHITE(0.5), 170);
+
+  // ───────── J. garden canyon ─────────
+  for (const sd of [-1, 1]) for (let s = S('canyon', 14); s < S('canyonX', 6);) { const k = T.frameAt(s, fr).kappa * -sd, o = fr.width / 2 + 4.6; big.put('garden_wall', w.side(s, sd, 4.6 + 0.5 * Math.sin(s * 0.05), -0.75), WHITE(R() * 0.99), 95, 900); s += 17 / Math.max(0.72, 1 + k * o * 1.05); }
+  w.each(S('canyon', 22), S('canyonX', 2), 11.5, (s) => big.put('cage', w.at(s, 0, 0), WHITE(0.5), 90)); w.each(S('canyon', 18), S('canyonX'), 24, (s, i) => prop.put('planter', w.side(s, i % 2 ? 1 : -1, 2.1, -0.1), WHITE(0.5), 50, 200));
+  const ledge = (sd: number) => (s: number, hw: number): Pt[] => { void s; return [{ x: sd * (hw + 0.6), h: -0.5, m: IVORY }, { x: sd * (hw + 0.6), h: 0.14, m: STONE }, { x: sd * (hw + 6.5), h: 0.18, m: STONE }]; };
+  for (const [a, b] of [[S('canyon', 4), S('canyonX', 14)]]) { w.sweep.run(a, b, 5, ledge(1), 150, false); w.sweep.run(a, b, 5, ledge(-1), 150, true); }
+
+  // ───────── K. palm promenade, two lanes ─────────
+  const K0 = S('split', 24), K1 = S('splitX', -14);
+  w.each(K0, K1, 13, (s) => { const a = R() < 0.8; veg.put(a ? 'palm_a' : 'tree', w.at(s, 0, 0.8, { yaw: R() * 360, scale: a ? 1.0 : 0.8 }), WHITE(1 + R() * 0.99), 70, 900); });
+  const pool = (sd: number) => (s: number, hw: number): Pt[] => { const u = ss(K0 + 4, K0 + 5, s) * ss(K1 - 4, K1 - 5, s); void u; return [{ x: sd * (hw + 0.6), h: -0.5, m: STONE }, { x: sd * (hw + 0.6), h: 0.12, m: STONE }, { x: sd * (hw + 2.6), h: 0.12, m: IVORY }, { x: sd * (hw + 2.6), h: 0.45, m: IVORY }, { x: sd * (hw + 3.1), h: 0.45, m: IVORY }, { x: sd * (hw + 3.1), h: 0.22, m: WATER }, { x: sd * (hw + 8.6), h: 0.22, m: IVORY }, { x: sd * (hw + 8.6), h: 0.45, m: IVORY }, { x: sd * (hw + 9.1), h: 0.45, m: IVORY }, { x: sd * (hw + 9.1), h: 0.12, m: STONE }, { x: sd * (hw + 14), h: 0.12, m: STONE }, { x: sd * (hw + 14), h: -1.6, m: STONE }]; };
+  w.sweep.run(K0 - 10, K1 + 10, 6, pool(1), 150, false); w.sweep.run(K0 - 10, K1 + 10, 6, pool(-1), 150, true);
+  w.each(K0, K1, 15, (s, i) => { for (const sd of [-1, 1]) { palm(s, sd, 11.6, 0.12, 1.08); if (i % 3 === 0) lamp(s + 6, sd, 1.6); if (i % 3 === 1) flag(s + 4, sd, 1.9); } });
+  for (const [d, sd, off] of [[40, 1, 48], [150, 1, 52], [92, -1, 46], [214, -1, 50]] as const) { const s = S('split', d); T.frameAt(s, fr); const x = fr.pos.x + fr.r.x * sd * (fr.width / 2 + off), z = fr.pos.z + fr.r.z * sd * (fr.width / 2 + off); big.put('pavilion', w.w(x, Math.max(1.5, w.ground(x, z)) - 0.3, z, R() * 360, 1.05), WHITE(0.5), 150); }
+  big.put('arch_b', w.at(S('split', 6), 0, 0, { scale: 1.16 }), WHITE(0.5), 170); big.put('arch_b', w.at(S('splitX', 14), 0, 0, { scale: 1.08 }), WHITE(0.5), 170); big.put('arch_a', w.at(S('split', 130), 0, 0, { scale: 1.2 }), WHITE(0.5), 170);
+
+  // ───────── L. beach esses, causeway ─────────
+  w.each(S('home', 6), S('h2', 30), 12, (s, i) => { palm(s, i % 2 ? 1 : -1, 5 + 7 * R(), -0.7); if (i % 3 === 0) lamp(s, i % 2 ? -1 : 1, 1.4); }); w.each(S('home', 10), S('h1', -14), 10.6, (s) => board(s, -1, 1.4)); w.each(S('h1', 74), S('h2', -10), 10.6, (s) => board(s, 1, 1.4));
+  big.put('arch_a', w.at(S('h1', 20), 0, 0), WHITE(0.5), 170);
+  const cw0 = S('h2', 24), cw1 = S('shellIn', 6), body = (s: number, hw: number, y: number): Pt[] => { const arch = Math.abs(((s / 13) % 1) - 0.5) * 2, lo = Math.max(-2.2, y - 1.7 - 3.4 * Math.pow(arch, 5)); return [{ x: hw + 0.5, h: -0.5, m: IVORY }, { x: hw + 1.6, h: -0.35, m: IVORY }, { x: hw + 1.9, h: -0.75, m: IVORY }, { x: hw + 1.1, h: -1.5, m: IVORY }, { x: hw + 0.5, h: lo, abs: true, m: IVORY, ao: 0.5 }, { x: 0, h: lo - 0.2, abs: true, ao: 0.4 }]; };
+  w.sweep.run(cw0, cw1, 1.6, body, 110, true); w.sweep.run(cw0, cw1, 1.6, mirror(body), 110, false);
+  w.each(cw0 + 10, cw1 - 10, 38, (s, i) => lamp(s, i % 2 ? 1 : -1, 1.0)); for (const [m, d] of [['bridge', -30], ['bridge', 30], ['cause', -210], ['h2', 110]] as const) big.put(d % 60 === 30 ? 'arch_a' : 'arch_b', w.at(S(m, d), 0, 0), WHITE(0.5), 170);
+  // sand islands: villas on stilts, palms, rocks
+  ISLES.forEach(([x, z, a, b, r], i) => {
+    const cs = Math.cos((r * Math.PI) / 180), sn = Math.sin((r * Math.PI) / 180), n = Math.round(a * b * 0.012 * hi) + 5;
+    for (let k = 0; k < n; k++) { const u = (R() * 2 - 1) * 0.8, v = (R() * 2 - 1) * 0.6, px = x + u * a * cs - v * b * sn, pz = z + u * a * sn + v * b * cs, y = w.ground(px, pz); if (y > 0.9 && w.free(px, pz, 5)) { if (R() < 0.12) veg.put('bush_f', w.w(px, y, pz, R() * 360, 1.5 + R()), WHITE(R() * 0.99), 60, 300); else palmAt(w, px, pz, 0.9 + R() * 0.35); } }
+    for (let k = 0; k < 3; k++) { const an = R() * 6.28, px = x + Math.cos(an) * (a + 9) * cs - Math.sin(an) * (b + 9) * sn, pz = z + Math.cos(an) * (a + 9) * sn + Math.sin(an) * (b + 9) * cs; if (w.free(px, pz, 26) && w.ground(px, pz) < 0.4 && i < 12) big.put('villa', w.w(px, 4.6, pz, R() * 360, 1.1), WHITE(0.5), 130, 1400); }
+  });
+
+  // ───────── planting on every green slope ─────────
+  const n = Math.round(2600 * hi); let made = 0;
+  for (let i = 0; i < n * 4 && made < n; i++) {
+    const x = mix(1030, 2130, R()), z = mix(80, 640, R()), y = w.ground(x, z); if (y < 1.3 || site.at(site.dRoad, x, z) < 7.5) continue; const l = site.at(site.land, x, z), f = fbm2(x * 0.02 + 3, z * 0.02), s = site.at(site.sRoad, x, z);
+    if (s > S('hairA', -10) && s < S('hairX', 10) && site.at(site.dRoad, x, z) < 56) continue; if (s > S('canyon') && s < S('canyonX', 20) && site.at(site.dRoad, x, z) < 13) continue; if (Math.hypot(x - hp.x, z - hp.z) < 118) continue;
+    const yN = w.ground(x + 3, z), sl = Math.abs(yN - y) / 3; if (sl > 0.9) continue; made++;
+    const q = R(); if (l < 12) { if (q < 0.55) palmAt(w, x, z, 0.8 + R() * 0.45); else if (q < 0.7) prop.put('rock', w.w(x, y - 0.4, z, R() * 360, 0.4 + R() * 0.8), WHITE(R()), 50, 300); continue; }
+    if (f > 0.52 ? q < 0.42 : q < 0.14) veg.put('tree', w.w(x, y - 0.2, z, R() * 360, 0.75 + R() * 0.6), R() < 0.42 ? WHITE(1 + R() * 0.99) : tint(R() < 0.5 ? '#f3c14a' : '#e9d9ff', 1 + R() * 0.99), 55, 800); else if (q < 0.55) palmAt(w, x, z, 0.8 + R() * 0.45); else veg.put(R() < 0.4 ? 'bush_f' : 'bush', w.w(x, y - 0.1, z, R() * 360, 1.4 + R() * 1.8), R() < 0.5 ? WHITE(R() * 0.99) : tint('#ffd9ef', R() * 0.99), 40, 300);
+  }
+  // city greens
+  for (let i = 0; i < 520 * hi; i++) { const x = mix(-330, 460, R()), z = mix(-900, 380, R()); if (site.at(site.city, x, z) < 0.95 || site.at(site.land, x, z) < 22 || !w.free(x, z, 30)) continue; if (R() < 0.6) palmAt(w, x, z, 1); else veg.put('tree', w.w(x, w.ground(x, z), z, R() * 360, 0.9 + R() * 0.5), WHITE(1 + R() * 0.99), 55, 800); }
+  void DARK; void FACADE; void TRIM; void WOOD;
+}
+
+const palmAt = (w: World, x: number, z: number, k: number) => { const y = w.ground(x, z); if (y < 0.7) return; w.veg.put(w.R() < 0.5 ? 'palm_a' : 'palm_b', w.w(x, y - 0.2, z, w.R() * 360, k), WHITE(1 + w.R() * 0.99), 60, 900); };
+const nearRow = (w: World, x: number, z: number) => { const d = w.site.at(w.site.dRoad, x, z); return d < 100 && w.site.at(w.site.sRoad, x, z) < w.S('t1x', 80); };
+export const STANDS = (start: number) => Array.from({ length: 11 }, (_, i) => start - 108 + i * 18.2);
+
+function pier(w: World, s: number) {
+  const f = w.T.frameAt(s, w.T.makeFrame()), y = f.pos.y; if (y < 7) return; const m = w.at(s, 0, 0).clone(), e = m.elements, x = e[12], z = e[14]; if (w.site.at(w.site.h, x, z) > y - 9 || !clearBelow(w, s)) return;
+  w.big.put('pier_top', m, WHITE(0.5), 120); const top = y - 14; if (top > 1) w.big.put('pier_shaft', w.at(s, 0, -14, { sy: top - 0.2 }), WHITE(0.5), 200); w.big.put('pier_foot', w.at(s, 0, Math.min(0, top), { abs: true }), WHITE(0.5), 120);
+}
+/** No pier may land on a lower road. */
+function clearBelow(w: World, s: number) { const f = w.T.frameAt(s, w.T.makeFrame()), g = w.T.makeFrame(); for (let q = 0; q < w.T.length; q += 6) { if (Math.abs(w.T.delta(q, s)) < 60) continue; w.T.frameAt(q, g); if (g.pos.y < f.pos.y && Math.hypot(g.pos.x - f.pos.x, g.pos.z - f.pos.z) < 20) return false; } return true; }
+
+export function helix(T: TrackRuntime, S: Station) { const f = T.makeFrame(); let x = 0, z = 0, n = 0; const a = S('helixIn', 60), L = (S('helixOut', -60) - a) / 1.0; for (let i = 0; i < 200; i++) { T.frameAt(a + (L * i) / 200, f); const k = 1 / Math.max(1e-4, Math.abs(f.kappa)); x += f.pos.x + f.r.x * Math.sign(f.kappa) * k; z += f.pos.z + f.r.z * Math.sign(f.kappa) * k; n++; } return { x: x / n, z: z / n }; }
+export function hairpin(T: TrackRuntime, S: Station) { const f = T.makeFrame(), m = (S('hairA') + S('hairX')) / 2; T.frameAt(m, f); const R = 1 / Math.abs(f.kappa), sg = Math.sign(f.kappa), x = f.pos.x + f.r.x * sg * R, z = f.pos.z + f.r.z * sg * R; return { x, z, y: f.pos.y, r: R, a: Math.atan2(f.pos.z - z, f.pos.x - x) }; }
+
+/** Stay cables of the downhill viaduct. */
+function cables(w: World, at: number[]) {
+  const f = w.T.makeFrame(), top = new V(), p = new V();
+  for (const s of at) { w.T.frameAt(s, f); top.copy(f.pos); top.y += 56; for (const sd of [-1, 1]) for (const d of [-44, -34, -24, 24, 34, 44]) { w.T.toWorld(s + d, sd * (w.hw(s + d) + 0.5), -0.3, p); const a = top.clone().setY(top.y - (44 - Math.abs(d)) * 0.35), n = p.clone().sub(a).normalize(), u = new V().crossVectors(n, UP).normalize(), v = new V().crossVectors(u, n); w.sweep.loft([a, p.clone()].map((c) => [0, 1, 2, 3, 0].map((q) => c.clone().addScaledVector(u, 0.09 * Math.cos(q * 1.5708)).addScaledVector(v, 0.09 * Math.sin(q * 1.5708)))), TRIM); } w.sweep.flush(); }
+}
