@@ -4,7 +4,7 @@ import {
   TrackFlag, type CarSpec, type Difficulty, type EmpState, type EventBus, type GameMode, type ItemBoxState, type ItemId, type Livery,
   type MineState, type MissileState, type PhotonState, type RaceState,
 } from '../core/types';
-import { clamp, clamp01, createRng, damp, lerp, primeNumbers, type Rng } from '../core/math';
+import { clamp, clamp01, createRng, damp, lerp, primeNumbers, smoothstep, type Rng } from '../core/math';
 import { autopilot, createDriver, drive, SKILL, type Driver } from './ai';
 import type { Ghost, GhostRecorder } from './ghost';
 import { ROSTER, type Racer } from './roster';
@@ -59,15 +59,17 @@ const ODDS: number[][] = [
 ];
 const LEN = 4.3;
 /**
- * See `direct`. `slots`: where the rivals would like to be, metres ahead (+) of or behind (-) the person, best rival first; `last`: the same for the finish.
- * `ease`: how much cornering speed a rival gives away at most, `motor`: how much engine. `free` metres around the slot nothing happens, `soft` metres further effort is all in.
- * `form`: how far the whole field may adapt to the person's pace, down and up. Narrower = the better driver gains more from it.
+ * See `direct`. Rivals are sorted by talent before the start: the first four are the front group, then two of the midfield, then the straggler.
+ * `slots`: where the front group would like to be, metres ahead (+) of or behind (-) the person. `pull`: how much effort they put into that at most, all of it `soft` metres off.
+ * `talent`: effort each rival has less than the best one. `form`: the range in which the front group adapts to the person's pace. Someone faster than its top end drives away
+ * from them, someone slower than its bottom end is left behind and has to deal with the midfield.
+ * `ease`: cornering speed given away at effort -1, `motor`: engine. `wait`: a lone leader starts to look back at this gap, metres.
  */
-export interface Direction { slots: number[]; last: number[]; ease: number; motor: number; free: number; soft: number; form: [number, number]; wait: number }
+export interface Direction { slots: number[]; pull: number; soft: number; talent: number[]; form: [number, number]; ease: number; motor: number; wait: number }
 export const DIRECTOR: Record<Difficulty, Direction> = {
-  cadet: { slots: [38, 20, 4, -14, -32, -52, -74], last: [10, -2, -14, -26, -40, -56, -76], ease: 0.16, motor: 0.05, free: 20, soft: 120, form: [-0.6, 0.35], wait: 22 },
-  pro: { slots: [52, 32, 14, -4, -24, -46, -70], last: [16, 2, -12, -26, -42, -58, -78], ease: 0.17, motor: 0.055, free: 25, soft: 160, form: [-0.3, 0], wait: 22 },
-  apex: { slots: [60, 38, 18, -2, -22, -44, -70], last: [16, 2, -12, -26, -42, -58, -78], ease: 0.18, motor: 0.06, free: 25, soft: 130, form: [-0.4, 0.1], wait: 22 },
+  cadet: { slots: [26, 10, -6, -22], pull: 0.6, soft: 80, talent: [0, 0, -0.03, -0.06, -0.25, -0.35, -0.5], form: [-0.4, 0.75], ease: 0.16, motor: 0.05, wait: 22 },
+  pro: { slots: [24, 10, -6, -20], pull: 0.75, soft: 70, talent: [0, 0, -0.03, -0.06, -0.28, -0.42, -0.65], form: [-0.25, 0.42], ease: 0.17, motor: 0.055, wait: 25 },
+  apex: { slots: [30, 12, -6, -24], pull: 0.6, soft: 80, talent: [0, 0, -0.03, -0.06, -0.25, -0.35, -0.5], form: [-0.6, 0.1], ease: 0.18, motor: 0.06, wait: 28 },
 };
 
 export function createRace(o: RaceOptions): Race {
@@ -177,25 +179,27 @@ export function createRace(o: RaceOptions): Race {
 
   /** Where the people are: one car, or the middle between two. */
   function people() { let a = 0, m = 0; for (let i = 0; i < n; i++) if (cars[i].info.isPlayer) { a += cars[i].progress; m++; } return m ? a / m : cars[playerIndex].progress; }
+  /** Place in the talent order, 0 = best. Mostly the driver's own pace, a little the day. */
+  const talent = new Int32Array(n);
+  { const day = createRng((o.seed ?? 1) ^ 0x51ed270b), v = cars.map((c, i) => ({ i, p: drivers[i].who.pace + day.range(-0.025, 0.025), me: c.info.isPlayer })); let k = 0; for (const q of v.filter((q) => !q.me).sort((x, y) => y.p - x.p)) talent[q.i] = Math.min(6, k++); }
   /**
-   * Race director. The field as a whole finds the pace of the person playing (`pace`, slowly), and each rival looks for a place in the pack around them (quickly).
-   * What it turns is `effort`, -1..1: how hard a driver tries in corners, how often they drift for a boost, how soon they fire a surge. Nobody gets more engine
-   * than the person's car has, and effort is limited, so a better drive still wins and a poor one still loses.
+   * Race director. The front group finds the pace of the person playing (`pace`, slowly, within the limits of the class) and looks for a place around them (weakly).
+   * The midfield and the stragglers just drive their race. All of it goes through `effort`, -1..1: how hard a driver tries in corners, how often they drift for a boost,
+   * how soon they fire a surge. Nobody gets more engine than the person's car has. In the last third of the final lap everybody is on their own.
    */
   let pace = 0;
   function direct() {
     if (o.mode === 'attract' || solo || race.time < 4) return;
-    const q = DIRECTOR[o.difficulty], base = SKILL[o.difficulty].top, at = people(), late = clamp01((at / (laps * L)) * laps - (laps - 1)), form = clamp(pace, q.form[0], q.form[1]); let k = 0, sum = 0, m = 0;
-    for (let p = 0; p < n; p++) {
-      const i = order[p]; if (cars[i].info.isPlayer) continue; const c = cars[i], j = Math.min(6, k++); if (c.finished) continue;
-      let e = c.progress - at - lerp(q.slots[j], q.last[j], late); sum += clamp(e, -200, 200); m++;
-      let u = clamp(-(Math.abs(e) < q.free ? 0 : (e - Math.sign(e) * q.free) / q.soft), -1, 1);
-      // alone in front: wait for the others
-      if (p === 0) { const gap = c.progress - cars[order[1]].progress; if (gap > q.wait) u = Math.min(u, -(gap - q.wait) / 40); }
-      const want = clamp(form + u, -1, 1), d = drivers[i]; d.effort += (want - d.effort) * 0.012; e = d.effort;
+    const q = DIRECTOR[o.difficulty], base = SKILL[o.difficulty].top, at = people(), late = at / L - (laps - 1), own = smoothstep(0.62, 0.72, late), form = clamp(pace, q.form[0], q.form[1]); let sum = 0, m = 0;
+    for (let i = 0; i < n; i++) {
+      const c = cars[i], j = talent[i]; if (c.info.isPlayer || c.finished) continue; let u = 0;
+      if (j < 4) { const e = c.progress - at - q.slots[j]; sum += clamp(e, -200, 200); m++; u = clamp(-e / q.soft, -1, 1) * q.pull; }
+      // alone in front: no reason to push
+      if (order[0] === i) { const gap = c.progress - cars[order[1]].progress; if (gap > q.wait) u = Math.min(u, -(gap - q.wait) / 90); }
+      const d = drivers[i], want = clamp(form + q.talent[j] + u * (1 - 0.85 * own), -1, 1); d.effort += (want - d.effort) * 0.012; const e = d.effort;
       c.band += (base + (e > 0 ? e * (1 - base) : e * q.motor) - c.band) * 0.008; d.ease = q.ease;
     }
-    if (m) pace = clamp(pace - (sum / m / 60) * (STEP / 9), -1, 1);
+    if (m && own === 0) pace = clamp(form - (sum / m / 60) * (STEP / 25), -1, 1);
   }
 
   // ── laps, pads, pickups ──

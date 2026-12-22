@@ -23,17 +23,22 @@ const fails = []; const check = (ok, msg) => { if (!ok) fails.push(msg); };
 if (arg('feel')) { const { feel } = await import('./lib/feel.mjs'); await feel(H, specs, arg('png')); process.exit(0); }
 
 if (arg('human')) {
-  const med = (a) => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; }, pct = (v) => `${Math.round(v * 100)}%`.padStart(4), who = arg('who'), all = {};
-  const plan = [['beginner', 'cadet'], ['decent', 'cadet'], ['decent', 'pro'], ['expert', 'pro'], ['decent', 'apex'], ['expert', 'apex']].filter(([w, d]) => (!klass || d === klass) && (!who || w === who));
-  for (const [w, d] of plan) {
-    const rows = []; for (const def of defs.filter((q) => q.id !== 'proving' || only)) {
-      const R = Array.from({ length: races }, (_, i) => H.runHuman(def, d, 500 + i * 23, specs, H.HUMANS[w])); rows.push([def.id, R]);
-    }
-    console.log(`\n${w} on ${d}, ${races} races per circuit\n            margin  <1.5s  2+ in 40m  alone  leader<150m (after 1 min)  mean lead  last-lap lead change  place (wins)  behind winner  1st-8th  hits  walls  falls  tiers/race    km/h me/AI (AI engine)`);
-    const line = (n, R) => { const m = (f) => mean(R.map(f)); console.log(`${n.padEnd(11)} ${med(R.map((r) => r.margin)).toFixed(2).padStart(5)}s  ${pct(m((r) => r.margin < 1.5 ? 1 : 0))}   ${pct(m((r) => r.near2))}      ${pct(m((r) => r.alone))}   ${pct(m((r) => r.lead150))}  ${pct(m((r) => r.lead150b))}             ${String(Math.round(m((r) => r.meanLead))).padStart(4)} m      ${pct(m((r) => r.lastLead > 0 ? 1 : 0))} (${m((r) => r.leadChanges).toFixed(0)} in all)       ${m((r) => r.rank).toFixed(1)} (${pct(m((r) => r.rank === 1 ? 1 : 0)).trim()})     ${med(R.map((r) => r.toWin)).toFixed(1).padStart(5)}s      ${m((r) => r.spread).toFixed(1).padStart(4)}s   ${m((r) => r.hits).toFixed(1)}   ${m((r) => r.walls).toFixed(0).padStart(3)}   ${m((r) => r.falls).toFixed(1)}   ${[0, 1, 2].map((k) => m((r) => r.tiers[k]).toFixed(1)).join('/')}   ${Math.round(Math.max(...R.map((r) => r.vMe)) * 3.6)}/${Math.round(Math.max(...R.map((r) => r.vAi)) * 3.6)} (${Math.round(Math.max(...R.map((r) => r.vAiFree)) * 3.6)})`); };
-    for (const [n, R] of rows) line(n, R); if (rows.length > 1) line('ALL', rows.flatMap(([, R]) => R)); all[`${w}/${d}`] = rows;
+  const med = (a) => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; }, pct = (v) => `${Math.round(v * 100)}%`.padStart(4), who = arg('who');
+  // beginners may lose touch with the front above Cadet, and someone who drives well may run away on Cadet: only the pairs a class is made for have to meet the targets
+  const plan = [['beginner', 'cadet', true], ['decent', 'cadet'], ['beginner', 'pro'], ['decent', 'pro', true], ['expert', 'pro', true], ['decent', 'apex', true], ['expert', 'apex', true]].filter(([w, d]) => (!klass || d === klass) && (!who || w === who)), place = {};
+  for (const [w, d, goal] of plan) {
+    const rows = []; for (const def of defs.filter((q) => q.id !== 'proving' || only)) rows.push([def.id, Array.from({ length: races }, (_, i) => H.runHuman(def, d, 500 + i * 23, specs, H.HUMANS[w]))]);
+    console.log(`\n${w} on ${d}, ${races} races per circuit\n            margin   2+ in 40m  alone  leader<150m  last-lap lead change  place (wins, top 3)  behind winner   gaps to the winner, 2nd .. 8th             hits  falls  tiers/race    km/h me/AI (AI engine)`);
+    const sum = (R) => { const m = (f) => mean(R.map(f)); return { margin: med(R.map((r) => r.margin)), near2: m((r) => r.near2), alone: m((r) => r.alone), lead150: m((r) => r.lead150), last: m((r) => (r.lastLead > 0 ? 1 : 0)), changes: m((r) => r.leadChanges), rank: m((r) => r.rank), win: m((r) => (r.rank === 1 ? 1 : 0)), top3: m((r) => (r.rank <= 3 ? 1 : 0)), behind: med(R.map((r) => r.toWin)), gaps: [1, 2, 3, 4, 5, 6, 7].map((k) => med(R.map((r) => { const t = [...r.field].sort((a, b) => a - b); return t[k] - t[0]; }))), hits: m((r) => r.hits), falls: m((r) => r.falls), tiers: [0, 1, 2].map((k) => m((r) => r.tiers[k])), v: ['vMe', 'vAi', 'vAiFree'].map((k) => Math.round(Math.max(...R.map((r) => r[k])) * 3.6)) }; };
+    const line = (n, R) => { const q = sum(R); console.log(`${n.padEnd(11)} ${q.margin.toFixed(2).padStart(5)}s      ${pct(q.near2)}   ${pct(q.alone)}         ${pct(q.lead150)}         ${pct(q.last)} (${q.changes.toFixed(0)} in all)       ${q.rank.toFixed(1)} (${pct(q.win).trim()}, ${pct(q.top3).trim()})         ${q.behind.toFixed(1).padStart(5)}s   ${q.gaps.map((g) => g.toFixed(1).padStart(4)).join(' ')}   ${q.hits.toFixed(1).padStart(6)}   ${q.falls.toFixed(1)}   ${q.tiers.map((t) => t.toFixed(1)).join('/')}   ${q.v[0]}/${q.v[1]} (${q.v[2]})`); return q; };
+    for (const [n, R] of rows) line(n, R);
+    const q = line('ALL', rows.flatMap(([, R]) => R)); place[`${w}/${d}`] = q.rank;
+    if (goal) { check(q.margin < 1.5, `${w}/${d}: winning margin ${q.margin.toFixed(2)} s`); check(q.near2 > (w === 'expert' ? 0.38 : 0.45), `${w}/${d}: two rivals near for only ${pct(q.near2)}`); check(q.lead150 > 0.5, `${w}/${d}: leader in reach for only ${pct(q.lead150)}`); check(q.last > 0.4, `${w}/${d}: last-lap lead change in only ${pct(q.last)}`); }
+    if (d === 'pro') check(q.gaps[6] > 4 && q.gaps[6] < 10, `${w}/${d}: 1st to 8th ${q.gaps[6].toFixed(1)} s (want 4-10)`);
+    check(q.v[1] <= Math.max(q.v[0], H.FEEL.vCap * H.CLASS_TOP[d] * 3.6) * 1.02, `${w}/${d}: a rival does ${q.v[1]} km/h, the person ${q.v[0]}`);
   }
-  process.exit(0);
+  if (place['beginner/pro'] && place['expert/pro']) check(place['beginner/pro'] - place['expert/pro'] > 1.5, `driving well gains too little on Pro: beginner ${f1(place['beginner/pro'])}, expert ${f1(place['expert/pro'])}`);
+  console.log(fails.length ? `\nFAILED\n - ${fails.join('\n - ')}` : '\nALL TARGETS MET'); process.exit(fails.length ? 1 : 0);
 }
 
 if (arg('rules')) {

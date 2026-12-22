@@ -5,12 +5,12 @@ import { FALLBACK_LIVERIES, FALLBACK_SPECS } from './fallbackSpecs';
 import { createRace, DIRECTOR, type Entry, type Race } from './race';
 import { ROSTER } from './roster';
 import { createTrack, type TrackRuntimeEx } from './track';
-import { FEEL, STEP } from './tuning';
+import { CLASS_TOP, FEEL, STEP } from './tuning';
 import type { Car } from './vehicle';
 import { createRecorder, loadGhost } from './ghost';
 import { createHuman, HUMANS, type HumanStyle } from './human';
 
-export { createTrack, DIRECTOR, FEEL, STEP, FALLBACK_SPECS, ROSTER };
+export { CLASS_TOP, createTrack, DIRECTOR, FEEL, STEP, FALLBACK_SPECS, ROSTER };
 export { lintTrack } from './lint';
 export { HUMANS };
 
@@ -116,7 +116,7 @@ export function runHuman(def: TrackDef, difficulty: Difficulty, seed: number, sp
   }
   const f = race.cars.map((c) => c.finishTime), t = [...f].sort((a, b) => a - b);
   return { seed, rank: me.rank, time: me.finishTime, laps: me.lapTimes, win: t[0], margin: o.solo ? 0 : t[1] - t[0], toWin: me.finishTime - t[0], spread: t[t.length - 1] - t[0], near2: co2 / n, alone: alone / n, lead150: lead150 / n, lead150b: lead150b / Math.max(1, nb), meanLead: sumLead / n, lastLead, leadChanges, vMe, vAi, vAiFree, hits, dealt, d4,
-    walls: me.stat.wall, scrape: me.stat.scrape, falls: me.stat.fall, tiers: me.stat.tiers, drifts: h.log, ranks, prog, car: me.spec.id, pace: race.pace, hitLog };
+    walls: me.stat.wall, scrape: me.stat.scrape, falls: me.stat.fall, tiers: me.stat.tiers, drifts: h.log, ranks, prog, car: me.spec.id, pace: race.pace, hitLog, field: f };
 }
 
 /** Launch: metres covered 4 s after GO on an empty road, throttle down `hold` seconds before GO (negative: late). */
