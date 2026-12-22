@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Cost of whole frames (simulation, visuals, interface, renderer) on the real tracks.
- *   node src/render/preview/trackperf.mjs [--tracks a,b] [--scan 24] [--top 3] [--runs high@1920x1080,high@2560x1440] [--rounds 8] [--parts 1] [--s 100,900] [--params "mode=versus"]
+ *   node src/render/preview/trackperf.mjs [--tracks a,b] [--scan 24] [--top 3] [--runs high@1920x1080,high@2560x1440] [--rounds 8] [--parts 1] [--s 100,900] [--also shinkai:3670,boreal:5720] [--params "mode=versus"]
+ *   … --screens garage,title,podium [--track meridian]: the other scenes, 24 samples spread over the first 20 seconds, middle and highest
  * Scans the lap for the heaviest places at the first setting, then measures those carefully at every setting. `frame` = wall time per frame with
  * the GPU kept busy (16 frames, then a one pixel read back); `cpu` = main thread share. `--parts 1` also switches parts of the pipeline off one by one.
  * Other programs on the GPU can only add time. So samples are taken until enough of them agree: the value is the middle of all samples within 8 % of the
@@ -16,11 +17,25 @@ const port = await new Promise((ok) => { const s = net(); s.listen(0, '127.0.0.1
 const server = await createServer({ root: ROOT, logLevel: 'error', server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null, open: false } }); await server.listen();
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
 const runs = (A.runs ?? 'high@1920x1080,high@2560x1440').split(',').map((r) => { const [q, wh] = r.split('@'), [w, h] = wh.split('x').map(Number); return { q, w, h, r }; });
-for (const track of (A.tracks ?? 'meridian,shinkai,perihelion,boreal').split(',')) {
+const url = (o) => `http://127.0.0.1:${port}/?${new URLSearchParams({ mute: '1', seed: '1', auto: '1', ...o, ...Object.fromEntries(new URLSearchParams(A.params ?? '')) })}`;
+for (const name of A.screens ? A.screens.split(',') : []) for (const { q, w, h, r } of runs) {
+  const p = await b.newPage({ viewport: { width: w, height: h } }); p.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
+  await p.goto(url(name === 'garage' ? { screen: 'garage', q } : name === 'title' ? { mode: 'attract', track: A.track ?? 'meridian', q } : { track: A.track ?? 'meridian', mode: 'single', skip: '1', demo: '1', q })); await p.waitForFunction('window.__ag?.ready', null, { timeout: 120000 });
+  if (name === 'podium') await p.evaluate(() => { const a = window.__ag.app, k = a.race; a.results = { rows: k.order.map((c, i) => ({ car: c, name: k.cars[c].info.name, code: k.cars[c].info.code, rank: i + 1, time: 100 + i, bestLap: 60, points: 10 - i, total: 40 - i })) }; a.go('podium'); });
+  await p.waitForFunction(({ name }) => window.__ag.app.screen === name, { name }, { timeout: 30000 }); await p.waitForTimeout(name === 'title' ? 1000 : 4000);
+  const o = await p.evaluate(async () => {
+    const A = window.__ag, a = A.app, e = A.engine, gl = e.renderer.getContext(), px = new Uint8Array(4), tick = a.tick.bind(a), out = []; a.tick = () => {}; a.adapt = () => {}; e.dynamicScale = false; e.setQuality?.(e.quality);
+    const sync = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }; for (let i = 0; i < 40; i++) tick(1 / 60, 1 / 60); sync();
+    for (let k = 0; k < 24; k++) { for (let i = 0; i < 34; i++) tick(1 / 60, 1 / 60); sync(); const t = performance.now(); for (let i = 0; i < 16; i++) tick(1 / 60, 1 / 60); const c = performance.now(); sync(); const x = A.stats(); out.push({ ms: (performance.now() - t) / 16, cpu: (c - t) / 16, calls: x.calls, tris: x.tris }); await new Promise((ok) => setTimeout(ok, 0)); }
+    return { out, scale: e.scale, quality: e.quality };
+  });
+  const v = o.out.map((x) => x.ms).sort((x, y) => x - y), top = (k) => Math.max(...o.out.map((x) => x[k])); console.log(`${name.padEnd(10)} ${r.padEnd(16)} frame ${v[12].toFixed(1).padStart(5)} ms, highest ${v[23].toFixed(1)}, cpu ${top('cpu').toFixed(1)}, calls ${top('calls')}, tris ${(top('tris') / 1e6).toFixed(2)}M (scale ${o.scale}, ${o.quality})`); await p.close();
+}
+for (const track of A.screens ? [] : (A.tracks ?? 'meridian,shinkai,perihelion,boreal').split(',')) {
   let spots = A.s ? A.s.split(',').map(Number) : null;
   for (const { q, w, h, r } of runs) {
     const p = await b.newPage({ viewport: { width: w, height: h } }); p.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
-    await p.goto(`http://127.0.0.1:${port}/?track=${track}&mode=single&skip=1&demo=1&mute=1&seed=1&auto=1&freeze=1&q=${q}&${A.params ?? ''}`); await p.waitForFunction('window.__ag?.ready', null, { timeout: 120000 });
+    await p.goto(url({ track, mode: 'single', skip: '1', demo: '1', freeze: '1', q })); await p.waitForFunction('window.__ag?.ready', null, { timeout: 120000 });
     await p.evaluate(() => {
       const A = window.__ag, a = A.app, e = A.engine, gl = e.renderer.getContext(), px = new Uint8Array(4), tick = a.tick.bind(a); a.tick = () => {}; e.dynamicScale = false; e.timer.profile = false;
       const sync = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }; for (let i = 0; i < 60; i++) tick(1 / 60, 1 / 60);
@@ -29,7 +44,7 @@ for (const track of (A.tracks ?? 'meridian,shinkai,perihelion,boreal').split(','
     const L = await p.evaluate('__ag.app.race.track.length');
     if (!spots) {
       const N = +(A.scan ?? 24), best = await p.evaluate(({ N, L }) => { const o = Array.from({ length: N }, (_, i) => ({ s: Math.round(i / N * L), ms: 1e9 })); for (let r = 0; r < 3; r++) for (const x of o) x.ms = Math.min(x.ms, window.__cost(x.s, 10).ms); return o; }, { N, L });
-      console.log(`${track} scan ${r}: ${best.map((x) => `${x.s}:${x.ms.toFixed(1)}`).join(' ')}`); spots = best.sort((x, y) => y.ms - x.ms).slice(0, +(A.top ?? 3)).map((x) => x.s);
+      console.log(`${track} scan ${r}: ${best.map((x) => `${x.s}:${x.ms.toFixed(1)}`).join(' ')}`); spots = best.sort((x, y) => y.ms - x.ms).slice(0, +(A.top ?? 3)).map((x) => x.s); for (const x of (A.also ?? '').split(',')) if (x.startsWith(`${track}:`)) spots.push(+x.split(':')[1]);
     }
     const o = spots.map((s) => ({ s, all: [], calls: 0, tris: 0, parts: {} })), names = A.parts ? (A.parts === '1' ? 'shadow,cube,ao,ssr,taa,motion,env,road,cars,vfx' : A.parts).split(',') : [], want = +(A.rounds ?? 8), end = Date.now() + 1000 * +(A.patience ?? 60);
     const agree = (list) => { const m = Math.min(...list.map((c) => c.ms)); return list.filter((c) => c.ms < m * 1.08); }, OK = 5;

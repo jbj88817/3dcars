@@ -4,11 +4,14 @@
  *   node src/render/preview/race.mjs [--tracks meridian,shinkai,perihelion,boreal] [--laps 1] [--q high] [--size 1920x1080] [--slow 25] [--params "mode=versus"]
  * Counts shader links and compiles after the start, and lists every frame longer than --slow ms with what the main thread did in it.
  * `js` = time inside the frame callback; a slow frame with a short `js` and no GL call waited for the GPU (often another program's work).
+ * `others` = share of the race in which another browser or a Blender worked at the same time; every slow frame says whether one did just then (macOS).
  *
  * `--repeat 4` answers the same question on a busy machine: the race runs frame by frame with fixed steps and fixed random numbers, each time in a fresh
  * page, and every frame waits for the GPU. Other programs disturb other frames each time, a hitch of ours comes back at the same frame. So the time of a
- * frame is the fastest of its repeats. `same` says whether the repeats really were the same race. `standsOut` = the largest step above its neighbours.
+ * frame is the fastest of its repeats. `same` says whether the repeats really were the same race. `standsOut` = the largest step above its neighbours,
+ * `each` = the repeats one by one: when they were not the same race, only these count.
  */
+import { execFile } from 'node:child_process';
 import { createServer as net } from 'node:net';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +21,12 @@ const port = await new Promise((ok) => { const s = net(); s.listen(0, '127.0.0.1
 const server = await createServer({ root: ROOT, logLevel: 'error', server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null, open: false } }); await server.listen();
 const [W, H] = (A.size ?? '1920x1080').split('x').map(Number), slow = +(A.slow ?? 25), q = A.q ?? 'high'; let bad = 0;
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
+// who else is on the graphics card: GPU processes of other browsers and Blender, by processor use, twice a second
+const busy = [], look = () => execFile('ps', ['-Ao', 'pid=,ppid=,pcpu=,command='], { maxBuffer: 1e8 }, (e, out) => {
+  if (e) return; const all = out.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+([\d.]+)\s+(.*)$/.exec(l)).filter(Boolean), up = new Map(all.map((m) => [m[1], m[2]]));
+  busy.push([Date.now(), all.filter((m) => +m[3] > 6 && (/Helper \(.*GPU\)|--type=gpu-process/.test(m[4]) && up.get(m[2]) !== String(process.pid) || /blender/i.test(m[4]) && !/driver\.py/.test(m[4]))).length]);
+}); if (process.platform === 'darwin') setInterval(look, 500).unref();
+const other = (t0, t1) => { const v = busy.filter((x) => x[0] >= t0 && x[0] <= t1); return v.length ? v.filter((x) => x[1]).length / v.length : 0; };
 const stepped = async (track, n) => {
   const runs = [], u = new URLSearchParams({ track, mode: 'single', skip: '1', demo: '1', mute: '1', q, seed: '3', auto: '1', freeze: '1', laps: A.laps ?? '1', ...Object.fromEntries(new URLSearchParams(A.params ?? '')) });
   for (let i = 0; i < n; i++) {
@@ -41,7 +50,7 @@ const stepped = async (track, n) => {
   /** Largest step above the middle of the 60 frames around: a hitch sticks out, a steady load by other programs does not. */
   const peak = (v) => { let k = 0, at = 0; for (let i = 0; i < v.length; i++) { const w = v.slice(Math.max(0, i - 30), i + 30).sort((x, y) => x - y), d = v[i] - w[w.length >> 1]; if (d > k) { k = d; at = i + 3; } } return { ms: f(k), frame: at }; };
   const ms = best('ms'), over = ms.map((v, i) => [i + 3, f(v)]).filter((x) => x[1] > slow), links = Math.max(...runs.map((r) => r.made)); if (over.length || links) bad++;
-  console.log(track, JSON.stringify({ frames: m, repeats: n, same: new Set(runs.map((r) => r.end)).size === 1, finished: runs[0].finished, linksAndCompiles: links, frameMs: stat(ms), jsMs: stat(best('js')), standsOut: peak(ms), [`over${slow}ms`]: over.length, first: over.slice(0, 6), used: runs[0].used }));
+  console.log(track, JSON.stringify({ frames: m, repeats: n, same: new Set(runs.map((r) => r.end)).size === 1, each: runs.map((r) => { const v = r.ms.slice(3); return `max ${f(Math.max(...v))}, ${v.filter((x) => x > slow).length} over ${slow}`; }), finished: runs[0].finished, linksAndCompiles: links, frameMs: stat(ms), jsMs: stat(best('js')), standsOut: peak(ms), [`over${slow}ms`]: over.length, first: over.slice(0, 6), used: runs[0].used }));
 };
 for (const track of (A.tracks ?? 'meridian,shinkai,perihelion,boreal').split(',')) {
   if (A.repeat) { await stepped(track, +A.repeat); continue; }
@@ -64,14 +73,15 @@ for (const track of (A.tracks ?? 'meridian,shinkai,perihelion,boreal').split(','
     window.requestAnimationFrame = (f) => raf((t) => { const a = performance.now(); f(t); cb = performance.now() - a; });
     await new Promise((done) => { const tick = (n) => {
       const d = n - last; last = n; dt.push(d); js.push(cb);
-      if (d > slow) bad.push({ t: +((n - t0) / 1000).toFixed(2), ms: +d.toFixed(1), js: +cb.toFixed(1), s: Math.round(race.cars[race.playerIndex].s), gl: ev.filter((e) => e[0] > n - d - 20).map((e) => e.slice(1).join(' ')).slice(0, 6) });
+      if (d > slow) bad.push({ wall: Date.now(), t: +((n - t0) / 1000).toFixed(2), ms: +d.toFixed(1), js: +cb.toFixed(1), s: Math.round(race.cars[race.playerIndex].s), gl: ev.filter((e) => e[0] > n - d - 20).map((e) => e.slice(1).join(' ')).slice(0, 6) });
       if (race.time > next) { next = race.time + 0.45; const me = race.cars[race.playerIndex], near = race.cars.filter((c) => !c.finished).sort((x, y) => Math.abs(x.progress - me.progress) - Math.abs(y.progress - me.progress)); const c = near[k % 4] ?? me; c.item = items[k % items.length]; c.itemCount = c.item === 'surge3' ? 3 : 1; c.itemRoll = 0; c.__go = true; k++; }
       if (race.cars[race.playerIndex].finished) { if (!window.__fin) window.__fin = n; if (n - window.__fin > 6000) return done(); }
       if (n - t0 > max * 1000) return done(); raf(tick);
     }; raf(tick); });
     dt.splice(0, 2); const s = [...dt].sort((x, y) => x - y), j = [...js].sort((x, y) => x - y), f = (x) => +x.toFixed(1), q = (a, x) => f(a[Math.floor((a.length - 1) * x)]);
-    return { seconds: f((performance.now() - t0) / 1000), frames: dt.length, frameMs: { p50: q(s, 0.5), p99: q(s, 0.99), max: q(s, 1) }, jsMs: { p50: q(j, 0.5), p99: q(j, 0.99), max: q(j, 1) }, links: ev.filter((e) => e[1] === 'linkProgram').map((e) => e[3]), compiles: ev.filter((e) => e[1] === 'compileShader').length, slowFrames: bad.length, bad: bad.sort((x, y) => y.ms - x.ms).slice(0, 14), used, seen, finished: !!window.__fin, late: late(), src: A.src };
+    return { seconds: f((performance.now() - t0) / 1000), frames: dt.length, frameMs: { p50: q(s, 0.5), p99: q(s, 0.99), max: q(s, 1) }, jsMs: { p50: q(j, 0.5), p99: q(j, 0.99), max: q(j, 1) }, links: ev.filter((e) => e[1] === 'linkProgram').map((e) => e[3]), compiles: ev.filter((e) => e[1] === 'compileShader').length, slowFrames: bad.length, bad, used, seen, finished: !!window.__fin, late: late(), src: A.src };
   }, { slow, max: +(A.max ?? 240) });
-  const { bad: list, ...rest } = r; console.log(track, JSON.stringify(rest)); for (const x of list) console.log('   ', JSON.stringify(x)); if (r.links.length || r.slowFrames) bad++; await p.close();
+  const end = Date.now(), { bad: list, ...rest } = r; for (const x of list) { x.others = other(x.wall - 1500, x.wall + 1000) > 0; delete x.wall; } const mine = list.filter((x) => !x.others).length;
+  console.log(track, JSON.stringify({ size: `${W}x${H}`, others: +other(end - r.seconds * 1000, end).toFixed(2), slowFrames: rest.slowFrames, slowWithoutOthers: mine, ...rest })); for (const x of list.sort((x, y) => x.others - y.others || y.ms - x.ms).slice(0, 10)) console.log('   ', JSON.stringify(x)); if (r.links.length || r.slowFrames) bad++; await p.close();
 }
 await b.close(); await server.close(); process.exit(bad ? 1 : 0);
