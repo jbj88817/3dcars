@@ -29,6 +29,8 @@ export interface Car extends VehicleState {
   readonly spec: CarSpec;
   V: number; beta: number; omega: number; vh: number;
   steerS: number;
+  /** Cosmetic nose offset, rad. */
+  lead: number;
   boostMul: number;
   /** Extra top speed share: rubber band for AI. */
   band: number;
@@ -61,7 +63,7 @@ export function createCar(info: RacerInfo, spec: CarSpec, difficulty: Difficulty
     drift: 0, driftCharge: 0, boostTime: 0, boostKind: null, boostVis: 0, slipstream: 0, trick: 0,
     shieldTime: 0, stunTime: 0, empTime: 0, cometTime: 0, respawnTime: 0, item: null, itemCount: 0, itemRoll: 0, photons: 0,
     lap: 0, progress: 0, rank: 1, lapTimes: [], finished: false, finishTime: 0, wrongWay: false, threat: 0,
-    V: 0, beta: 0, omega: 0, vh: 0, steerS: 0, boostMul: 1, band: 1,
+    V: 0, beta: 0, omega: 0, vh: 0, steerS: 0, lead: 0, boostMul: 1, band: 1,
     driftHeld: false, hopT: 0, hopDir: 0, driftArmed: false, driftTime: 0, exitT: 0, wallT: 9, wallSide: 0, scrapeEvt: 0,
     invuln: 0, spin: 0, spinV: 0, slipReady: 0, trickT: 0, trickDone: false, trickAngle: 0,
     safeS: 0, safeX: 0, fallT: 0, respawnStage: 0, rollV: 0, pitchV: 0, heaveV: 0, airPitch: 0, surfPitch: 0, latG: 0, longG: 0,
@@ -115,7 +117,7 @@ export function spinOut(w: World, c: Car, time: number, keep: number): boolean {
 export function startRespawn(w: World, c: Car) {
   if (c.respawnTime > 0) return;
   endDrift(w, c, false);
-  c.respawnTime = RESPAWN; c.respawnStage = 1; c.stat.fall++; c.boostTime = 0; c.boostKind = null; c.boostMul = 1; c.stunTime = 0; c.spin = 0; c.trick = 0; c.trickAngle = 0;
+  c.respawnTime = RESPAWN; c.respawnStage = 1; c.stat.fall++; c.boostTime = 0; c.boostKind = null; c.boostMul = 1; c.stunTime = 0; c.spin = 0; c.trick = 0; c.trickAngle = 0; c.lead = 0;
   c.photons = Math.max(0, c.photons - 2);
   w.bus.emit('respawn', { car: c.info.id });
 }
@@ -179,7 +181,7 @@ export function stepCar(w: World, c: Car, dt: number) {
   const press = inp.drift && !c.driftHeld && !stunned; c.driftHeld = inp.drift;
   c.hopT = dec(c.hopT);
   if (press && c.grounded && aV > 4 && w.live) {
-    c.hopT = (2 * FEEL.hopV) / FEEL.hopG + 0.01; c.vh = Math.max(c.vh, 0) + FEEL.hopV; c.grounded = false; c.airTime = 0; c.driftArmed = true; c.hopDir = 0;
+    c.hopT = (2 * FEEL.hopV) / FEEL.hopG + 0.01; c.vh = Math.max(c.vh, 0) + FEEL.hopV; c.grounded = false; c.airTime = 0; c.driftArmed = true; c.hopDir = 0; c.heaveV += 0.9;
     bus.emit('hop', { car: id });
   } else if (press && !c.grounded && c.hopT === 0 && c.airTime > 0.06 && c.trick === 0) startTrick(w, c, inp.steer, inp.brake);
   if (!inp.drift) c.driftArmed = false;
@@ -287,7 +289,7 @@ export function stepCar(w: World, c: Car, dt: number) {
     c.h = surf; c.vh = vs;
     if (!wasGrounded) {
       const hop = c.airTime < 0.3 && rel < 7;
-      c.heaveV -= Math.min(6, rel * (hop ? 0.16 : 0.24));
+      c.heaveV -= Math.min(6, rel * (hop ? 0.26 : 0.24));
       c.grounded = true;
       if (!hop) {
         c.V *= 1 - clamp((rel - 20) / 130, 0, 0.1);
@@ -411,18 +413,20 @@ function bodyMotion(c: Car, dt: number, f: TrackFrame, slope: number, cp: number
   const ap = air ? clamp(Math.atan2(c.vh, Math.max(20, Math.abs(c.V))) * 0.75, -0.3, 0.3) : 0;
   c.airPitch += (ap - c.airPitch) * damp(air ? 3.2 : 14, dt);
   const sv = c.drift ? clamp(-c.drift * 0.55 + c.steerS * 0.45, -1, 1) : c.steerS;
-  c.steerVis += (sv - c.steerVis) * damp(16, dt);
+  c.steerVis += (sv - c.steerVis) * damp(34, dt);
+  const leadT = c.stunTime > 0 ? 0 : (c.drift ? c.drift * FEEL.leadDrift + c.input.steer * FEEL.lead * 0.5 : c.input.steer * FEEL.lead) * clamp01((c.V - 2) / 14);
+  c.lead += (leadT - c.lead) * damp(FEEL.leadRate, dt);
   c.wheelSpin += (c.V / 0.35) * dt;
   c.boostVis += ((c.boostTime > 0 ? clamp01(0.55 + (c.boostMul - 1.15) * 3) : 0) - c.boostVis) * damp(c.boostTime > 0 ? 12 : 4, dt);
 }
 
 // ── poses ──
-/** Interpolated channels: s x h yaw spin trick pitch(surface+air) V roll pitch heave steerVis wheelSpin */
+/** Interpolated channels: s x h yaw spin trick pitch(surface+air) V phi vh lead */
 export const POSE = 14;
 export function record(c: Car) {
   c.prev.set(c.cur);
   const q = c.cur;
-  q[0] = c.s; q[1] = c.x; q[2] = c.h; q[3] = c.yaw; q[4] = c.spin; q[5] = c.trickAngle; q[6] = c.surfPitch + c.airPitch; q[7] = c.V; q[8] = c.yaw - c.beta; q[9] = c.vh;
+  q[0] = c.s; q[1] = c.x; q[2] = c.h; q[3] = c.yaw; q[4] = c.spin; q[5] = c.trickAngle; q[6] = c.surfPitch + c.airPitch; q[7] = c.V; q[8] = c.yaw - c.beta; q[9] = c.vh; q[10] = c.lead;
 }
 /** Forget the previous state (teleports, spawns). */
 export function snap(c: Car) { record(c); c.prev.set(c.cur); }
@@ -448,7 +452,7 @@ export function interpolateCar(track: TrackRuntimeEx, c: Car, t: number) {
   if (Math.abs(dx) > 10) { const w = track.widthAt(b[0]); dx -= Math.sign(dx) * w; }
   const yaw = lerp(a[3], b[3], t), spin = Math.abs(b[4] - a[4]) < 1 ? lerp(a[4], b[4], t) : b[4], vw = c.view;
   vw.s = track.wrap(s); vw.x = a[1] + dx * t; vw.h = lerp(a[2], b[2], t); vw.yaw = yaw; vw.phi = lerp(a[8], b[8], t); vw.V = lerp(a[7], b[7], t);
-  poseAt(track, s, vw.x, vw.h, yaw + spin, lerp(a[6], b[6], t), c.pos, c.quat);
+  poseAt(track, s, vw.x, vw.h, yaw + spin + lerp(a[10], b[10], t), lerp(a[6], b[6], t), c.pos, c.quat);
   const tr = Math.abs(b[5] - a[5]) < 1 ? lerp(a[5], b[5], t) : b[5];
   if (tr) {
     if (c.trick <= 2 && c.trick > 0) c.quat.multiply(q1.setFromAxisAngle(c.trick === 1 ? AY : AZ, c.trick === 1 ? tr : -tr));

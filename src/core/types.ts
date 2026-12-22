@@ -273,6 +273,8 @@ export interface GameEvents {
   driftEnd: { car: number; tier: 0 | 1 | 2 | 3 };
   boost: { car: number; kind: BoostKind };
   hop: { car: number };
+  /** `car` shot past `other` with `gap` metres between the bodies and gets a small push. */
+  nearMiss: { car: number; other: number; gap: number };
   jump: { car: number };
   trick: { car: number; id: number };
   land: { car: number; force: number };

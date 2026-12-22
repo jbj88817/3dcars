@@ -24,6 +24,15 @@ const POINTS = [15, 12, 10, 8, 6, 4, 2, 1];
 const QUALITIES: Quality[] = ['low', 'medium', 'high', 'ultra'];
 /** Most pixels we are willing to shade per tier. */
 const MAX_PIXELS: Record<Quality, number> = { low: 1.3e6, medium: 2.3e6, high: 3.8e6, ultra: 8.4e6 };
+/** Rumble figures: [strong, weak, ms, pause]. Told apart by rhythm, not by strength. */
+type Figure = readonly (readonly [number, number, number, number])[];
+const RUMBLE = {
+  tier1: [[0, 0.45, 45, 0]], tier2: [[0, 0.6, 45, 55], [0, 0.7, 45, 0]], tier3: [[0.2, 0.7, 45, 45], [0.3, 0.8, 45, 45], [0.5, 1, 90, 0]],
+  small: [[0.3, 0.6, 90, 0], [0, 0.3, 120, 0]], big: [[0.9, 0.9, 80, 0], [0.45, 0.7, 160, 0], [0.12, 0.35, 260, 0]], start: [[1, 1, 110, 0], [0.6, 0.8, 220, 0], [0.2, 0.4, 420, 0]],
+  hit: [[1, 1, 170, 40], [0.7, 0.5, 120, 40], [0.35, 0.3, 160, 0]], blocked: [[0.5, 0.3, 60, 40], [0, 0.6, 90, 0]], scored: [[0.5, 0.2, 50, 60], [0.7, 0.4, 90, 0]], near: [[0, 0.9, 35, 30], [0.25, 0.5, 60, 0]], warn: [[0, 0.55, 40, 0]],
+} satisfies Record<string, Figure>;
+/** Camera kick per boost: how far the car leaps ahead of the lens. */
+const PUNCH: Record<string, number> = { pad: 0.6, drift1: 0.5, drift2: 0.75, drift3: 1.1, surge: 1, slip: 0.55, trick: 0.5, start: 1.25, comet: 1.3 };
 const WARM_MENU: Screen[] = ['title', 'menu', 'mode', 'tracks', 'settings'];
 
 interface GpState { order: string[]; round: number; totals: number[]; seed: number; entries: Entry[]; lastRanks: number[] }
@@ -114,12 +123,31 @@ export class App implements AppApi {
     b.on('land', (e) => { if (me(e.car)) { this.stage!.rig.land(e.force); In.rumble(clamp01(e.force / 34), 0.4, 160); } });
     b.on('wall', (e) => { if (me(e.car)) { this.stage!.rig.kick(clamp01(e.force / 34)); In.rumble(clamp01(e.force / 26), 0.3, 120); } });
     b.on('bump', (e) => { if (me(e.a) || me(e.b)) { this.stage!.rig.kick(clamp01(e.force / 40)); In.rumble(clamp01(e.force / 20), 0.4, 110); } });
-    b.on('hit', (e) => { if (me(e.car)) { this.stage!.rig.kick(e.blocked ? 0.35 : 0.9); In.rumble(e.blocked ? 0.4 : 1, 0.8, e.blocked ? 120 : 420); if (!e.blocked) { this.fx.glitch = e.item === 'emp' ? 1 : 0.55; this.flash(e.item === 'emp' ? '#9fd8ff' : '#ffd9a0', 0.35); } } });
-    b.on('boost', (e) => { if (me(e.car)) { const big = e.kind === 'surge' || e.kind === 'drift3' || e.kind === 'comet' || e.kind === 'start'; this.stage!.rig.kick(big ? 0.28 : 0.14); In.rumble(0.25, big ? 0.9 : 0.5, big ? 300 : 160); } });
-    b.on('driftTier', (e) => { if (me(e.car)) In.rumble(0, 0.35 + e.tier * 0.2, 70); });
+    b.on('hit', (e) => {
+      if (me(e.car)) {
+        this.stage!.rig.kick(e.blocked ? 0.35 : 0.9); In.pattern(e.blocked ? RUMBLE.blocked : RUMBLE.hit);
+        if (!e.blocked) { this.fx.glitch = e.item === 'emp' ? 1 : 0.55; this.flash(e.item === 'emp' ? '#9fd8ff' : '#ffd9a0', 0.35); if (e.item !== 'emp') this.warp(0.12, 0.09, 0.34); }
+      } else if (me(e.by) && !e.blocked && e.item === 'missile') { In.pattern(RUMBLE.scored); this.warp(0.5, 0.04, 0.16); }
+    });
+    b.on('boost', (e) => {
+      if (!me(e.car)) return; const big = e.kind === 'surge' || e.kind === 'drift3' || e.kind === 'comet', perfect = e.kind === 'start' && this.race!.cars[e.car].boostTime > 1.2;
+      this.stage!.rig.kick(big || perfect ? 0.24 : 0.1); this.stage!.rig.punch(PUNCH[e.kind] ?? 0.6); In.pattern(perfect ? RUMBLE.start : big ? RUMBLE.big : RUMBLE.small);
+      if (perfect) this.warp(0.3, 0.05, 0.24); else if (e.kind === 'drift3') this.warp(0.3, 0.05, 0.18);
+    });
+    b.on('driftTier', (e) => { if (me(e.car)) In.pattern(e.tier === 1 ? RUMBLE.tier1 : e.tier === 2 ? RUMBLE.tier2 : RUMBLE.tier3); });
+    b.on('hop', (e) => { if (me(e.car)) In.rumble(0, 0.3, 35); });
+    b.on('nearMiss', (e) => { if (me(e.car)) { this.stage!.rig.punch(0.45); In.pattern(RUMBLE.near); this.warp(0.55, 0.03, 0.12); } });
     b.on('finish', (e) => { if (e.car === this.race?.playerIndex && this.screen !== 'title') { this.race!.setAuto(e.car, true); this.stage!.rig.setMode(this.params.cam === 'cine' ? 'cine' : 'finish'); this.endT = 5; this.fx.boost = 0; } });
     b.on('respawn', (e) => { if (me(e.car)) this.fadeT = 0.5; });
     b.on('go', () => { if (this.stage?.rig.mode === 'intro') this.stage.rig.setMode(this.camMode); });
+  }
+  /** Hit-stop: the world runs at `to` for `hold` seconds, then eases back. The interface and the input never slow down. */
+  private warp(to: number, hold: number, ease: number) { this.warpTo = to; this.warpHold = hold; this.warpEase = this.warpLen = ease; }
+  private warpTo = 1; private warpHold = 0; private warpEase = 0; private warpLen = 1; private warnT = 0;
+  private timeScale(real: number) {
+    if (this.warpHold > 0) { this.warpHold -= real; return this.warpTo; }
+    if (this.warpEase > 0) { this.warpEase -= real; const k = clamp01(1 - this.warpEase / this.warpLen); return this.warpTo + (1 - this.warpTo) * k * k * (3 - 2 * k); }
+    return 1;
   }
   private flash(color: string, v: number) { this.fx.flashColor = color; this.fx.flash = this.save.settings.reduceFlash ? v * 0.25 : v; }
 
@@ -246,7 +274,7 @@ export class App implements AppApi {
     const race = stage.startRace({ mode: setup.mode, difficulty: setup.difficulty, laps: setup.laps ?? stage.def.laps, entries, seed, introTime: skipIntro ? 0 : 6.4, recorder: this.recorder, steerAssist: this.save.settings.steerAssist, grid }, this.bus);
     if (ghost) { race.attachGhost(ghost); try { this.ghostCar = new GhostCar(race, stage.visuals[race.playerIndex], stage.group, this.engine, this.lib, this.liveries.find((l) => l.id === gd!.livery) ?? this.liveries[0], this.quality, this.mod.render); } catch (e) { console.warn('ghost:', e); } }
     race.setAuto(race.playerIndex, !!this.params.demo); this.playerInput = race.cars[race.playerIndex].input;
-    this.focusCar = race.playerIndex; this.acc = 0; this.endT = 0; this.lastSetup = { ...setup }; this.fx.glitch = 0; this.fx.flash = 0; this.wasRace = true;
+    this.focusCar = race.playerIndex; this.acc = 0; this.endT = 0; this.lastSetup = { ...setup }; this.fx.glitch = 0; this.fx.flash = 0; this.warpHold = this.warpEase = 0; this.wasRace = true;
     stage.rig.introDur = 6.4; stage.rig.setMode(skipIntro ? this.camMode : 'intro'); this.applyCamParam();
     race.interpolate(1); this.loading = 0.88;
     await this.warm(stage); if (my !== this.seq) return;
@@ -378,7 +406,7 @@ export class App implements AppApi {
     if (this.inGarage && this.garage) { this.time += dt; this.garage.update(dt, this.time); this.fade(real, 0); this.fx.speedFx = 0; this.fx.boost = 0; this.fx.focus = this.garage.focus; this.draw(this.garage.camera, dt); }
     else if (this.stage?.race && (this.started || this.race!.mode === 'attract' || this.screen === 'loading')) {
       const halted = this.screen === 'pause' || this.screen === 'photo' || this.screen === 'loading' || (this.screen === 'settings' && this.inRace);
-      this.world(halted ? 0 : dt, true, real); this.fade(real, this.screen === 'loading' ? 1 : 0); this.draw(this.stage.rig.state.camera, halted ? 0 : dt);
+      this.world(halted ? 0 : this.screen === 'race' ? dt * this.timeScale(real) : dt, true, real); this.fade(real, this.screen === 'loading' ? 1 : 0); this.draw(this.stage.rig.state.camera, halted ? 0 : dt);
     }
     if (cam) this.audio.update(real, cam);
   }
@@ -409,7 +437,8 @@ export class App implements AppApi {
     if (this.fadeT > 0) this.fadeT -= dt;
     if (race.mode !== 'attract' && this.screen === 'race') {
       const v = me.V / me.p.top; this.audio.setIntensity(race.phase === 'intro' ? 0.2 : clamp01(0.25 + v * 0.35 + (me.lap >= race.laps ? 0.25 : 0) + (me.rank <= 3 ? 0.1 : 0) + me.boostVis * 0.1));
-      this.input.hum(me.drift ? 0.12 + me.driftCharge * 0.07 : me.wallT < 0.1 ? 0.4 : me.boostVis * 0.2);
+      this.input.hum(me.wallT < 0.1 ? 0.4 : me.drift ? 0.12 + me.driftCharge * 0.07 : me.boostVis * 0.2 + me.slipstream * 0.18);
+      if (me.threat > 0 && me.threat < 2.5) { if ((this.warnT -= real) <= 0) { this.warnT = 0.1 + me.threat * 0.16; this.input.pattern(RUMBLE.warn); } } else this.warnT = 0;
       if (this.endT > 0 && (this.endT -= dt) <= 0) this.finishRace();
       const inp = this.playerInput; if (race.phase === 'intro' && inp && (inp.drift || inp.item)) { inp.item = false; this.skipIntro(); }
     } else this.input.hum(0);

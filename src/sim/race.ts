@@ -129,7 +129,7 @@ export function createRace(o: RaceOptions): Race {
     }
     rubberBand();
     for (let i = 0; i < n; i++) { const c = cars[i]; stepCar(world, c, dt); afterMove(c, dt); }
-    if (live) { contacts(); slipstream(dt); }
+    if (live) { contacts(); if (race.steps & 1) nearMisses(); slipstream(dt); }
     itemsStep(dt);
     ranking();
     for (let i = 0; i < n; i++) record(cars[i]);
@@ -329,6 +329,7 @@ export function createRace(o: RaceOptions): Race {
       let dx = b.x - a.x; if (track.isTube(a.s)) { const w = track.widthAt(a.s); if (dx > w / 2) dx -= w; else if (dx < -w / 2) dx += w; }
       const wx = a.p.halfW + b.p.halfW + 0.12, lx = a.p.halfL + b.p.halfL; const px = wx - Math.abs(dx), ps = lx - Math.abs(ds);
       if (px <= 0 || ps <= 0) continue;
+      touchAt[i] = touchAt[j] = race.time;
       const comet = a.cometTime > 0 ? 1 : b.cometTime > 0 ? 2 : 0;
       if (comet) { const v = comet === 1 ? b : a, by = comet === 1 ? i : j; strike(v, by, 'comet'); if (v.stunTime > 0) v.x += Math.sign((comet === 1 ? dx : -dx) || 1) * 0.1; continue; }
       const ma = a.p.mass, mb = b.p.mass, ia = mb / (ma + mb), ib = ma / (ma + mb);
@@ -350,6 +351,30 @@ export function createRace(o: RaceOptions): Race {
     }
   }
   const bumpAt = new Float64Array(n * n).fill(-1);
+
+  // ── near misses ──
+  const passGap = new Float32Array(n * n).fill(99), nearAt = new Float64Array(n).fill(-9), touchAt = new Float64Array(n).fill(-9);
+  /** A clean, close, fast pass earns a push. Judged when the passing car's tail clears, so a late touch spoils it. */
+  function nearMisses() {
+    for (let i = 0; i < n; i++) {
+      const c = cars[i]; if (c.respawnTime > 0 || c.stunTime > 0 || c.finished || c.cometTime > 0) continue;
+      for (let j = 0; j < n; j++) {
+        if (j === i) continue;
+        const o2 = cars[j], k = i * n + j, ds = track.delta(o2.s, c.s);
+        if (ds < -7 || ds > 12 || o2.respawnTime > 0) { passGap[k] = 99; continue; }
+        if (ds > -LEN && ds < LEN) {
+          let dx = Math.abs(c.x - o2.x); if (track.isTube(c.s)) dx = Math.min(dx, track.widthAt(c.s) - dx);
+          const gap = dx - c.p.halfW - o2.p.halfW; if (c.V - o2.V > FEEL.nearSpeed) passGap[k] = Math.min(passGap[k], gap); else if (ds < 0) passGap[k] = 99;
+        } else if (ds >= LEN && passGap[k] < 90) {
+          const gap = passGap[k]; passGap[k] = 99;
+          if (gap > 0 && gap < FEEL.nearGap && race.time - nearAt[i] > 1.2 && race.time - touchAt[i] > 0.6) {
+            nearAt[i] = race.time; c.boostTime = Math.max(c.boostTime, FEEL.nearTime); c.boostMul = Math.max(c.boostMul, 1.08); c.boostKind ??= 'slip';
+            if (c.V < c.p.cls * FEEL.vCap) c.V += FEEL.nearKick; bus.emit('nearMiss', { car: i, other: j, gap });
+          }
+        }
+      }
+    }
+  }
   /** Change lateral velocity by dv without turning the nose much. */
   function shove(c: Car, dv: number) { const phi = c.yaw - c.beta, V1 = Math.max(12, Math.abs(c.V)), nphi = clamp(phi + dv / V1, -0.7, 0.7); c.beta = clamp(c.yaw + (nphi - phi) * 0.35 - nphi, -0.8, 0.8); c.yaw = nphi + c.beta; c.rollV += dv * 0.12; }
 

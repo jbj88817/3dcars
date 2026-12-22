@@ -22,7 +22,7 @@ export async function feel(H, specs, png) {
     const S = T[`steer${v}`] = H.trace(t, spec, 'pro', s0, v, 0, 1.2, (q) => ({ steer: q < 0.7 ? 1 : 0, throttle: 0.8 })); const pk = Math.max(...S.filter((q) => q.t < 0.7).map((q) => q.omega));
     console.log(`steer step at ${Math.round(v * 3.6)} km/h: yaw rate ${(pk * deg).toFixed(0)}°/s, 63% after ${(first(S, (q) => q.omega > pk * 0.63) * 1000).toFixed(0)} ms, 2 m sideways after ${first(S, (q) => q.x > 2).toFixed(2)} s, slip ${(Math.max(...S.filter((q) => q.t < 0.7).map((q) => q.beta)) * deg).toFixed(1)}°, radius ${(v / pk).toFixed(0)} m, straight again ${(first(S, (q) => q.t > 0.7 && q.omega < pk * 0.1) - 0.7).toFixed(2)} s after release`);
   }
-  const dr = (steer, T0 = 2.8, v = 80) => H.trace(t, spec, 'pro', s0, v, -60, T0 + 1.2, (q) => ({ steer: q < 0.22 ? 1 : q < T0 ? steer : 0, drift: q > 0.02 && q < T0 }));
+  const dr = (steer, T0 = 2.8, v = 80) => H.trace(t, spec, 'pro', s0, v, -60, T0 + 1.2, (q) => ({ steer: q < 0.26 ? 1 : q < T0 ? steer : 0, drift: q > 0.02 && q < T0 }));
   for (const st of [1, 0, -1]) {
     const S = T[`drift${st}`] = dr(st), i0 = S.findIndex((q) => q.drift), m = S[Math.min(S.length - 1, i0 + 110)], n = S[i0 + 60];
     const w = (m.phi - n.phi) / (m.t - n.t); console.log(`drift, steer ${st > 0 ? 'in' : st < 0 ? 'out' : 'neutral'}: slides ${(S[i0].t * 1000 - 20).toFixed(0)} ms after the button, angle ${(m.beta * deg).toFixed(0)}°, radius ${(m.V / w).toFixed(0)} m, speed after 2 s ${(at(S, 2).V * 3.6).toFixed(0)} km/h, tiers at ${[1, 2, 3].map((k) => first(S, (q) => q.charge >= k)).map((x) => (Number.isFinite(x) ? x.toFixed(2) : '-')).join('/')} s`);

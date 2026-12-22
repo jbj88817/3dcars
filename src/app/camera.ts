@@ -25,7 +25,7 @@ export class CameraRig {
   private f: TrackFrame; private yaw = 0; private x = 0; private hh = 0; private dist = 8; private fov = 62; private up = new THREE.Vector3(0, 1, 0);
   private trauma = 0; private dip = 0; private dipV = 0; private t = 0; private fresh = true; private lastS = 0; private lastX = 0; private back = 0;
   private shot: Shot | null = null; private rng = createRng(7); private look = new THREE.Vector3(); private finishT = 0; private boostPull = 0; private fyaw = 0; private fpitch = 0; private heroes: number[] = [];
-  private latSm = 0;
+  private latSm = 0; private punchX = 0; private punchV = 0;
 
   constructor(private track: TrackRuntimeEx, seed = 7) {
     this.f = track.makeFrame(); this.rng = createRng(seed);
@@ -38,6 +38,8 @@ export class CameraRig {
   /** Forget all lag: next update starts settled. */
   snap() { this.fresh = true; this.shot = null; }
   setMode(mode: CamMode) { if (mode === this.mode) return; this.mode = mode; this.finishT = 0; this.fresh = true; this.shot = null; if (mode === 'free') this.grabFree(); }
+  /** Boost: the car leaps away from the lens, then the lens catches up with a little overshoot. */
+  punch(v: number) { this.punchV += v * 13; }
   /** 0..1 impact. */
   kick(v: number) { this.trauma = Math.min(1, this.trauma + v); }
   land(force: number) { this.dipV -= Math.min(3.4, force * 0.14); this.kick(clamp01((force - 10) / 50) * 0.5); }
@@ -50,8 +52,9 @@ export class CameraRig {
     const k = clamp01(v.V / top);
     this.trauma = Math.max(0, this.trauma - dt * 1.7);
     this.dipV += (-this.dip * 150 - this.dipV * 15) * dt; this.dip += this.dipV * dt;
+    this.punchV += (-this.punchX * 85 - this.punchV * 12) * dt; this.punchX = clamp(this.punchX + this.punchV * dt, -0.6, 1.4);
     this.state.focus.copy(c.pos).addScaledVector(n.set(0, 1, 0).applyQuaternion(c.quat), 0.5);
-    let fx = smoothstep(0.55, 1.1, v.V / top) * 0.75 + c.boostVis * 0.35;
+    let fx = smoothstep(0.55, 1.1, v.V / top) * 0.75 + c.boostVis * 0.35 + c.slipstream * 0.12;
     switch (this.mode) {
       case 'chase': case 'far': this.chase(dt, c, k, set); break;
       case 'hood': this.hood(dt, c, k, set); break;
@@ -76,15 +79,15 @@ export class CameraRig {
     if (tube && Math.abs(v.x - this.lastX) > w * 0.6) this.x += Math.sign(v.x - this.lastX) * w;
     this.lastX = v.x;
     const beta = wrapPi(v.yaw - v.phi), stun = c.stunTime > 0 || c.respawnTime > 0;
-    const yawT = stun ? 0 : v.phi * 0.8 + beta * 0.3;
+    const yawT = stun ? 0 : v.phi * 0.8 + beta * (c.drift ? 0.08 : 0.3); // in a slide it keeps to the direction of travel, so the nose angle shows
     this.yaw = fresh ? yawT : this.yaw + wrapPi(yawT - this.yaw) * damp(6.5, dt);
     this.x = fresh ? v.x : this.x + (v.x - this.x) * damp(11, dt);
     this.hh = fresh ? v.h : this.hh + (v.h - this.hh) * damp(v.h > this.hh ? 7 : 10, dt);
     this.boostPull = fresh ? 0 : this.boostPull + (c.boostVis - this.boostPull) * damp(c.boostTime > 0 ? 5 : 2.2, dt);
     // cruising: back and high enough to read the road. Flat out: lower and closer, while the wider lens keeps the whole car in the picture
     const size = c.spec.size, kk = k * k, tall = size[1] - 1.13, long = (size[2] - 4.9) * 0.5;
-    const D = (far ? 10.4 : 7.4) + long + tall * 0.6 - (far ? 0.4 : 0.95) * kk + this.boostPull * (far ? 1.2 : 0.8) + (c.longG < -20 ? -0.35 : 0);
-    this.dist = fresh ? D : this.dist + (D - this.dist) * damp(4, dt);
+    const D = (far ? 10.4 : 7.4) + long + tall * 0.6 - (far ? 0.4 : 0.95) * kk + this.boostPull * (far ? 1.2 : 0.8) + this.punchX * 1.3 + (c.longG < -20 ? -0.35 : 0);
+    this.dist = fresh ? D : this.dist + (D - this.dist) * damp(this.punchX > 0.05 ? 12 : 4, dt);
     const H = (far ? 4.0 : 2.85) + tall * 0.8 - (far ? 0.4 : 0.62) * kk + this.dip;
     this.back = set.lookBack ? 1 : 0;
     const flip = this.back ? -1 : 1, dist = this.dist * (this.back ? 0.95 : 1);
@@ -105,8 +108,8 @@ export class CameraRig {
     // lean into corners a touch
     this.latSm += ((c.latG / c.p.lat) - this.latSm) * damp(4, dt);
     cam.rotateZ(-this.latSm * 0.022 * flip);
-    const fovT = set.fov + 10 * k * k * k + this.boostPull * 9 + (far ? -3 : 0);
-    this.fov = fresh ? fovT : this.fov + (fovT - this.fov) * damp(5, dt); cam.fov = this.fov;
+    const fovT = set.fov + 10 * k * k * k + this.boostPull * 9 + (far ? -3 : 0) - c.slipstream * 2.5;
+    this.fov = fresh ? fovT : this.fov + (fovT - this.fov) * damp(5, dt); cam.fov = this.fov + this.punchX * 5;
     this.frame(c, far ? -0.2 : -0.24, far ? -0.42 : -0.46, 0.3);
     this.shake(c, k, set.shake, 1);
   }
@@ -125,7 +128,7 @@ export class CameraRig {
 
   private shake(c: Car, k: number, amount: number, scale: number) {
     const cam = this.state.camera, tr = this.trauma * this.trauma;
-    const rough = (c.grounded ? smoothstep(0.75, 1.15, c.view.V / c.p.top) * 0.0016 : 0) + this.boostPull * 0.0022 + (c.wallT < 0.12 ? 0.004 : 0);
+    const rough = (c.grounded ? smoothstep(0.75, 1.15, c.view.V / c.p.top) * 0.0016 : 0) + this.boostPull * 0.0022 + (c.wallT < 0.12 ? 0.004 : 0) + c.slipstream * 0.0016;
     const s = amount * scale; if (s <= 0) return;
     cam.rotateX((this.noise(1, 38) * rough + this.noise(2, 24) * tr * 0.045) * s); cam.rotateY((this.noise(3, 33) * rough + this.noise(4, 21) * tr * 0.045) * s); cam.rotateZ((this.noise(5, 29) * rough * 0.7 + this.noise(6, 19) * tr * 0.06) * s);
     void k;

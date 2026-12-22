@@ -29,8 +29,8 @@ export const STEP = 1 / 120;
 /** Everything about how a car feels lives here. Accelerations in m/s², rates in 1/s. */
 export const FEEL = {
   // steering
-  steerIn: 21, steerOut: 26,          // input smoothing
-  yawRate: 19,                        // how fast the car reaches the asked yaw rate
+  steerIn: 28, steerOut: 30,          // input smoothing
+  yawRate: 22,                        // how fast the car reaches the asked yaw rate
   maxOmega: 2.0,                      // rad/s at low speed
   grip: 9.5,                          // how fast the velocity follows the nose
   gripCap: 1.22,                      // × lateral limit: above this the tyres let go
@@ -39,7 +39,7 @@ export const FEEL = {
   align: 0.9,                         // hands-off: nose drifts back to the road direction
   bankPull: 0.5,
   // drift
-  hopV: 3.9, hopG: 42, driftMinV: 15,
+  hopV: 4.7, hopG: 47, driftMinV: 15,
   driftLat: 1.1,                      // × lateral limit at neutral steer 'g' below
   driftWide: 0.16, driftMid: 0.72, driftTight: 1.28,
   driftAngle: 0.31, driftAngleSteer: 0.19,
@@ -56,6 +56,10 @@ export const FEEL = {
   vCap: 1.3,
   boostAccel: 86,
   overspeedDecay: 0.48,               // momentum: how slowly extra speed fades
+  /** The drawn nose runs ahead of the physics by this much at full lock (rad), so hands and eyes agree within a frame; more in a slide. */
+  lead: 0.05, leadDrift: 0.075, leadRate: 48,
+  /** Passing a car this close (m between the bodies), this much faster (m/s): a small push. */
+  nearGap: 0.95, nearSpeed: 4.5, nearKick: 3.5, nearTime: 0.45,
   // air
   airLat: 15, airGuide: 0.75, stick: 9,
   // walls

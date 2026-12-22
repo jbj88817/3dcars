@@ -87,8 +87,9 @@ export class Input {
     if (this.mode === 'race') {
       // keyboard steering ramps like a thumb on a stick: quick in, quicker back through the centre
       const want = (this.held(KEYS.right) ? 1 : 0) - (this.held(KEYS.left) ? 1 : 0);
-      const rate = want === 0 ? 9 : want * this.steerKey < 0 ? 16 : 7.5;
-      this.steerKey += clamp(want - this.steerKey, -rate * dt, rate * dt);
+      // bites at once, then eases towards full lock: taps give small corrections, holding gives the full turn
+      if (want && this.steerKey * want < 0.32) this.steerKey = want * 0.32;
+      const k = this.steerKey, near = Math.abs(k) < 0.72; this.steerKey += (want - k) * (1 - Math.exp(-(want === 0 ? 15 : near ? 13 : 7.5) * dt)); if (Math.abs(want - this.steerKey) < 0.01) this.steerKey = want;
       let steer = this.steerKey, gas = this.held(KEYS.gas) ? 1 : 0, brake = this.held(KEYS.brake) ? 1 : 0, drift = this.held(KEYS.drift), look = this.down.has('KeyQ');
       if (p) {
         const s = dz(p.axes[0] ?? 0) + (b(15) ? 1 : 0) - (b(14) ? 1 : 0); if (Math.abs(s) > Math.abs(steer)) steer = clamp(s, -1, 1);
@@ -132,10 +133,15 @@ export class Input {
     const now = performance.now(), live = now < this.rumbleUntil;
     this.rumbleS = Math.max(live ? this.rumbleS : 0, strong); this.rumbleW = Math.max(live ? this.rumbleW : 0, weak); this.rumbleUntil = Math.max(live ? this.rumbleUntil : 0, now + ms); this.lastRumble = 0;
   }
+  /** A short figure: [strong, weak, ms, pause after] steps. A new figure replaces a running one. */
+  pattern(steps: readonly (readonly [number, number, number, number])[]) { this.steps = steps; this.stepAt = performance.now(); this.stepI = 0; }
+  private steps: readonly (readonly [number, number, number, number])[] | null = null; private stepAt = 0; private stepI = 0;
   /** Background texture (drift, scrape, boost), 0..1, set every frame. */
   hum(v: number) { this.continuous = v; }
   private driveRumble(p: Gamepad | null) {
-    const now = performance.now(); if (!p?.vibrationActuator || !this.settings?.rumble || this.device !== 'gamepad' || now - this.lastRumble < 60) return;
+    const now = performance.now();
+    if (this.steps && now >= this.stepAt) { const q = this.steps[this.stepI++]; if (q) { this.rumble(q[0], q[1], q[2]); this.stepAt = now + q[2] + q[3]; } else this.steps = null; }
+    if (!p?.vibrationActuator || !this.settings?.rumble || this.device !== 'gamepad' || now - this.lastRumble < 60) return;
     const on = now < this.rumbleUntil, s = on ? this.rumbleS : 0, w = Math.max(on ? this.rumbleW : 0, this.continuous);
     if (s < 0.01 && w < 0.01) return;
     this.lastRumble = now; p.vibrationActuator.playEffect('dual-rumble', { duration: 90, strongMagnitude: clamp01(s), weakMagnitude: clamp01(w) }).catch(() => {});

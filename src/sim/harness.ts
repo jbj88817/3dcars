@@ -21,9 +21,9 @@ export function entries(specs: CarSpec[], n: number, shift = 0): Entry[] {
 
 export function runRace(def: TrackDef, difficulty: Difficulty, seed: number, specs = FALLBACK_SPECS, o: { n?: number; laps?: number; player?: { drift: number; pace: number; wobble: number; mistakes: number; start: number } } = {}) {
   const track = getTrack(def), bus = createBus(), used: Record<string, number> = {}, hits: Record<string, number> = {};
-  let bumps = 0, tricks = 0, jumps = 0, blocked = 0;
+  let bumps = 0, tricks = 0, jumps = 0, blocked = 0, near = 0;
   bus.on('itemUse', (e) => { used[e.item] = (used[e.item] ?? 0) + 1; }); bus.on('hit', (e) => { if (e.blocked) blocked++; else hits[e.item] = (hits[e.item] ?? 0) + 1; });
-  bus.on('bump', () => { bumps++; }); bus.on('trick', () => { tricks++; }); bus.on('jump', () => { jumps++; });
+  bus.on('bump', () => { bumps++; }); bus.on('nearMiss', () => { near++; }); bus.on('trick', () => { tricks++; }); bus.on('jump', () => { jumps++; });
   const race = createRace({ track, bus, mode: 'single', difficulty, laps: o.laps ?? def.laps, entries: entries(specs, o.n ?? 8, seed), seed });
   race.cars.forEach((_, i) => race.setAuto(i, true));
   if (o.player) { const d = race.drivers[0], q = o.player; d.cfg.drift = q.drift; d.cfg.pace = q.pace; d.cfg.wobble = q.wobble; d.who = { ...d.who, side: 0, precision: 1 - q.wobble * 0.5, mistakes: q.mistakes, hoard: 0.3, aggression: 0.4 }; d.nextMistake = 15 / Math.max(0.01, q.mistakes); d.startHold = q.start; }
@@ -44,7 +44,7 @@ export function runRace(def: TrackDef, difficulty: Difficulty, seed: number, spe
     seed, difficulty, playerRank: race.cars[0].rank, finished: race.allDone, simTime: race.time, nan, maxStuck: Math.max(...maxStuck),
     times: race.order.map((i) => race.cars[i].finishTime), names: race.order.map((i) => race.cars[i].info.code), specs: race.order.map((i) => race.cars[i].spec.id),
     laps: race.cars.flatMap((c) => c.lapTimes), best: Math.min(...race.cars.flatMap((c) => c.lapTimes)),
-    overtakes: sum((c) => c.stat.overtakes), leadChanges, walls: sum((c) => c.stat.wall), scrape: sum((c) => c.stat.scrape), falls: sum((c) => c.stat.fall), hits, blocked, used, bumps, tricks, jumps,
+    overtakes: sum((c) => c.stat.overtakes), leadChanges, walls: sum((c) => c.stat.wall), scrape: sum((c) => c.stat.scrape), falls: sum((c) => c.stat.fall), hits, blocked, used, bumps, tricks, jumps, near,
     drift: sum((c) => c.stat.drift), tiers: [0, 1, 2].map((t) => sum((c) => c.stat.tiers[t])), pads: sum((c) => c.stat.pads), spread: spread / Math.max(1, spreadN), maxV,
   };
 }
