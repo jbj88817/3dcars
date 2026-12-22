@@ -44,6 +44,34 @@ def visible_faces(m, occ_tree, rays=80, seed=3):
             if rc(o, Vector(w), 8.0)[0] is None:
                 out[i] = True
                 break
+    # paint: also keep the neighbours of visible faces, their visible slivers slip between the sample points
+    _, w = np.unique(np.round(m.v * 2e4).astype(np.int64), axis=0, return_inverse=True)
+    w = w.ravel(); f = np.repeat(np.arange(len(m.fs)), m.fs); nxt = np.arange(len(m.fv)) + 1
+    nxt[st + m.fs - 1] = st
+    a_, b_ = w[m.fv], w[m.fv[nxt]]
+    key = np.minimum(a_, b_) * (w.max() + 1) + np.maximum(a_, b_)
+    seen = np.unique(key[out[f]])
+    out[np.unique(f[np.isin(key, seen) & (m.mat[f] == M['paint'])])] = True
+    return out
+
+
+def unbury(p, ao, tri):
+    """Vertices swallowed by a neighbouring part would drag black spikes across the visible half of their triangles.
+    Give them the shade of the visible vertices they are connected to instead."""
+    _, k = np.unique(np.round(p * 2e4).astype(np.int64), axis=0, return_inverse=True)
+    k = k.ravel(); a = np.zeros(k.max() + 1); c = np.zeros(len(a)); np.add.at(a, k, ao); np.add.at(c, k, 1); a /= np.maximum(c, 1)
+    dead = a < .035
+    if not dead.any():
+        return ao
+    t = k[tri]; e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]); e = np.concatenate([e, e[:, ::-1]])
+    for _ in range(3):
+        ok = ~dead[e[:, 1]]; s = np.zeros(len(a)); w = np.zeros(len(a))
+        np.add.at(s, e[ok, 0], a[e[ok, 1]]); np.add.at(w, e[ok, 0], 1)
+        hit = dead & (w > 0)
+        if not hit.any():
+            break
+        a[hit] = s[hit] / w[hit] * .8; dead = dead & ~hit
+    out = ao.copy(); m = ao < .035; out[m] = a[k[m]]
     return out
 
 
@@ -69,7 +97,8 @@ def process(car, lod, fast, bones):
             e[1] = e[1].select(vis)
         print(f'  cull {n0} -> {sum(m.ntris for _, m, _ in allm)}  {time.time() - t:.1f}s')
     # occluders for AO: everything at rest, minus glass
-    full = join([m.select(~np.isin(m.mat, list(SEETHRU))) for _, m, _ in allm]).bvh()
+    # (drift flaps left out: the pockets they cover get to be seen)
+    full = join([m.select(~np.isin(m.mat, list(SEETHRU))) for b, m, _ in allm if not b.startswith('flap')]).bvh()
     wheel_trees = {}
     rays = 14 if fast else (72 if lod == 0 else 48)
     P, N, U, C, A, BI, I = [], [], [], [], [], [], []
@@ -96,7 +125,11 @@ def process(car, lod, fast, bones):
             ao = bake_ao(p[f2], n[f2], wheel_trees[tag], rays, .25, 0) * .92
         else:
             ao = bake_ao(p[f2], n[f2], full, rays, 1.0 if not b.startswith('head') else .3, .35)
+            if b.startswith('flap'):
+                ao = np.maximum(ao, .55)
         ao = ao[i2.ravel()]
+        if not b.startswith(('spin', 'blades')):
+            ao = unbury(p, ao, inv.reshape(-1, 3))
         P.append(p); N.append(n); U.append(u); C.append(mm); A.append(ao); BI.append(np.full(len(p), bones.index(b)))
         I.append(inv + base); base += len(p)
     print(f'  ao {base} verts {time.time() - t:.1f}s')

@@ -79,7 +79,7 @@ const black = new THREE.MeshBasicMaterial({ color: '#000' }); const DEG = Math.P
 
 function place(o: Shot) {
   const env = o.env ?? 'studio', L = LOOKS[env], tex = getEnv(env);
-  scene.background = new THREE.Color(o.black ? '#fff' : L.bg); scene.fog = o.black || env === 'zebra' ? null : new THREE.Fog(L.bg, 14, 42); scene.overrideMaterial = null;
+  scene.background = new THREE.Color(o.black ? '#fff' : L.bg); scene.fog = o.black || env === 'zebra' ? null : new THREE.Fog(L.bg, env === 'studio' || env === 'night' ? 9 : 14, env === 'studio' || env === 'night' ? 24 : 42); scene.overrideMaterial = null;
   scene.environment = tex; scene.environmentIntensity = L.env; floor.visible = !o.black && env !== 'zebra'; floorMat.color.set(L.floor); floorMat.roughness = L.rough;
   sun.color.set(L.sun[0]); sun.intensity = L.sun[1]; sun.position.set(L.sun[2], L.sun[3], L.sun[4]); hemi.intensity = L.hemi; renderer.toneMappingExposure = L.exp; bloom.strength = o.black ? 0 : o.bloom ?? 0.22;
   for (const e of cars.values()) e.v.group.visible = false;

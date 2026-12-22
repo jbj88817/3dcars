@@ -228,8 +228,9 @@ def build():
             c.add(tube(catmull([(.56 * s, 2.24, .60), (.50 * s, 2.32, .74), (.36 * s, 2.33, .79), (0, 2.34, .80)], 6), .017, 10, mat=M['dark']))
             for i in range(4 if hiq else 2):
                 y = 1.42 - i * .075 * (1 if hiq else 2)
-                P = np.array([skin0.hit((x * s, y, 3), (0, 0, -1))[0] for x in (.115, .21, .305)])
-                c.add(sweep(P - [0, 0, .010], [(-.030, -.012), (-.026, -.016), (.030, .010), (.026, .014)], up=(0, 0, 1), mat=M['plastic']))
+                P = np.array([skin0.hit((x, y, 3), (0, 0, -1))[0] for x in (.115, .21, .305)])
+                m = sweep(P - [0, 0, .010], [(-.030, -.012), (-.026, -.016), (.030, .010), (.026, .014)], up=(0, 0, 1), mat=M['plastic'])
+                c.add(m if s > 0 else m.mirrored())
             # rock slider and step
             c.add(tube(catmull([(.80 * s, .78, .43), (.93 * s, .70, .40), (.955 * s, .2, .395), (.955 * s, -.42, .395), (.80 * s, -.58, .43)], 5), .026, 10, mat=M['dark']))
             for y in (.45, .1, -.25):
@@ -268,12 +269,14 @@ def build():
         c.add(sweep([(.735 * s, -1.945, 1.10), (.655 * s, -1.945, 1.30), (.585 * s, -1.930, 1.475)], ellipse(.012, .008, 8, 4), up=(0, -1, 0), mat=M['e_tail']))
         if midq:
             c.add(tube(catmull([(.30 * s, -2.17, .60), (.30 * s, -2.28, .60), (.30 * s, -2.29, .565), (.30 * s, -2.18, .56)], 5), .012, 8, mat=M['steel']))
-    # spare rotor
+    # carrier plate and spare rotor
+    c.add(prism([(-.40, .64), (.40, .64), (.47, .80), (.47, 1.20), (.40, 1.31), (-.40, 1.31), (-.47, 1.20), (-.47, .80)], 'y', -2.018, -1.86, .03, bevel=.006 if midq else None, mat=M['plastic']))
     q = K.Q
     K.set_quality(q * .62 if q > .5 else q * .8)
     sp = wheel(.385, .20, None, 'block', 26, 'block')
     K.set_quality(q)
     m = sp['spin'].rot('z', -90).move(0, -2.135, 1.045)
+    m.mat[m.mat == M['e_tread']] = M['gap']      # the spare never lights up
     c.add(m)
     if midq:
         c.add(_hub().move(0, -2.135, 1.045))

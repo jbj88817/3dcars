@@ -103,9 +103,9 @@ export function poolMesh(u: PoolUniforms): THREE.Mesh {
     name: 'car-pool', uniforms: u, transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     vertexShader: /* glsl */`
-      uniform vec4 uSize; uniform float uBend; varying vec2 vP;
+      uniform vec4 uSize; uniform float uBend, uShade; varying vec2 vP;
       void main() { vP = position.xz * vec2(7.0, 12.0) + vec2(0.0, -0.6); vec4 mv = modelViewMatrix * vec4(vP.x, 0.02 + 0.5 * uBend * vP.y * vP.y, vP.y, 1.0);
-        mv.xyz *= 1.0 - 0.20 / max(length(mv.xyz), 1.0); gl_Position = projectionMatrix * mv; }`,
+        mv.xyz *= 1.0 - mix(0.22, 0.04, uShade) / max(length(mv.xyz), 1.0); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: /* glsl */`
       uniform vec4 uSize, uAmt; uniform vec3 uGlowC, uTailC, uJetC, uHeadC; uniform vec4 uRotor[4]; uniform float uShade; varying vec2 vP;
       float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }

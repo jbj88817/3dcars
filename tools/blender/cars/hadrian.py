@@ -85,7 +85,7 @@ def build():
         b = two(b, vc, mat=M['plastic'], tag=T['rear'])
         b = cut(b, prism([(-1.9, .0), (-2.02, .505), (-2.7, .535), (-2.7, 0)], 'x', -.80, .80, .03), mat=M['plastic'], tag=T['rear'])
 
-    ci = boolean(offset(cabin, -.03), halfspace('y', -.86, 3), 'INTERSECT')
+    ci = boolean(offset(cabin, -.03), halfspace('y', -.80, 3), 'INTERSECT')
     b = cut(b, ci, mat=M['interior'], tag=T['cock'])
 
     # tail panel: one wide stadium that both burners sit in
@@ -168,7 +168,7 @@ def build():
                 c.add(bead(P, N, r, mat=mat, n=6))
 
     # ── greenhouse: painted shell with real openings, flush glass
-    shell = cut(cab0, boolean(offset(cabin, -.024), halfspace('y', -.90, 3), 'INTERSECT'), mat=M['interior'], tag=T['cock'])
+    shell = cut(cab0, boolean(offset(cabin, -.024), halfspace('y', -.82, 3), 'INTERSECT'), mat=M['interior'], tag=T['cock'])
     ws = prism([(-.52, .92), (.52, .92), (.455, .22), (.37, .06), (-.37, .06), (-.455, .22)], 'z', .4, 1.5, .05)
     sideq = [(.60, .80), (.12, 1.018), (-.20, 1.072), (-.48, 1.07), (-.78, .995), (-.66, .84)]
     dl = prism(sideq, 'x', .30, 1.2, .035)
@@ -178,7 +178,7 @@ def build():
     if midq:
         for k in (vis, vis.mirrored(), vis2):
             shell, _ = pocket(shell, k, .006, M['gloss'], T['nose'])
-    lv = prism([(-.225, -.72), (.225, -.72), (.140, -1.80), (-.140, -1.80)], 'z', .9, 1.5, .03)
+    lv = prism([(-.218, -.85), (.218, -.85), (.140, -1.80), (-.140, -1.80)], 'z', .9, 1.5, .025)
     glass = []
     for k in (ws, dl, dl.mirrored()):
         g = skin_patch(cab0, k)
@@ -187,7 +187,7 @@ def build():
         shell = cut(shell, k, mat=M['gloss'], tag=T['dlo'])
     if midq:
         shell, _ = pocket(shell, lv, .035, M['gap'], T['lou'], floor=M['e_accent'])
-    shell = boolean(shell, offset(b0, -.02), 'DIFFERENCE')
+    shell = boolean(shell, offset(b0, -.018), 'DIFFERENCE')
     shell = shell.select(~shell._from_b)
     c.add(shell)
     c.add(glass)
@@ -202,8 +202,8 @@ def build():
         n = 9 if hiq else 5
         for i in range(n):
             t = (i + .5) / n
-            y = -.76 - t * 1.0
-            hw = .216 - .078 * t
+            y = -.862 - t * .915
+            hw = .211 - .072 * t
             xs = np.linspace(-hw, hw, 5)
             P = np.array([cs.hit((x, y, 3), (0, 0, -1))[0] for x in xs])
             c.add(sweep(P + [0, 0, -.004], [(-.040, .012), (-.037, .018), (.042, -.016), (.044, -.022)], up=(0, 0, 1), mat=M['paint'] if i % 1 == 0 else M['carbon']))
@@ -239,8 +239,9 @@ def build():
             c.add(box((.90 * s, -.76, .52), (.24, .01, .36), .003, axis='y', mat=M['grille']))
             for i in range(5 if hiq else 3):   # hood extractor slats
                 y = 1.545 - i * .075 * (1 if hiq else 1.7)
-                P = np.array([skin0.hit((x * s, y - (x - .17) * .30, 3), (0, 0, -1))[0] for x in (.165, .25, .335)])
-                c.add(sweep(P - [0, 0, .008], [(-.026, -.010), (-.022, -.014), (.026, .010), (.022, .014)], up=(0, 0, 1), mat=M['gloss']))
+                P = np.array([skin0.hit((x, y - (x - .17) * .30, 3), (0, 0, -1))[0] for x in (.165, .25, .335)])
+                m = sweep(P - [0, 0, .008], [(-.026, -.010), (-.022, -.014), (.026, .010), (.022, .014)], up=(0, 0, 1), mat=M['gloss'])
+                c.add(m if s > 0 else m.mirrored())
 
     # ── tail
     nz = []

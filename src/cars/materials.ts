@@ -81,6 +81,9 @@ const AO_APPLY = /* glsl */`
 }
 `;
 
+/** Sun glints on hair-thin bevels would flicker through the bloom: cap what a car can send out. */
+const CALM = 'outgoingLight = min(outgoingLight, totalEmissiveRadiance + vec3(5.0));\n#include <opaque_fragment>';
+
 export function paintMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({ name: 'car-paint', color: 0xffffff, roughness: 0.4, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.03 });
   m.defines = { ...m.defines, AG_GLOSS: '0.0', CR_PAINT: '' };
@@ -90,7 +93,7 @@ export function paintMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
     let f = s.fragmentShader;
     f = swap(f, '#include <common>', '#include <common>\n' + FRAG_PARS + LIVERY_PARS);
     f = swap(f, '#include <color_fragment>', /* glsl */`
-      crAO = vCrCol.a;
+      crAO = saturate(vCrCol.a); /* slivers extrapolate past 0..1 */
       vec3 crN = normalize(vCrN);
       vec4 crL = crLivery(vCrP, crN);
       float crWeave = crL.a;
@@ -116,8 +119,9 @@ export function paintMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
       uniform mat3 normalMatrix;
       void main() {`);
     f = swap(f, '#include <lights_physical_fragment>', /* glsl */`#include <lights_physical_fragment>
-      material.clearcoat = max(uCoat.x, crWeave); material.clearcoatRoughness = max(mix(uCoat.y, 0.03, crWeave), 0.045) + min(geometryRoughness, 0.25);`);
+      material.clearcoat = max(uCoat.x, crWeave); material.clearcoatRoughness = max(mix(uCoat.y, 0.03, crWeave), 0.075) + min(geometryRoughness, 0.25);`);
     f = swap(f, '#include <aomap_fragment>', AO_APPLY);
+    f = swap(f, '#include <opaque_fragment>', CALM);
     s.fragmentShader = f;
   };
   m.customProgramCacheKey = () => 'car-paint-1';
@@ -135,11 +139,11 @@ export function techMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
       uniform vec3 uEmi[${EMIT}]; uniform vec4 uDyn; uniform vec4 uWheelC; uniform mat3 normalMatrix;
       float crCC = 0.0;`);
     f = swap(f, '#include <color_fragment>', /* glsl */`
-      crAO = vCrCol.a;
+      crAO = saturate(vCrCol.a); /* slivers extrapolate past 0..1 */
       int crPat = int(vCrMat.a * 255.0 + 0.5), crEm = int(vCrMat.b * 255.0 + 0.5);
       vec3 crN = normalize(vCrN);
-      diffuseColor.rgb = vCrCol.rgb * vCrCol.rgb;
-      float crRough = vCrMat.r, crMetal = vCrMat.g; vec3 crTilt = vec3(0.0);
+      vec3 crSq = saturate(vCrCol.rgb); diffuseColor.rgb = crSq * crSq;
+      float crRough = saturate(vCrMat.r), crMetal = saturate(vCrMat.g); vec3 crTilt = vec3(0.0);
       if (crPat == 1) { vec4 t = crTwill(vCrP, crN, 170.0); diffuseColor.rgb *= t.x; crTilt = t.yzw * 0.30; crCC = crRough < 0.45 ? 1.0 : 0.0; }
       else if (crPat == 2) { diffuseColor.rgb = uAccent; crCC = 0.8; }
       else if (crPat == 6) { diffuseColor.rgb = uInk; }
@@ -178,7 +182,7 @@ export function techMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
         } else if (crEm == 7) { // nozzle throat: white-hot in the middle
           float hot = uDyn.y; e = mix(e, vec3(dot(e, vec3(0.5))) * vec3(1.15, 1.0, 0.85), hot * 0.65) * (0.55 + 0.45 * ndv);
         } else if (crEm == 8) { // instrument glow
-          float g = step(0.35, fract(vCrP.y * 90.0)) * step(0.2, crNoise(floor(vCrP * 70.0))); e *= 0.25 + g;
+          float row = floor(vCrP.y * 150.0), g = step(0.45, fract(vCrP.y * 150.0)) * step(abs(vCrP.x), 0.03 + 0.15 * crHash(vec3(row, 3.0, 7.0))); e *= 0.12 + g;
         } else if (crEm == 1) { // light blade: hot core, coloured edge
           e *= 0.55 + 0.75 * ndv * ndv;
         }
@@ -187,8 +191,9 @@ export function techMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
         crCC = crEm == 6 ? 0.0 : 1.0;
       }`);
     f = swap(f, '#include <lights_physical_fragment>', /* glsl */`#include <lights_physical_fragment>
-      material.clearcoat = crCC; material.clearcoatRoughness = 0.06 + min(geometryRoughness, 0.25);`);
+      material.clearcoat = crCC; material.clearcoatRoughness = 0.085 + min(geometryRoughness, 0.25);`);
     f = swap(f, '#include <aomap_fragment>', AO_APPLY);
+    f = swap(f, '#include <opaque_fragment>', CALM);
     s.fragmentShader = f;
   };
   m.customProgramCacheKey = () => 'car-tech-1';
@@ -204,7 +209,7 @@ export function glassMaterial(u: CarUniforms): THREE.MeshPhysicalMaterial {
     let f = s.fragmentShader;
     f = swap(f, '#include <common>', '#include <common>\n' + FRAG_PARS);
     f = swap(f, '#include <color_fragment>', /* glsl */`
-      crAO = vCrCol.a; float crLens = step(0.5, vCrMat.b * 255.0);
+      crAO = saturate(vCrCol.a); /* slivers extrapolate past 0..1 */ float crLens = step(0.5, vCrMat.b * 255.0);
       float crNoV = saturate(dot(normalize(vNormal), normalize(vViewPosition)));
       diffuseColor.rgb = mix(vec3(0.004, 0.0045, 0.005), vec3(0.0), crLens);`);
     f = swap(f, '#include <aomap_fragment>', 'reflectedLight.indirectSpecular *= smoothstep(0.0, 0.5, crAO);');

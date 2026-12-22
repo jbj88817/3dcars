@@ -78,7 +78,7 @@ def build():
     for s in (1, -1):
         for (y, r, w, x, g) in ((FY, FR, FW, FX, .036), (RY, RR, RW, RX, .036)):
             R = r + g
-            k = lathe([(0, x - w / 2 - .06), (R * .72, x - w / 2 - .06), (R, x - w / 2 + .02), (R, 1.3), (0, 1.3)], segs(72, 20), 'x', M['gap'], angle=50).move(0, y, r + .004)
+            k = lathe([(0, x - w / 2 - .042), (R * .66, x - w / 2 - .042), (R, x - w / 2 + .045), (R, 1.3), (0, 1.3)], segs(72, 20), 'x', M['gap'], angle=50).move(0, y, r + .004)
             b = cut(b, k if s > 0 else k.mirrored(), tag=T['arch'])
     sym_cut = lambda b, k, **kw: cut(cut(b, k, **kw), k.mirrored(), **kw)
 
@@ -100,7 +100,7 @@ def build():
         b = sym_cut(b, vc, mat=M['plastic'], tag=9)
     # haunch intakes: mouths that open where the fender rises out of the flank
     if midq:
-        duct = prism([(-.36, .515), (-.70, .425), (-.915, .405), (-.945, .455), (-.935, .625), (-.88, .655), (-.70, .615)], 'x', .55, 1.4, .025)
+        duct = prism([(-.36, .515), (-.70, .425), (-.915, .405), (-.945, .455), (-.935, .625), (-.88, .655), (-.70, .615)], 'x', .80, 1.4, .025)
         b, _ = pocket(b, duct, .10, M['gap'], T['intake'])
         b, _ = pocket(b, duct.mirrored(), .10, M['gap'], T['intake'])
         # deck heat vents
@@ -253,9 +253,9 @@ def build():
             for i in range(n):
                 y = -1.07 - i * (.80 / n)
                 xs = np.linspace(.119, .322, 6)
-                P = np.array([skin0.hit((s * x, y - .036 * (x - .118) / .207, 3), (0, 0, -1))[0] for x in xs]) - [0, 0, .023]
+                P = np.array([skin0.hit((x, y - .036 * (x - .118) / .207, 3), (0, 0, -1))[0] for x in xs]) - [0, 0, .023]
                 m = sweep(P, [(-.030, -.010), (-.026, -.013), (.030, .010), (.026, .013)], up=(0, 0, 1), mat=M['carbon'])
-                c.add(m)
+                c.add(m if s > 0 else m.mirrored())
             # mirrors
             c.add(pod((.62 * s, .62, .80), s, .17, .06, .045, stalk=(.375 * s, .52, .70)))
         # inlet mouths: mesh and a horizontal blade
