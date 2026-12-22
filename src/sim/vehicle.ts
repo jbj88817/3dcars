@@ -7,18 +7,19 @@
  */
 import * as THREE from 'three';
 import { TrackFlag, type BoostKind, type CarSpec, type Difficulty, type EventBus, type RacerInfo, type TrackFrame, type VehicleState } from '../core/types';
-import { clamp, clamp01, damp, lerp } from '../core/math';
+import { clamp, clamp01, damp, lerp, primeNumbers } from '../core/math';
 import type { TrackRuntimeEx } from './track';
-import { ACCEL_REF, BRAKE_REF, CLASS_TOP, FEEL, GRAVITY, gripScale, latScale } from './tuning';
+import { ACCEL_REF, BRAKE_REF, CLASS_TOP, FEEL, GRAVITY, gripScale, latScale, STEP } from './tuning';
 
-export interface CarParams { /** class speed */ cls: number; top: number; accel: number; lat: number; response: number; charge: number; drift: number; mass: number; halfW: number; halfL: number; brake: number }
+export interface CarParams { /** class speed */ cls: number; top: number; accel: number; lat: number; response: number; charge: number; drift: number; mass: number; halfW: number; halfL: number; brake: number; /** grip and boost scale of the class */ ls: number; kIn: number; kOut: number; kYaw: number; kBeta: number }
 
 export function carParams(spec: CarSpec, difficulty: Difficulty): CarParams {
   const st = spec.stats, cls = CLASS_TOP[difficulty], q = (v: number, a: number, b: number) => lerp(a, b, clamp(v, 0, 10) / 10);
   const ls = latScale(cls);
+  const response = q(st.handling, 0.88, 1.14);
   return {
-    cls, top: cls * q(st.speed, 0.972, 1.022), accel: ACCEL_REF * ls * q(st.accel, 0.8, 1.22), lat: 60 * ls * q(st.handling, 0.93, 1.08),
-    response: q(st.handling, 0.88, 1.14), charge: q(st.drift, 0.86, 1.16), drift: q(st.drift, 0.95, 1.05), mass: q(st.weight, 0.72, 1.35),
+    cls, ls, kIn: damp(FEEL.steerIn * response, STEP), kOut: damp(FEEL.steerOut * response, STEP), kYaw: damp(FEEL.yawRate * response, STEP), kBeta: damp(9 * response, STEP), top: cls * q(st.speed, 0.972, 1.022), accel: ACCEL_REF * ls * q(st.accel, 0.8, 1.22), lat: 60 * ls * q(st.handling, 0.93, 1.08),
+    response, charge: q(st.drift, 0.86, 1.16), drift: q(st.drift, 0.95, 1.05), mass: q(st.weight, 0.72, 1.35),
     halfW: spec.size[0] / 2, halfL: spec.size[2] / 2, brake: BRAKE_REF * ls,
   };
 }
@@ -53,8 +54,9 @@ export interface Car extends VehicleState {
   stat: { wall: number; fall: number; hits: number; air: number; drift: number; tiers: [number, number, number]; pads: number; items: number; overtakes: number; scrape: number };
 }
 
+const CAR_INTS = ['drift', 'wallSide', 'respawnStage', 'trick', 'itemCount', 'photons', 'lap', 'rank', 'maxLap'];
 export function createCar(info: RacerInfo, spec: CarSpec, difficulty: Difficulty): Car {
-  return {
+  const c: Car = {
     info, spec, p: carParams(spec, difficulty),
     s: 0, x: 0, h: 0, yaw: 0, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), vel: new THREE.Vector3(),
     speed: 0, slip: 0, topSpeed: 0,
@@ -71,6 +73,8 @@ export function createCar(info: RacerInfo, spec: CarSpec, difficulty: Difficulty
     prev: new Float64Array(POSE), cur: new Float64Array(POSE), view: { s: 0, x: 0, h: 0, yaw: 0, phi: 0, V: 0 }, autopilot: !info.isPlayer, wrongT: 0,
     stat: { wall: 0, fall: 0, hits: 0, air: 0, drift: 0, tiers: [0, 0, 0], pads: 0, items: 0, overtakes: 0, scrape: 0 },
   };
+  primeNumbers(c.input); primeNumbers(c.view); primeNumbers(c.stat, ['wall', 'fall', 'hits', 'pads', 'items', 'overtakes']); c.boostKind = 'pad'; c.boostKind = null; c.item = 'surge'; c.item = null;
+  return primeNumbers(c, CAR_INTS);
 }
 
 /** What a car needs to know about the world it is in. */
@@ -134,17 +138,20 @@ export function lateralLimit(track: TrackRuntimeEx, c: Car): number {
 /** Path bend of a drift for a steer value measured into the corner (-1 wide .. 1 tight), × lateral limit. */
 export const driftBend = (into: number) => (into < 0 ? lerp(FEEL.driftMid, FEEL.driftWide, -into) : lerp(FEEL.driftMid, FEEL.driftTight, into));
 
+const dec = (v: number, dt: number) => (v > dt ? v - dt : 0);
+/** Approach factors for one step, so the sim never calls exp(). */
+const K = { nose: damp(2.2, STEP), spin: damp(3, STEP), wall: damp(11, STEP), surf: damp(26, STEP), surfAir: damp(4, STEP), air: damp(3.2, STEP), airOff: damp(14, STEP), wheel: damp(34, STEP), lead: damp(FEEL.leadRate, STEP), glow: damp(12, STEP), glowOff: damp(4, STEP) };
+
 export function stepCar(w: World, c: Car, dt: number) {
   const { track, bus } = w, p = c.p, id = c.info.id, inp = c.input;
   track.frameAt(c.s, F);
   const flags = F.flags, grav = (flags & TrackFlag.Grav) !== 0;
 
   // ── timers ──
-  const dec = (v: number) => (v > dt ? v - dt : 0);
-  c.invuln = dec(c.invuln); c.empTime = dec(c.empTime); c.shieldTime = dec(c.shieldTime); c.exitT = dec(c.exitT); c.stall = dec(c.stall);
+  c.invuln = dec(c.invuln, dt); c.empTime = dec(c.empTime, dt); c.shieldTime = dec(c.shieldTime, dt); c.exitT = dec(c.exitT, dt); c.stall = dec(c.stall, dt);
   c.wallT += dt; c.scrapeEvt += dt;
-  if (c.stunTime > 0) { c.stunTime = dec(c.stunTime); c.spin += c.spinV * dt; if (c.stunTime === 0) { c.spin = 0; c.spinV = 0; } }
-  if (c.boostTime > 0) { c.boostTime = dec(c.boostTime); if (c.boostTime === 0) { c.boostKind = null; c.boostMul = 1; } }
+  if (c.stunTime > 0) { c.stunTime = dec(c.stunTime, dt); c.spin += c.spinV * dt; if (c.stunTime === 0) { c.spin = 0; c.spinV = 0; } }
+  if (c.boostTime > 0) { c.boostTime = dec(c.boostTime, dt); if (c.boostTime === 0) { c.boostKind = null; c.boostMul = 1; } }
 
   if (c.respawnTime > 0) { stepRespawn(w, c, dt); return; }
   if (inp.respawn && w.live && !c.finished) { startRespawn(w, c); return; }
@@ -153,7 +160,7 @@ export function stepCar(w: World, c: Car, dt: number) {
   const throttle = stunned || !w.live ? 0 : clamp01(inp.throttle), brake = !w.live ? 1 : stunned ? 0.25 : clamp01(inp.brake);
   const steer = stunned ? 0 : clamp(inp.steer, -1, 1);
   const growing = Math.abs(steer) > Math.abs(c.steerS) || steer * c.steerS < 0;
-  c.steerS += (steer - c.steerS) * damp((growing ? FEEL.steerIn : FEEL.steerOut) * p.response, dt);
+  c.steerS += (steer - c.steerS) * (growing ? p.kIn : p.kOut);
 
   // ── local geometry at the car's lateral position ──
   const a = F.curl * c.x, ca = Math.cos(a), sa = Math.sin(a);
@@ -179,7 +186,7 @@ export function stepCar(w: World, c: Car, dt: number) {
 
   // ── hop and drift state ──
   const press = inp.drift && !c.driftHeld && !stunned; c.driftHeld = inp.drift;
-  c.hopT = dec(c.hopT);
+  c.hopT = dec(c.hopT, dt);
   if (press && c.grounded && aV > 4 && w.live) {
     c.hopT = (2 * FEEL.hopV) / FEEL.hopG + 0.01; c.vh = Math.max(c.vh, 0) + FEEL.hopV; c.grounded = false; c.airTime = 0; c.driftArmed = true; c.hopDir = 0; c.heaveV += 0.9;
     bus.emit('hop', { car: id });
@@ -205,7 +212,7 @@ export function stepCar(w: World, c: Car, dt: number) {
     const wPath = latA * invV + FEEL.bankPull * gR * invV;
     const flick = 1 + 0.28 * Math.exp(-c.driftTime * 4.5);  // the tail steps out first, then settles
     const want = c.drift * (FEEL.driftAngle + FEEL.driftAngleSteer * into) * lerp(0.35, 1, build) * flick;
-    c.beta += (want - c.beta) * damp(9 * p.response, dt);
+    c.beta += (want - c.beta) * p.kBeta;
     phi += (wPath - kx * sDot) * dt;
     c.omega = wPath;
     c.yaw = phi + c.beta;
@@ -222,7 +229,7 @@ export function stepCar(w: World, c: Car, dt: number) {
     const turn = 1 + FEEL.brakeTurn * brake * clamp01((aV - 15) / 20) + FEEL.liftTurn * (1 - throttle) + (c.hopT > 0 ? 0.3 : 0);
     const maxW = Math.min(latMax * invV, FEEL.maxOmega * p.response) * low;
     const target = c.steerS * maxW * turn * dirSign;
-    c.omega += (target - c.omega) * damp(FEEL.yawRate * p.response, dt);
+    c.omega += (target - c.omega) * p.kYaw;
     let wv = clamp(c.beta * (FEEL.grip + 60 / (aV + 4)), -latMax * FEEL.gripCap * invV - 0.02, latMax * FEEL.gripCap * invV + 0.02);
     const bank = FEEL.bankPull * gR * invV * low;
     let dYaw = c.omega;
@@ -238,8 +245,8 @@ export function stepCar(w: World, c: Car, dt: number) {
     // air: road bend followed in part, steering nudges
     const guide = FEEL.airGuide * kx * sDot, ctl = c.steerS * FEEL.airLat * invV;
     phi += (ctl + guide - kx * sDot) * dt;
-    c.beta += (c.steerS * 0.16 - c.beta) * damp(2.2, dt);
-    c.omega += (0 - c.omega) * damp(3, dt);
+    c.beta += (c.steerS * 0.16 - c.beta) * K.nose;
+    c.omega += (0 - c.omega) * K.spin;
     c.yaw = phi + c.beta; latA = ctl * aV;
     c.driftTime = Math.max(0, c.driftTime - dt);
   }
@@ -247,7 +254,7 @@ export function stepCar(w: World, c: Car, dt: number) {
   // ── speed ──
   let acc = 0;
   const boosting = c.boostTime > 0, target = boosting ? boostTarget(c, top) : top, cap = p.cls * FEEL.vCap;
-  if (boosting && V < target) acc += FEEL.boostAccel * latScale(p.top) * (1 - Math.pow(Math.max(0, V) / target, 5)) * (onGround ? 1 : 0.6) * (1 - brake);
+  if (boosting && V < target) acc += FEEL.boostAccel * p.ls * (1 - Math.pow(Math.max(0, V) / target, 5)) * (onGround ? 1 : 0.6) * (1 - brake);
   if (onGround || boosting) {
     const lim = boosting ? target : top;
     if (V >= lim) acc -= (V - lim) * FEEL.overspeedDecay + 0.6;
@@ -318,7 +325,7 @@ export function stepCar(w: World, c: Car, dt: number) {
     else if (lWall && c.x < co[0] + ext) hitWall(w, c, -1, co[0] + ext, phi, dt);
   }
   // after a scrape the nose is turned along the wall
-  if (c.wallT < 0.22) { const into = c.yaw * c.wallSide; if (into > -0.03) { const d = (into + 0.03) * damp(11, dt) * c.wallSide; c.yaw -= d; c.beta -= d * 0.5; } }
+  if (c.wallT < 0.22) { const into = c.yaw * c.wallSide; if (into > -0.03) { const d = (into + 0.03) * K.wall * c.wallSide; c.yaw -= d; c.beta -= d * 0.5; } }
 
   // safe point for respawns
   if (c.grounded && !(fl2 & TrackFlag.Gap) && Math.abs(c.x) < w2 - 1 && track.rampHeight(c.s, 0) === 0) { c.safeS = c.s; c.safeX = c.x; }
@@ -334,6 +341,8 @@ export function stepCar(w: World, c: Car, dt: number) {
   if (ww !== c.wrongWay) { c.wrongWay = ww; if (c.info.isPlayer) bus.emit('wrongWay', { on: ww }); }
 }
 
+/** Event payload vectors: listeners copy what they keep. */
+const evPos = new THREE.Vector3(), evN = new THREE.Vector3(), evR = new THREE.Vector3();
 function hitWall(w: World, c: Car, side: 1 | -1, limit: number, phi: number, dt: number) {
   const vn = c.V * Math.sin(phi) * side;                 // speed into the wall
   c.x = limit;
@@ -353,7 +362,7 @@ function hitWall(w: World, c: Car, side: 1 | -1, limit: number, phi: number, dt:
   if (fresh) { c.omega *= 0.4; c.rollV += side * sinA * 5; }
   if (fresh ? vn > 0.8 : c.scrapeEvt > 0.075) {
     c.scrapeEvt = 0;
-    const pos = new THREE.Vector3(), nrm = new THREE.Vector3(), right = new THREE.Vector3();
+    const pos = evPos, nrm = evN, right = evR;
     w.track.toWorld(c.s, limit + side * c.p.halfW, c.h + 0.35, pos, nrm, right);
     w.bus.emit('wall', { car: c.info.id, force: fresh ? vn : Math.min(3, 0.6 + vn), pos, normal: right.multiplyScalar(-side) });
   }
@@ -384,7 +393,7 @@ function stepRespawn(w: World, c: Car, dt: number) {
       // the drone drops the car on solid road; a missed jump continues behind the gap
       c.respawnStage = 2;
       let s = c.safeS;
-      for (const z of track.features.zones) if (z.kind === 'gap') { const d2 = track.delta(c.safeS, z.s1); if (d2 > 0 && d2 < z.s1 - z.s0 + 90 && track.delta(c.safeS, c.s) > track.delta(c.safeS, z.s0) - 4) s = track.wrap(z.s1 + 14); }
+      const zs = track.features.zones; for (let i = 0; i < zs.length; i++) if (zs[i].kind === 'gap') { const z = zs[i], d2 = track.delta(c.safeS, z.s1); if (d2 > 0 && d2 < z.s1 - z.s0 + 90 && track.delta(c.safeS, c.s) > track.delta(c.safeS, z.s0) - 4) s = track.wrap(z.s1 + 14); }
       const dd = track.delta(c.s, s); c.s = s; c.progress += dd;
       const x0 = track.line(s, c.p.top).x; track.corridor(s, x0, co);
       c.x = clamp(x0, co[0] + 2.5, co[1] - 2.5); c.yaw = 0; c.beta = 0; c.omega = 0; c.V = 0; c.vh = 0; c.h = 5; c.airTime = 0; c.fallT = 0;
@@ -409,15 +418,15 @@ function bodyMotion(c: Car, dt: number, f: TrackFrame, slope: number, cp: number
   c.rollV += ((rollT - c.roll) * 190 - c.rollV * 17) * dt; c.roll += c.rollV * dt;
   c.pitchV += ((pitchT - c.pitch) * 170 - c.pitchV * 15) * dt; c.pitch += c.pitchV * dt;
   c.heaveV += ((comp - c.heave) * 230 - c.heaveV * 14) * dt; c.heave = clamp(c.heave + c.heaveV * dt, -0.16, 0.22);
-  c.surfPitch += (Math.atan(slope) * cp - c.surfPitch) * damp(c.grounded ? 26 : 4, dt);
+  c.surfPitch += (Math.atan(slope) * cp - c.surfPitch) * (c.grounded ? K.surf : K.surfAir);
   const ap = air ? clamp(Math.atan2(c.vh, Math.max(20, Math.abs(c.V))) * 0.75, -0.3, 0.3) : 0;
-  c.airPitch += (ap - c.airPitch) * damp(air ? 3.2 : 14, dt);
+  c.airPitch += (ap - c.airPitch) * (air ? K.air : K.airOff);
   const sv = c.drift ? clamp(-c.drift * 0.55 + c.steerS * 0.45, -1, 1) : c.steerS;
-  c.steerVis += (sv - c.steerVis) * damp(34, dt);
+  c.steerVis += (sv - c.steerVis) * K.wheel;
   const leadT = c.stunTime > 0 ? 0 : (c.drift ? c.drift * FEEL.leadDrift + c.input.steer * FEEL.lead * 0.5 : c.input.steer * FEEL.lead) * clamp01((c.V - 2) / 14);
-  c.lead += (leadT - c.lead) * damp(FEEL.leadRate, dt);
+  c.lead += (leadT - c.lead) * K.lead;
   c.wheelSpin += (c.V / 0.35) * dt;
-  c.boostVis += ((c.boostTime > 0 ? clamp01(0.55 + (c.boostMul - 1.15) * 3) : 0) - c.boostVis) * damp(c.boostTime > 0 ? 12 : 4, dt);
+  c.boostVis += ((c.boostTime > 0 ? clamp01(0.55 + (c.boostMul - 1.15) * 3) : 0) - c.boostVis) * (c.boostTime > 0 ? K.glow : K.glowOff);
 }
 
 // ── poses ──

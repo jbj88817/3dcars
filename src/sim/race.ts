@@ -4,7 +4,7 @@ import {
   TrackFlag, type CarSpec, type Difficulty, type EmpState, type EventBus, type GameMode, type ItemBoxState, type ItemId, type Livery,
   type MineState, type MissileState, type PhotonState, type RaceState,
 } from '../core/types';
-import { clamp, clamp01, createRng, damp, type Rng } from '../core/math';
+import { clamp, clamp01, createRng, damp, primeNumbers, type Rng } from '../core/math';
 import { autopilot, createDriver, drive, SKILL, type Driver } from './ai';
 import type { Ghost, GhostRecorder } from './ghost';
 import { ROSTER, type Racer } from './roster';
@@ -65,9 +65,9 @@ export function createRace(o: RaceOptions): Race {
 
   const boxes: ItemBoxState[] = solo ? [] : F.items.flatMap((r) => r.xs.map((x) => { const pos = V(), up = V(); track.toWorld(r.s, x, 1.15, pos, up); return { pos, up, s: r.s, x, cooldown: 0 }; }));
   const photons: PhotonState[] = F.photons.map((p) => { const pos = V(), up = V(); track.toWorld(p.s, p.x, 0.85 + track.rampHeight(p.s, p.x), pos, up); return { pos, up, s: p.s, x: p.x, cooldown: 0 }; });
-  const missiles: Missile[] = Array.from({ length: 12 }, (_, i) => ({ id: i, alive: false, owner: 0, target: -1, pos: V(), quat: new THREE.Quaternion(), s: 0, x: 0, h: 0, life: 0, back: false, V: 0 }));
-  const mines: Mine[] = Array.from({ length: 16 }, (_, i) => ({ id: i, alive: false, owner: 0, pos: V(), up: V(), armed: false, age: 0, s: 0, x: 0 }));
-  const emps: EmpState[] = Array.from({ length: 4 }, (_, i) => ({ id: i, alive: false, owner: 0, s: 0, age: 0 }));
+  const missiles: Missile[] = Array.from({ length: 12 }, (_, i) => ({ id: i, alive: false, owner: 0, target: -1, pos: V(), quat: new THREE.Quaternion(), s: 0, x: 0, h: 0, life: 0, back: false, V: 0 })); missiles.forEach((m) => primeNumbers(m, ['id', 'owner', 'target']));
+  const mines: Mine[] = Array.from({ length: 16 }, (_, i) => ({ id: i, alive: false, owner: 0, pos: V(), up: V(), armed: false, age: 0, s: 0, x: 0 })); mines.forEach((m) => primeNumbers(m, ['id', 'owner']));
+  const emps: EmpState[] = Array.from({ length: 4 }, (_, i) => ({ id: i, alive: false, owner: 0, s: 0, age: 0 })); emps.forEach((m) => primeNumbers(m, ['id', 'owner']));
   let empOk = 0; // no new EMP is dealt before this time
   const empHit = emps.map(() => new Uint8Array(cars.length));
   const mPrev = missiles.map(() => new Float64Array(3));
@@ -113,7 +113,7 @@ export function createRace(o: RaceOptions): Race {
     // phases
     if (race.phase === 'intro' && race.time >= -3.2) race.phase = 'countdown';
     if (race.phase === 'countdown') {
-      for (const k of [3, 2, 1] as const) if (before < -k && race.time >= -k && lastCount > k) { lastCount = k; bus.emit('countdown', { n: k }); }
+      for (let q = 3; q > 0; q--) { const k = q as 1 | 2 | 3; if (before < -k && race.time >= -k && lastCount > k) { lastCount = k; bus.emit('countdown', { n: k }); } }
       if (race.time >= 0) { race.phase = 'racing'; world.live = true; cars.forEach(rocketStart); bus.emit('go', {}); }
     }
     world.time = race.time;
@@ -123,7 +123,7 @@ export function createRace(o: RaceOptions): Race {
       const c = cars[i];
       if (c.cometTime > 0) autopilot(track, c, 1.12);
       else if (c.finished) autopilot(track, c, 0.8);
-      else if (c.autopilot) drive(drivers[i], race, track, c, cars, dt, live);
+      else if (c.autopilot) { if ((race.steps + i) & 1) drive(drivers[i], race, track, c, cars, dt * 2, live); }
       else if (o.steerAssist && live) assist(c);
       if (!live && race.phase === 'countdown') rev(c, dt);
     }
@@ -196,19 +196,20 @@ export function createRace(o: RaceOptions): Race {
     // boost pads
     if (c.grounded || c.h < 0.8) for (let b = 0; b < F.boosts.length; b++) {
       const pd = F.boosts[b]; if (pads[b][i] > 0) { pads[b][i] -= dt; continue; }
-      if (Math.abs(track.delta(pd.s, c.s)) < pd.len / 2 + 1 && Math.abs(c.x - pd.x) < pd.w / 2 + 0.7 && c.respawnTime === 0) { pads[b][i] = 1; c.stat.pads++; giveBoost(world, c, 'pad'); }
+      let d = c.s - pd.s; if (d > L / 2) d -= L; else if (d < -L / 2) d += L;
+      if (Math.abs(d) < pd.len / 2 + 1 && Math.abs(c.x - pd.x) < pd.w / 2 + 0.7 && c.respawnTime === 0) { pads[b][i] = 1; c.stat.pads++; giveBoost(world, c, 'pad'); }
     }
     if (c.respawnTime > 0) return;
     // photons
     if (c.photons < 10) for (let p = 0; p < photons.length; p++) {
       const ph = photons[p]; if (ph.cooldown > 0) continue;
-      const d = track.delta(ph.s, c.s); if (d < -2.5 || d > 2.5) continue;
+      let d = c.s - ph.s; if (d > L / 2) d -= L; else if (d < -L / 2) d += L; if (d < -2.5 || d > 2.5) continue;
       if (Math.abs(ph.x - c.x) < 1.7 && c.h < 3) { ph.cooldown = 7; c.photons++; bus.emit('photon', { car: i, index: p, total: c.photons }); if (c.photons >= 10) break; }
     }
     // item gates
     for (let b = 0; b < boxes.length; b++) {
       const bx = boxes[b]; if (bx.cooldown > 0) continue;
-      const d = track.delta(bx.s, c.s); if (d < -2.8 || d > 2.8 || Math.abs(bx.x - c.x) > 1.75 || c.h > 3.2) continue;
+      let d = c.s - bx.s; if (d > L / 2) d -= L; else if (d < -L / 2) d += L; if (d < -2.8 || d > 2.8 || Math.abs(bx.x - c.x) > 1.75 || c.h > 3.2) continue;
       bx.cooldown = 0.55; bus.emit('itemBox', { car: i, index: b });
       if (!c.item && c.itemRoll <= 0 && c.cometTime <= 0 && !c.finished) c.itemRoll = 1.35;
       break;
@@ -299,10 +300,10 @@ export function createRace(o: RaceOptions): Race {
         let dx = Math.abs(c.x - m.x); if (tube && dx > w) dx = 2 * w - dx;
         if (Math.abs(track.delta(m.s, c.s)) < 2.9 && dx < 1.6 && Math.abs(c.h + 0.6 - m.h) < 2.2 && strike(c, m.owner, 'missile')) { m.alive = false; boom(m, m.s, m.x, m.h, 'missile'); break; }
       }
-      if (m.alive) for (const mi of mines) if (mi.alive && Math.abs(track.delta(m.s, mi.s)) < 2.6 && Math.abs(mi.x - m.x) < 1.8) { m.alive = false; mi.alive = false; boom(m, m.s, m.x, m.h, 'missile'); break; }
+      if (m.alive) for (let q2 = 0; q2 < mines.length; q2++) { const mi = mines[q2]; if (mi.alive && Math.abs(track.delta(m.s, mi.s)) < 2.6 && Math.abs(mi.x - m.x) < 1.8) { m.alive = false; mi.alive = false; boom(m, m.s, m.x, m.h, 'missile'); break; } }
     }
-    for (const m of mines) {
-      if (!m.alive) continue; m.age += dt; if (m.age > 0.7) m.armed = true; if (m.age > 45) { m.alive = false; continue; }
+    for (let k = 0; k < mines.length; k++) {
+      const m = mines[k]; if (!m.alive) continue; m.age += dt; if (m.age > 0.7) m.armed = true; if (m.age > 45) { m.alive = false; continue; }
       for (let i = 0; i < n; i++) {
         const c = cars[i]; if (!m.armed && i === m.owner) continue;
         if (Math.abs(track.delta(m.s, c.s)) < 2.8 && Math.abs(c.x - m.x) < 1.75 && c.h < 1.6 && strike(c, m.owner, 'mine')) { m.alive = false; boom(m, m.s, m.x, 0.4, 'mine'); break; }

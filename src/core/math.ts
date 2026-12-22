@@ -7,6 +7,16 @@ export const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 export const wrapPi = (a: number) => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; };
 export const sign = (v: number): 1 | -1 => (v < 0 ? -1 : 1);
 
+/**
+ * Tell the JS engine up front which fields hold fractions. A field that starts as 0 is stored as an integer; its first fraction later changes the
+ * object's layout, throws away compiled code and leaves boxed numbers behind, thousands per second in the sim. `ints` stay integers.
+ */
+export function primeNumbers<T extends object>(o: T, ints: readonly string[] = []): T {
+  const r = o as Record<string, unknown>;
+  for (const k of Object.keys(o)) { const v = r[k]; if (typeof v !== 'number') continue; r[k] = ints.includes(k) ? 1 : 0.5; r[k] = v; }
+  return o;
+}
+
 /** Small seeded generator (mulberry32). Every random choice in the sim goes through one of these. */
 export interface Rng { (): number; range(a: number, b: number): number; int(n: number): number; pick<T>(a: readonly T[]): T; chance(p: number): boolean; sign(): 1 | -1 }
 export function createRng(seed: number): Rng {

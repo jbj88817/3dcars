@@ -1,10 +1,10 @@
 /** AI drivers. They only write DriverInput: same steering, same drift, same items as the player. */
 import { TrackFlag, type Difficulty, type RaceState } from '../core/types';
-import { clamp, clamp01, createRng, damp, lerp, type Rng } from '../core/math';
+import { clamp, clamp01, createRng, damp, lerp, primeNumbers, type Rng } from '../core/math';
 import type { Personality } from './roster';
 import type { TrackRuntimeEx } from './track';
 import { driftBend, lateralLimit, type Car } from './vehicle';
-import { BRAKE_REF, FEEL, latScale } from './tuning';
+import { BRAKE_REF, FEEL, latScale, STEP } from './tuning';
 
 export interface Driver {
   rng: Rng; who: Personality; skill: number;
@@ -33,17 +33,21 @@ export const SKILL: Record<Difficulty, { pace: number; drift: number; mistakes: 
 
 export function createDriver(seed: number, who: Personality, difficulty: Difficulty): Driver {
   const rng = createRng(seed), sk = SKILL[difficulty];
-  return {
+  const d: Driver = {
     rng, who, skill: sk.pace, off: who.side * 2, offT: who.side * 2, offUntil: 0, dodge: 0, dodgeT: 0,
     drifting: false, driftDir: 0, wantDrift: false, driftWait: 0, driftGoal: 1, mistake: 0, mistakeKind: 0, nextMistake: rng.range(8, 40) / (who.mistakes * sk.mistakes),
-    itemAt: 0, startHold: rng.range(0.4, 1.05), stuck: 0, tick: rng.int(12), padX: NaN,
+    itemAt: 0, startHold: rng.range(0.4, 1.05), stuck: 0, tick: rng.int(6) * 2, padX: NaN,
     cfg: { drift: who.drift * sk.drift, pace: sk.pace * lerp(0.965, 1.0, (who.pace - 0.92) / 0.08), reaction: 0.1, wobble: (1 - who.precision) * 0.8 + (1 - sk.pace), items: true },
     nLo: -999, nHi: 999, follow: 999, noise: 0, noiseV: 0, respawnWait: 0, line: { x: 0, speed: 0 },
   };
+  primeNumbers(d.cfg); return primeNumbers(d, ['mistakeKind', 'tick']);
 }
+/** Line speeds are asked for "as fast as grip allows" and scaled to the car. */
+const LINE = 1 / Math.sqrt(latScale(999)), K_OFF = damp(0.9, 2 * STEP), K_DODGE = damp(2.6, 2 * STEP);
 
 const co: [number, number] = [0, 0];
 
+/** Called every second step with dt = 2 steps; the controls hold in between. */
 export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars: Car[], dt: number, live: boolean) {
   const inp = c.input, t = race.time;
   inp.item = false; inp.lookBack = false; inp.respawn = false; inp.brake = 0;
@@ -52,15 +56,15 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
   }
   if (c.respawnTime > 0 || c.stunTime > 0) { inp.throttle = 1; inp.steer = 0; inp.drift = false; d.drifting = false; return; }
 
-  const V = Math.max(8, c.V), scale = Math.sqrt(latScale(c.p.top) * (c.p.lat / (60 * latScale(c.p.top))));
-  d.tick++;
+  const V = Math.max(8, c.V), scale = Math.sqrt(c.p.lat / 60);
+  d.tick += 2;
 
   // ── slow decisions, 15 Hz, staggered between cars ──
   if (d.tick % 8 === 0) decide(d, race, track, c, cars);
-  d.off += (d.offT - d.off) * damp(0.9, dt);
-  d.dodge += (d.dodgeT - d.dodge) * damp(2.6, dt);
+  d.off += (d.offT - d.off) * K_OFF;
+  d.dodge += (d.dodgeT - d.dodge) * K_DODGE;
   // small human wander
-  d.noiseV += ((d.rng() - 0.5) * 26 * d.cfg.wobble - d.noise * 1.4 - d.noiseV * 1.1) * dt; d.noise += d.noiseV * dt;
+  d.noiseV += ((d.rng() - 0.5) * 18.4 * d.cfg.wobble - d.noise * 1.4 - d.noiseV * 1.1) * dt; d.noise += d.noiseV * dt;
 
   // ── where to be: follow the racing line plus personal offsets ──
   const lead = V * 0.13, sL = c.s + lead, off = d.off + d.dodge + d.noise;
@@ -82,9 +86,9 @@ export function drive(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car,
   // ── speed ──
   const sq = scale * d.cfg.pace * (1 + (c.drift ? 0.12 : 0));
   let vt = 999;
-  const bd = BRAKE_REF * latScale(c.p.top) * 0.8;
+  const bd = c.p.brake * 0.8;
   for (let q = 0; q < 7; q++) {
-    const a = q * q * 3.2 + V * 0.04, lim = track.line(c.s + a, 999).speed / Math.sqrt(latScale(999)) * sq;
+    const a = q * q * 3.2 + V * 0.04, lim = track.line(c.s + a, 999).speed * LINE * sq;
     vt = Math.min(vt, Math.sqrt(lim * lim + 2 * bd * a));
   }
   // running wide: the bend at the real position needs less speed than the line did
@@ -161,8 +165,8 @@ function decide(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars:
   // traffic
   let dodge = 0, best = 1e9; d.follow = 999; d.nLo = -999; d.nHi = 999;
   const w = track.widthAt(c.s) * 0.5;
-  for (const o of cars) {
-    if (o === c || o.respawnTime > 0) continue;
+  for (let i = 0; i < cars.length; i++) {
+    const o = cars[i]; if (o === c || o.respawnTime > 0) continue;
     const gap = track.delta(c.s, o.s), side = o.x - c.x;
     if (gap > 0 && gap < 12 + Math.max(0, c.V - o.V) * 1.1) {
       // tucked in behind somebody: match the speed instead of punting them (the aggressive ones wait longer)
@@ -183,16 +187,16 @@ function decide(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars:
     }
   }
   // mines ahead
-  for (const mi of race.mines) if (mi.alive) {
-    const ms = (mi as unknown as { s: number; x: number }), gap = track.delta(c.s, ms.s);
+  for (let i = 0; i < race.mines.length; i++) if (race.mines[i].alive) {
+    const mi = race.mines[i], ms = (mi as unknown as { s: number; x: number }), gap = track.delta(c.s, ms.s);
     if (gap > 4 && gap < V * 0.8 && Math.abs(ms.x - c.x) < 2.6 && best > gap) { dodge = (c.x >= ms.x ? 1 : -1) * 3.2; best = gap; }
   }
   // item gates and boost pads worth a detour
   if (best > 1e8) {
     d.padX = NaN;
-    for (const b of track.features.boosts) { const g = track.delta(c.s, b.s); if (g > 8 && g < V * 1.3 && Math.abs(b.x - c.x) < 7) { d.padX = b.x; dodge = b.x - (track.line(b.s, 200).x + d.off); } }
-    if (Number.isNaN(d.padX) && race.boxes.length && !c.item && c.itemRoll <= 0) for (const b of race.boxes) {
-      if (b.cooldown > 0) continue; const g = track.delta(c.s, b.s);
+    const bs = track.features.boosts, bx = race.boxes; for (let i = 0; i < bs.length; i++) { const b = bs[i], g = track.delta(c.s, b.s); if (g > 8 && g < V * 1.3 && Math.abs(b.x - c.x) < 7) { d.padX = b.x; dodge = b.x - (track.line(b.s, 200).x + d.off); } }
+    if (Number.isNaN(d.padX) && bx.length && !c.item && c.itemRoll <= 0) for (let i = 0; i < bx.length; i++) {
+      const b = bx[i]; if (b.cooldown > 0) continue; const g = track.delta(c.s, b.s);
       if (g > 6 && g < V * 1.1) { const e = b.x - c.x; if (Math.abs(e) < best && Math.abs(e) < 6) { best = Math.abs(e); dodge = b.x - (track.line(b.s, 200).x + d.off); } }
     }
   }
@@ -206,7 +210,7 @@ function useItem(d: Driver, race: RaceState, track: TrackRuntimeEx, c: Car, cars
   if (d.itemAt === 0) d.itemAt = t + rng.range(0.6, 2.2) + d.who.hoard * rng.range(0, 7);
   const lastLap = c.lap >= race.laps, V = Math.max(20, c.V);
   let ahead = 1e9, behind = 1e9;
-  for (const o of cars) if (o !== c) { const g = o.progress - c.progress; if (g > 0) ahead = Math.min(ahead, g); else behind = Math.min(behind, -g); }
+  for (let i = 0; i < cars.length; i++) if (cars[i] !== c) { const o = cars[i], g = o.progress - c.progress; if (g > 0) ahead = Math.min(ahead, g); else behind = Math.min(behind, -g); }
   const ready = t > d.itemAt || lastLap;
   let use = false;
   switch (c.item) {
@@ -231,7 +235,7 @@ export function autopilot(track: TrackRuntimeEx, c: Car, pace: number) {
   const phi = c.yaw - c.beta, kap = 0.5 * (track.kappaAt(c.s + V * 0.1) + track.kappaAt(c.s + V * 0.2));
   const omega = (kap * V) / Math.max(0.4, 1 - kap * c.x) + (clamp(Math.atan2(ex, look * 0.7), -0.6, 0.6) - phi) * 5;
   inp.steer = clamp((omega * V) / lateralLimit(track, c), -1, 1);
-  let vt = 999; const top = c.p.top;
-  for (let q = 0; q < 6; q++) { const a = q * q * 4, lim = track.line(c.s + a, 999).speed / Math.sqrt(latScale(999)) * Math.sqrt(latScale(top)) * pace; vt = Math.min(vt, Math.sqrt(lim * lim + 70 * a)); }
+  let vt = 999;
+  for (let q = 0; q < 6; q++) { const a = q * q * 4, lim = track.line(c.s + a, 999).speed * LINE * Math.sqrt(c.p.ls) * pace; vt = Math.min(vt, Math.sqrt(lim * lim + 70 * a)); }
   inp.throttle = V > vt ? 0 : 1; inp.brake = V > vt * 1.05 ? 0.8 : 0; inp.drift = false; inp.item = false; inp.respawn = false; inp.lookBack = false;
 }
