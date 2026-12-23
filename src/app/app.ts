@@ -100,7 +100,12 @@ export class App implements AppApi {
       addEventListener('blur', away); document.addEventListener('visibilitychange', () => { if (document.hidden) { away(); this.flush(); } this.audio.setPaused(document.hidden || this.screen === 'pause'); });
     }
     addEventListener('pagehide', () => this.flush());
+    // Ctrl W, Alt Left, a side button of the mouse or a file dropped on the window would end a race or a Grand Prix without a word: the browser asks first. Nobody is asked in the menus.
+    if (!params.auto) addEventListener('beforeunload', (e) => { if (this.midRace && !document.querySelector('.ag-fatal')) e.preventDefault(); });
   }
+
+  /** Something would be lost if the page went away now. */
+  private get midRace() { const r = this.race, g = this.gp; return (!!g && !(this.results && g.round >= g.order.length - 1)) || (!!r && r.mode !== 'attract' && !this.results && r.phase !== 'finished'); }
 
   get cars() { return this.lib.specs; }
   get liveries() { return this.lib.liveries; }

@@ -16,11 +16,14 @@ const port = await new Promise((ok) => { const s = net(); s.listen(0, '127.0.0.1
 const { createServer } = await import('vite');
 const server = await createServer({ root: ROOT, logLevel: 'error', server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null } }); await server.listen();
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
-let failed = 0; const fail = (m) => { failed++; console.log('FAIL', m); }, ok = (c, m) => (c ? console.log('ok  ', m) : fail(m));
+let failed = 0; const gone = [], fail = (m) => { failed++; console.log('FAIL', m); }, ok = (c, m) => (c ? console.log('ok  ', m) : fail(m));
 const kill = setTimeout(() => { console.log('FAIL timeout'); browser.close().finally(() => process.exit(1)); }, 280000);
 try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 } }); const errors = [];
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); else if (/^\[vite\] (?!connect)/.test(m.text())) gone.push(`test server: ${m.text()}`); }); page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
+  // The page has to stay: no reload, no crash, no lost graphics. Only the client of vite's test server reloads by itself, when its socket drops; a build has no such code. So that socket is a dummy here.
+  let loads = 0; page.on('framenavigated', (f) => { if (f === page.mainFrame() && ++loads > 1) gone.push('page loaded again'); }); page.on('crash', () => gone.push('tab crashed')); await page.exposeFunction('__lost', () => gone.push('graphics lost')); await page.addInitScript(() => document.addEventListener('webglcontextlost', (e) => { if (e.target.id === 'gl') window.__lost(); }, true));
+  await page.routeWebSocket(/token=/, () => {});
   await page.goto(`${val('url', `http://127.0.0.1:${port}/`)}?seed=5${has('plain') ? '&plain=1' : ''}`); await page.waitForFunction(() => window.__ag?.ready, null, { timeout: 90000 });
   const st = () => page.evaluate(() => { const a = window.__ag, r = a.race, c = r?.cars[r.playerIndex]; return { screen: a.app.screen, mode: r?.mode, phase: r?.phase, time: r?.time, len: r?.track.length, ...(c && { s: c.s, x: c.x, V: c.V, kmh: Math.round(c.speed * 3.6), rank: c.rank, lap: c.lap, item: c.item, drift: c.drift, charge: c.driftCharge, boost: c.boostTime, tiers: [...c.stat.tiers], walls: c.stat.wall, falls: c.stat.fall, items: c.stat.items, progress: c.progress, finished: c.finished }) }; });
   let shotN = 0; const shot = async (n) => { if (has('shots')) await page.screenshot({ path: join(out, `${String(shotN++).padStart(2, '0')}-${n}.png`) }); };
@@ -71,5 +74,6 @@ try {
   const saved = await page.evaluate(() => localStorage.getItem('afterglow.save')); ok(saved && JSON.parse(saved).version >= 1, 'progress is saved');
   ok(errors.length === 0, `no console errors${errors.length ? `: ${[...new Set(errors)].slice(0, 5).join('\n     ').slice(0, 1500)}` : ''}`);
 } catch (e) { fail(e.stack ?? e); }
+ok(!gone.length, `the page stayed: never loaded again, crashed or lost its graphics${gone.length ? `: ${gone.join(', ')}` : ''}`);
 clearTimeout(kill); await Promise.race([Promise.allSettled([browser.close(), server.close()]), new Promise((r) => setTimeout(r, 4000))]);
 console.log(failed ? `${failed} FAILED` : 'ALL OK'); process.exit(failed ? 1 : 0);

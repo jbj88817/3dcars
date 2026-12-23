@@ -23,6 +23,7 @@ const open = async (q, opt = {}, before) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...opt }), page = await ctx.newPage(), errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
   if (before) await page.addInitScript(before);
+  await page.routeWebSocket(/token=/, () => {}); // a dummy for the test server's socket: when the real one drops, vite's client reloads the page
   await page.goto(url(q)); return { ctx, page, errors, ready: () => page.waitForFunction(() => window.__ag?.ready, null, { timeout: 60000 }).catch(async (e) => { throw new Error(`not ready: ${await page.evaluate(() => JSON.stringify({ screen: window.__ag?.app?.screen, fatal: document.querySelector('.ag-fatal')?.textContent })).catch(() => '?')} ${errors.slice(0, 3).join(' | ').slice(0, 500)} ${e.message.split('\n')[0]}`); }) };
 };
 const screen = (p) => p.evaluate(() => window.__ag.app.screen);
@@ -106,6 +107,19 @@ await step('window shapes', async () => {
       await p.keyboard.press('Escape'); await p.waitForTimeout(400); await p.evaluate(() => window.__ag.app.go('race')); await p.waitForTimeout(400); fits(await look(), 'back in the race', mode === 'versus' ? 2 : 1); clean(s.errors, `${n} ${mode}`); await s.ctx.close();
     }
   }
+});
+
+await step('leaving by accident', async () => {
+  // Ctrl sits under Shift: Ctrl W closes a tab, Alt Left goes back. Outside automation the browser has to ask while a race would be lost, and only then
+  const s = await open('&player'); await s.ready(); const p = s.page, asked = []; let stay = true; p.on('dialog', (d) => { asked.push(d.type()); (stay ? d.dismiss() : d.accept()).catch(() => {}); });
+  const leave = async () => { const n = asked.length; await p.evaluate(() => { setTimeout(() => location.reload(), 0); }); await p.waitForTimeout(700); return asked.length > n; };
+  await p.keyboard.press('Enter'); await p.waitForTimeout(600); await p.evaluate(() => { const a = window.__ag.app; a.setup = { ...a.setup, mode: 'single', trackId: 'meridian' }; window.__mark = 1; void a.launch(a.setup, true); });
+  ok(await until(p, () => window.__ag.app.screen === 'race' && window.__ag.race?.mode === 'single' && window.__ag.race.phase === 'racing', 60000), 'racing without automation parameters'); await p.evaluate(() => { window.__left = []; addEventListener('keydown', (e) => { window.__left.push([e.code, e.defaultPrevented]); }); });
+  await p.keyboard.down('ControlLeft'); await p.keyboard.down('KeyW'); await p.waitForTimeout(1100); await p.keyboard.down('KeyD'); await p.waitForTimeout(150); const c = await p.evaluate(() => ({ V: window.__ag.race.cars[0].V, steer: window.__ag.app.playerInput.steer })); ok(c.V > 20 && c.steer > 0.3, `the car still obeys with Ctrl held down (${Math.round(c.V * 3.6)} km/h, steering ${c.steer.toFixed(2)})`);
+  await p.keyboard.up('KeyD'); await p.keyboard.up('KeyW'); await p.keyboard.up('ControlLeft'); await p.evaluate(() => { for (const [code, m] of [['KeyS', 'ctrlKey'], ['KeyD', 'ctrlKey'], ['KeyE', 'ctrlKey'], ['ArrowLeft', 'altKey'], ['ArrowRight', 'altKey'], ['Backspace', ''], ['KeyR', 'ctrlKey']]) { const e = new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true, ...(m && { [m]: true }) }); document.body.dispatchEvent(e); document.body.dispatchEvent(new KeyboardEvent('keyup', { code })); } });
+  const keys = await p.evaluate(() => window.__left.slice(-7)); ok(keys.slice(0, 6).every((k) => k[1]) && !keys[6][1], `browser shortcuts on driving keys are held back, reloading is not (${keys.map((k) => `${k[0]} ${k[1] ? 'held back' : 'passes'}`).join(', ')})`);
+  ok((await leave()) && (await p.evaluate(() => window.__mark)) === 1 && !!(await p.evaluate(() => window.__ag.race)), `asks before a race is lost, and staying keeps it (${asked.join()})`);
+  await p.evaluate(() => window.__ag.app.quit()); await p.waitForTimeout(1200); stay = false; const asks = await leave(); await s.ready(); ok(!asks && (await p.evaluate(() => window.__mark)) === undefined, 'no question in the menu'); clean(s.errors, 'leaving'); await s.ctx.close();
 });
 
 await step('blur, settings, photo', async () => {

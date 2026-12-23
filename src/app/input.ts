@@ -15,6 +15,7 @@ const KEYS: KeyMap = {
 /** Two people on one keyboard. */
 const KEYS_LEFT: KeyMap = { gas: ['KeyW'], brake: ['KeyS'], left: ['KeyA'], right: ['KeyD'], drift: ['ShiftLeft', 'Space'], item: ['KeyE'], look: ['KeyQ'], respawn: ['KeyR'] };
 const KEYS_RIGHT: KeyMap = { gas: ['ArrowUp'], brake: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], drift: ['ShiftRight', 'Slash', 'Numpad0'], item: ['Enter', 'Period', 'NumpadEnter'], look: ['Comma'], respawn: ['Backspace'] };
+const SPLIT_KEYS = new Set([KEYS_LEFT, KEYS_RIGHT].flatMap((m) => Object.values(m).flat()));
 const NAV: Record<string, NavAction> = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Enter: 'ok', Space: 'ok', Escape: 'back', Backspace: 'back', Tab: 'alt', KeyF: 'alt',
 };
@@ -89,7 +90,10 @@ export class Input {
   private key(e: KeyboardEvent, on: boolean) {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') && (t as HTMLInputElement).type !== 'range') return;
-    if (e.ctrlKey || e.metaKey || e.altKey) { if (!on) this.down.delete(e.code); return; }
+    // Ctrl sits right under the drift key: a finger on it by accident must not save the page, set a bookmark or go back a page, and the car goes on obeying. Reloading (Ctrl R) stays possible.
+    const drives = this.mode === 'race' && (this.split ? SPLIT_KEYS.has(e.code) : this.binds.has(e.code));
+    if (e.metaKey || ((e.ctrlKey || e.altKey) && (!drives || e.code === 'KeyR'))) { if (!on) this.down.delete(e.code); return; }
+    if (drives && (e.ctrlKey || e.altKey)) e.preventDefault();
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'Backspace'].includes(e.code)) e.preventDefault();
     if (!on) { this.down.delete(e.code); return; }
     this.onGesture(); this.device = 'keyboard'; const bound = this.mode === 'race' && !this.split && this.binds.has(e.code); if (bound) e.preventDefault();

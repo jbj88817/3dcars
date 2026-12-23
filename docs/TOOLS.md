@@ -70,8 +70,9 @@ Runs the real game with AI at the wheel and prints KB per frame by file and func
 - `node tools/e2e.mjs [--shots] [--mode single|trial|gp]` goes title → menu → garage → circuit → race → pause → photo → finish → results → menu with real key
   presses. A small bot drives by keyboard for 25 s; the last 260 m of the race are reached by moving the car, not by driving all laps.
 - `node tools/e2e-devices.mjs [--shots] [--only touch]` covers gamepad (dead zone, rumble, unplugging), touch, blur, quality switching, settings after a reload,
-  photo capture, key remapping, the countdown after a pause, a full time trial and its ghost, a whole championship with the same eight names from grid to podium, old and broken
+  photo capture, window shapes from 16:10 to 21:9, leaving a race by accident (Ctrl W, Alt Left), key remapping, the countdown after a pause, a full time trial and its ghost, a whole championship with the same eight names from grid to podium, old and broken
   saves and missing WebGL. Pictures land in `shots/e2e` and `shots/devices`.
+- `e2e.mjs` also fails when the page loads again, crashes or loses its graphics. Vite's own client reloads a page when the test server's socket drops; the suites give it a dummy socket, and a build has no such client.
 
 ## The offline build: `npm run build:offline`, `npm run e2e:offline`
 - `tools/offline.mjs` writes `dist/offline/AFTERGLOW-GP/` and the ZIP: one classic script, styles with the fonts inside, and every asset as `data/<path>.js` with base64 in it. `src/core/assets.ts` adds those scripts on demand, because
